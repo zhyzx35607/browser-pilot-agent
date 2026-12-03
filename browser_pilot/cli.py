@@ -107,6 +107,28 @@ def main() -> int:
     try:
         if args.command == "run":
             result = run_recipe(args.recipe, url=args.url, out=args.out, headed=args.headed)
+        elif args.command == "extract":
+            output_file = args.out.expanduser().resolve()
+            result = run_recipe(
+                args.recipe,
+                url=args.url or _local_recipe_url(args.recipe),
+                out=output_file.parent,
+                headed=args.headed,
+                output_file=output_file,
+            )
+        elif args.command == "edit":
+            from .table_editor import create_table_recipe
+
+            recipe_path = create_table_recipe(
+                args.url,
+                args.out,
+                output_format=args.format,
+                headed=not args.headless,
+            )
+            print(f"Saved table recipe {recipe_path}")
+            return 0
+        elif args.command == "compare-pages":
+            return _run_page_comparison(args)
         elif args.command == "table-export":
             from .table_export.command import run_table_export
 
