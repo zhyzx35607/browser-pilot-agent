@@ -15,6 +15,24 @@ uv run browser-pilot run recipes/collect-links.yaml --url https://example.com --
 
 The output directory contains extracted data, screenshots, and a readable run report. Extraction recipes can write CSV, JSON, or both formats.
 
+## Extract a table
+
+Open a page in Chromium and pick a table interactively to create a reusable recipe:
+
+```sh
+browser-pilot edit https://example.com/products --out products_recipe.yaml --format csv
+```
+
+The picker previews detected tables and their rows and columns, then lets you choose columns and rename their output fields. The saved recipe keeps the table selector and any pagination and lazy-loading settings for later runs.
+
+`examples/table_recipe.yaml` runs against a local HTML fixture. It follows a next-page control, scrolls to load rows, renames the source columns, skips the blank row, exports both CSV and JSON, and captures the final page. Run the smoke command with:
+
+```sh
+uv run browser-pilot extract examples/table_recipe.yaml --out /tmp/products.csv
+```
+
+The CSV contains four products with the columns `Product`, `Price`, and `SKU`. The JSON export contains the same rows. The run report records the number of rows extracted and skipped, and links to the screenshot of the last page. `--out` may end in `.csv` or `.json` to choose the export format and destination.
+
 To watch the local two-step form workflow in a visible Chromium window, run:
 
 ```sh
@@ -47,7 +65,7 @@ steps:
       full_page: true
 ```
 
-Supported steps are `navigate` with a URL, `fill` with a selector and value, `click` with a selector, `wait-for` with a selector, `extract` with a name, selector and fields, and `screenshot` with a name and optional `full_page` flag. An extraction field can read element text or an HTML attribute. The bundled `recipes/local-form.yaml` demonstrates a multi-step form with a server-confirmed submission.
+Supported steps are `navigate` with a URL, `fill` with a selector and value, `click` with a selector, `wait-for` with a selector, `extract` with a name, selector and fields, `extract-table`, and `screenshot` with a name and optional `full_page` flag. An `extract-table` step uses `selector` for the table and `row_selector` for its data rows. Its `columns` mapping uses output field names as keys and CSS selectors within each row as values. The optional `pagination` mapping supplies the next-page selector and maximum page count. `lazy_load` controls scrolling with `scroll`, `wait_ms`, and `max_scrolls`. The bundled `recipes/local-form.yaml` demonstrates a multi-step form with a server-confirmed submission.
 
 Use `--headed` with `run` to watch a recipe in a visible browser window. Recipes only perform the explicit actions they contain. They do not automate login or bypass CAPTCHAs. Keep credentials out of recipe files.
 
@@ -60,4 +78,4 @@ uv run playwright install chromium
 uv run pytest
 ```
 
-The GitHub Actions workflow runs the tests and launches the demo through the installed CLI entry point in Chromium.
+The GitHub Actions workflow runs the tests, the fixture extraction smoke command, and the local form demo through the installed CLI entry point in Chromium.

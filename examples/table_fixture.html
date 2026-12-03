@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Product table fixture</title>
+  <style>
+    body { font-family: sans-serif; margin: 1rem; }
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid #999; padding: 0.4rem; }
+    #scroll-space { height: 1200px; }
+  </style>
+</head>
+<body>
+  <h1>Products</h1>
+  <table id="products">
+    <thead><tr><th>Product</th><th>Price</th><th>SKU</th></tr></thead>
+    <tbody id="product-rows"></tbody>
+  </table>
+  <button class="next" type="button">Next page</button>
+  <div id="scroll-space" aria-hidden="true"></div>
+  <script>
+    const pages = [
+      [
+        ["Amber mug", "12.50", "MUG-001"],
+        ["Linen towel", "18.00", "TOWEL-002"],
+        ["", "", ""]
+      ],
+      [
+        ["Birch tray", "24.00", "TRAY-003"],
+        ["Ceramic bowl", "16.75", "BOWL-004"]
+      ]
+    ];
+    let pageIndex = 0;
+    let lazyRowLoaded = false;
+
+    function addRow(values) {
+      const row = document.createElement("tr");
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      document.querySelector("#product-rows").append(row);
+    }
+
+    function renderPage() {
+      const body = document.querySelector("#product-rows");
+      body.replaceChildren();
+      lazyRowLoaded = false;
+      addRow(pages[pageIndex][0]);
+      document.querySelector(".next").disabled = pageIndex === pages.length - 1;
+      window.scrollTo(0, 0);
+    }
+
+    window.addEventListener("scroll", () => {
+      if (!lazyRowLoaded && window.scrollY + window.innerHeight >= document.body.scrollHeight - 2) {
+        lazyRowLoaded = true;
+        for (const row of pages[pageIndex].slice(1)) addRow(row);
+      }
+    });
+
+    document.querySelector(".next").addEventListener("click", () => {
+      if (pageIndex < pages.length - 1) {
+        pageIndex += 1;
+        renderPage();
+      }
+    });
+
+    renderPage();
+  </script>
+</body>
+</html>

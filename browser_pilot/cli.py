@@ -9,18 +9,44 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
 
-from .runner import RecipeError, run_recipe
+from .runner import RecipeError, load_recipe, run_recipe
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="browser-pilot", description="Run repeatable browser recipes")
+    parser = argparse.ArgumentParser(
+        prog="browser-pilot", description="Run repeatable browser recipes"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     run = commands.add_parser("run", help="run a YAML recipe")
     run.add_argument("recipe", type=Path, help="path to a YAML recipe")
     run.add_argument("--url", help="URL override for the first navigation step")
-    run.add_argument("--out", type=Path, default=Path("results"), help="artifact output directory")
-    run.add_argument("--headed", action="store_true", help="show Chromium while the recipe runs")
+    run.add_argument(
+        "--out", type=Path, default=Path("results"), help="artifact output directory"
+    )
+    run.add_argument(
+        "--headed", action="store_true", help="show Chromium while the recipe runs"
+    )
+
+    extract = commands.add_parser("extract", help="run a table extraction recipe")
+    extract.add_argument("recipe", type=Path, help="path to a YAML table recipe")
+    extract.add_argument(
+        "--out", type=Path, required=True, help="CSV or JSON output file"
+    )
+    extract.add_argument("--url", help="URL override for the first navigation step")
+    extract.add_argument(
+        "--headed", action="store_true", help="show Chromium while the recipe runs"
+    )
+
+    edit = commands.add_parser(
+        "edit", help="build a table extraction recipe interactively"
+    )
+    edit.add_argument("url", help="page containing the table to extract")
+    edit.add_argument("--out", type=Path, required=True, help="recipe YAML output path")
+    edit.add_argument("--format", choices=("csv", "json", "both"), default="csv")
+    edit.add_argument(
+        "--headless", action="store_true", help="hide Chromium during table selection"
+    )
 
     demo = commands.add_parser("demo", help="run the local form demonstration")
     demo.add_argument("--out", type=Path, default=Path("results"), help="artifact output directory")
@@ -55,12 +81,39 @@ def main() -> int:
 
             result = run_demo(headed=args.headed, out=args.out)
         print(f"Completed {result['recipe']}. Report: {result['report']}")
+        for name, counts in result.get("extraction_counts", {}).items():
+            print(
+                f"Extracted {counts['extracted']} rows from {name}; "
+                f"skipped {counts['skipped']} rows"
+            )
         for artifact in result.get("artifacts", []):
             print(f"Saved {artifact}")
         return 0
-    except (RecipeError, FileNotFoundError, PlaywrightError, RuntimeError, ValueError) as exc:
+    except (
+        RecipeError,
+        FileNotFoundError,
+        PlaywrightError,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         print(f"browser-pilot: {exc}", file=sys.stderr)
         return 2
+
+
+def _local_recipe_url(recipe_path: Path) -> str | None:
+    """Resolve a recipe-relative fixture path for the extract smoke workflow."""
+    recipe = load_recipe(recipe_path)
+    for step in recipe["steps"]:
+        if "navigate" not in step:
+            continue
+        target = str(step["navigate"].get("url", ""))
+        if not target or "://" in target or target.startswith("{{"):
+            return None
+        candidate = (recipe_path.expanduser().resolve().parent / target).resolve()
+        if candidate.is_file():
+            return candidate.as_uri()
+        return None
+    return None
 
 
 if __name__ == "__main__":
