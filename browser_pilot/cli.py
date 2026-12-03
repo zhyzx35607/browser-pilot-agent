@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shlex
 import sys
 from pathlib import Path
 
@@ -24,6 +25,12 @@ def build_parser() -> argparse.ArgumentParser:
     demo = commands.add_parser("demo", help="run the local form demonstration")
     demo.add_argument("--out", type=Path, default=Path("results"), help="artifact output directory")
     demo.add_argument("--headed", action="store_true", help="show Chromium while the demo runs")
+
+    record = commands.add_parser("record", help="record browser actions as an editable YAML recipe")
+    record.add_argument("url", help="starting page URL")
+    record.add_argument(
+        "--output", type=Path, default=Path("recipe.yaml"), help="recipe file to write"
+    )
     return parser
 
 
@@ -32,6 +39,17 @@ def main() -> int:
     try:
         if args.command == "run":
             result = run_recipe(args.recipe, url=args.url, out=args.out, headed=args.headed)
+        elif args.command == "record":
+            from .recorder.session import capture_session
+
+            result = capture_session(args.url, args.output, headed=True)
+            print(f"Saved {result['recipe']}")
+            print("Captured actions:")
+            for index, action in enumerate(result["actions"], start=1):
+                print(f"  {index}. {action['description']}")
+            recipe_path = shlex.quote(str(args.output))
+            print(f"Replay: browser-pilot run {recipe_path} --out results")
+            return 0
         else:
             from .demo import run_demo
 
