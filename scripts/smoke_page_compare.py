@@ -75,8 +75,8 @@ def main() -> int:
                 raise RuntimeError(f"report is missing the {viewport} comparison")
             if not (output / viewport / "diff.png").is_file():
                 raise RuntimeError(f"report is missing the {viewport} difference image")
-            match = re.search(rf"^{viewport}: (\d+) changed pixels", result.stdout, re.MULTILINE)
-            if not match or int(match.group(1)) == 0:
+            match = re.search(rf"^{viewport}: ([\d,]+) changed pixels", result.stdout, re.MULTILINE)
+            if not match or int(match.group(1).replace(",", "")) == 0:
                 raise RuntimeError(f"the {viewport} fixture comparison did not find changed pixels")
         print(f"Page comparison smoke completed: {report}")
     finally:
