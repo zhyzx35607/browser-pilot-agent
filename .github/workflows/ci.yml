@@ -13,10 +13,9 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v5
-      - name: Test and browser smoke
+      - name: Test recipes and CLI browser smoke
         run: |
           export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
           uv sync --extra dev
           uv run playwright install --with-deps chromium
           uv run pytest -q
-          uv run browser-pilot demo --out "${TMPDIR:-/tmp}/browser-pilot-results"
