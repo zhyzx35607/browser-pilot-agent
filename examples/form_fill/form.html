@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Form-fill sample</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 38rem; padding: 0 1rem; }
+    label { display: block; margin: 1rem 0; }
+    input, textarea { box-sizing: border-box; display: block; margin-top: .3rem; padding: .5rem; width: 100%; }
+    button { padding: .6rem 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Project request</h1>
+    <form action="/submit" method="post">
+      <label>Name <input name="name" autocomplete="name" required></label>
+      <label>Email <input name="email" type="email" autocomplete="email" required></label>
+      <label>Project <input name="project" required></label>
+      <label>Details <textarea name="details" rows="4" required></textarea></label>
+      <button type="submit">Send request</button>
+    </form>
+  </main>
+</body>
+</html>
