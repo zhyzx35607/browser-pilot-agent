@@ -1,0 +1,21 @@
+name: local-products
+format: both
+steps:
+  - navigate:
+      url: table_fixture.html
+  - extract-table:
+      name: products
+      selector: "#products"
+      row_selector: "tbody tr"
+      columns:
+        Product: "td:nth-child(1)"
+        Price: "td:nth-child(2)"
+        SKU: "td:nth-child(3)"
+      lazy_load:
+        scroll: true
+        wait_ms: 30
+        max_scrolls: 4
+      pagination:
+        next: ".next"
+        max_pages: 4
+      format: both

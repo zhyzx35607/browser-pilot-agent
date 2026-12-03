@@ -1,0 +1,17 @@
+name: collected-links
+format: both
+steps:
+  - navigate:
+      url: "{{url}}"
+  - wait-for:
+      selector: "body"
+  - extract:
+      name: links
+      selector: "a[href]"
+      fields:
+        text: text
+        href:
+          attribute: href
+  - screenshot:
+      name: page
+      full_page: true

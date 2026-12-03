@@ -1,0 +1,36 @@
+name: local-form
+format: both
+steps:
+  - navigate:
+      url: "{{url}}"
+  - fill:
+      selector: "input[name='name']"
+      value: "Taylor Example"
+  - fill:
+      selector: "input[name='email']"
+      value: "taylor@example.test"
+  - click:
+      selector: "#continue"
+  - wait-for:
+      selector: "input[name='project']"
+  - fill:
+      selector: "input[name='project']"
+      value: "Browser pilot"
+  - fill:
+      selector: "textarea[name='details']"
+      value: "A repeatable two-step form submission."
+  - screenshot:
+      name: form-ready
+      full_page: true
+  - click:
+      selector: "button[type='submit']"
+  - wait-for:
+      selector: "#confirmation"
+  - extract:
+      name: submission
+      selector: "#confirmation"
+      fields:
+        message: text
+  - screenshot:
+      name: form-submitted
+      full_page: true
