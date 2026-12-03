@@ -22,3 +22,4 @@ jobs:
           uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"
           test -s "${TMPDIR:-/tmp}/products.csv"
           test -s "${TMPDIR:-/tmp}/products.png"
+          python scripts/smoke-table-export.py

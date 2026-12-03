@@ -33,6 +33,23 @@ uv run browser-pilot extract examples/table_recipe.yaml --out /tmp/products.csv
 
 The CSV contains four products with the columns `Product`, `Price`, and `SKU`. The JSON export contains the same rows. The run report records the number of rows extracted and skipped, and links to the screenshot of the last page. `--out` may end in `.csv` or `.json` to choose the export format and destination.
 
+## Export a browser-visible table
+
+Use `table-export` to preview the conventional HTML tables rendered on a page, choose one by number, and export its rows to CSV. The preview shows each table's headers and first rows. The default browser is headless, and `--headed` keeps Chromium visible during selection and extraction.
+
+```sh
+browser-pilot table-export https://example.com/orders \
+  --out orders.csv --next "button.next" --pages 3 --headed
+```
+
+`--pages` is the maximum number of pages including the starting page. `--next` is a CSS selector for the control that advances to the next page. Export stops when the selector is absent, hidden, disabled, or marked `aria-disabled="true"`. The command writes a compact `orders.summary.md` beside the CSV with the visited source pages and row count. It supports ordinary HTML `<table>` structures and does not scrape card layouts or infinite-scroll pages.
+
+Run the real-browser three-page example with:
+
+```sh
+python scripts/smoke-table-export.py
+```
+
 To watch the local two-step form workflow in a visible Chromium window, run:
 
 ```sh

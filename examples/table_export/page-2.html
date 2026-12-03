@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Table export example — page 2</title>
+  <style>
+    body { font-family: sans-serif; margin: 2rem; }
+    table { border-collapse: collapse; margin: 1rem 0; }
+    caption { text-align: left; font-weight: bold; margin-bottom: .4rem; }
+    th, td { border: 1px solid #999; padding: .45rem .7rem; text-align: left; }
+    button { padding: .5rem .8rem; }
+  </style>
+</head>
+<body>
+  <h1>Catalog orders</h1>
+  <table id="summary">
+    <caption>Page summary</caption>
+    <thead><tr><th>Metric</th><th>Value</th></tr></thead>
+    <tbody><tr><td>Page</td><td>2 of 3</td></tr></tbody>
+  </table>
+  <table id="products">
+    <caption>Products</caption>
+    <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>SKU</th></tr></thead>
+    <tbody>
+      <tr><td>Birch tray</td><td>Kitchen</td><td>24.00</td><td>TRAY-003</td></tr>
+      <tr><td>Ceramic bowl</td><td>Kitchen</td><td>16.75</td><td>BOWL-004</td></tr>
+    </tbody>
+  </table>
+  <button id="next-page" type="button" onclick="window.location.href='page-3.html'">Next page</button>
+</body>
+</html>

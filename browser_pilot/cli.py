@@ -48,6 +48,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--headless", action="store_true", help="hide Chromium during table selection"
     )
 
+    table_export = commands.add_parser(
+        "table-export", help="preview and export a rendered HTML table as CSV"
+    )
+    table_export.add_argument("url", help="page containing one or more HTML tables")
+    table_export.add_argument("--out", type=Path, required=True, help="CSV output path")
+    table_export.add_argument(
+        "--next", dest="next_selector", help="CSS selector for the next-page button"
+    )
+    table_export.add_argument(
+        "--pages", type=int, default=1, help="maximum pages to visit (default: 1)"
+    )
+    browser_visibility = table_export.add_mutually_exclusive_group()
+    browser_visibility.add_argument(
+        "--headed", action="store_true", help="show Chromium during selection and export"
+    )
+    browser_visibility.add_argument(
+        "--headless", action="store_true", help="hide Chromium during selection and export"
+    )
+
     demo = commands.add_parser("demo", help="run the local form demonstration")
     demo.add_argument("--out", type=Path, default=Path("results"), help="artifact output directory")
     demo.add_argument("--headed", action="store_true", help="show Chromium while the demo runs")
@@ -65,6 +84,22 @@ def main() -> int:
     try:
         if args.command == "run":
             result = run_recipe(args.recipe, url=args.url, out=args.out, headed=args.headed)
+        elif args.command == "table-export":
+            from .table_export.command import run_table_export
+
+            result = run_table_export(
+                args.url,
+                args.out,
+                next_selector=args.next_selector,
+                max_pages=args.pages,
+                headed=args.headed,
+            )
+            print(
+                f"Exported {result['rows']} rows across {result['pages']} page(s). "
+                f"CSV: {result['output']}"
+            )
+            print(f"Source-page summary: {result['summary']}")
+            return 0
         elif args.command == "record":
             from .recorder.session import capture_session
 
