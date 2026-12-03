@@ -28,7 +28,7 @@ The picker previews detected tables and their rows and columns, then lets you ch
 `examples/table_recipe.yaml` runs against a local HTML fixture. It follows a next-page control, scrolls to load rows, renames the source columns, skips the blank row, exports both CSV and JSON, and captures the final page. Run the smoke command with:
 
 ```sh
-browser-pilot extract examples/table_recipe.yaml --out /tmp/products.csv
+uv run browser-pilot extract examples/table_recipe.yaml --out /tmp/products.csv
 ```
 
 The CSV contains four products with the columns `Product`, `Price`, and `SKU`. The JSON export contains the same rows. The run report records the number of rows extracted and skipped, and links to the screenshot of the last page. `--out` may end in `.csv` or `.json` to choose the export format and destination.
