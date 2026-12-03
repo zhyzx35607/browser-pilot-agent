@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import shlex
-import sys
 import shutil
+import sys
 import webbrowser
 from pathlib import Path
 
@@ -28,6 +28,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument(
         "--headed", action="store_true", help="show Chromium while the recipe runs"
+    )
+
+    form_fill = commands.add_parser(
+        "form-fill", help="fill a web form from one JSON or CSV record"
+    )
+    form_fill.add_argument("url", help="page containing the form")
+    form_fill.add_argument(
+        "--data", type=Path, required=True, help="JSON or CSV record file"
+    )
+    form_fill.add_argument(
+        "--out", type=Path, default=Path("results"), help="artifact output directory"
+    )
+    form_fill.add_argument(
+        "--headed", action="store_true", help="show Chromium during form review"
+    )
+    form_fill.add_argument(
+        "--submit",
+        action="store_true",
+        help="submit the form after capturing the review screenshot",
     )
 
     extract = commands.add_parser("extract", help="run a table extraction recipe")
@@ -129,6 +148,44 @@ def main() -> int:
             return 0
         elif args.command == "compare-pages":
             return _run_page_comparison(args)
+        elif args.command == "form-fill":
+            from .form_fill.command import run_form_fill
+
+            def print_review(result: dict[str, object]) -> None:
+                matched = result["matched"]
+                values = result["values"]
+                if isinstance(matched, dict):
+                    for field, label in matched.items():
+                        value = values.get(field) if isinstance(values, dict) else ""
+                        print(f"Matched {field} ({label}): {value}")
+                    if not matched:
+                        print("Matched fields: none")
+                else:
+                    for field in matched:
+                        print(f"Matched {field}")
+
+                unmatched = result["unmatched"]
+                if unmatched:
+                    fields = ", ".join(str(field) for field in unmatched)
+                    print(f"Unmatched fields: {fields}")
+                else:
+                    print("Unmatched fields: none")
+                print(f"Screenshot: {result['screenshot']}", flush=True)
+
+            result = run_form_fill(
+                args.data,
+                args.url,
+                args.out,
+                headed=args.headed,
+                submit=args.submit,
+                pause=not args.submit,
+                on_review=print_review,
+            )
+            if result["submitted"]:
+                print("Form submitted.")
+            else:
+                print("Form was not submitted.")
+            return 0
         elif args.command == "table-export":
             from .table_export.command import run_table_export
 

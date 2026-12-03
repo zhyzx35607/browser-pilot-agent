@@ -24,3 +24,4 @@ jobs:
           test -s "${TMPDIR:-/tmp}/products.csv"
           test -s "${TMPDIR:-/tmp}/products.png"
           python scripts/smoke-table-export.py
+          python scripts/smoke-form-fill.py

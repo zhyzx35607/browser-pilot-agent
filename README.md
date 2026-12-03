@@ -15,6 +15,17 @@ uv run browser-pilot run recipes/collect-links.yaml --url https://example.com --
 
 The output directory contains extracted data, screenshots, and a readable run report. Extraction recipes can write CSV, JSON, or both formats.
 
+## Fill a web form
+
+Use a small JSON object or a CSV row to fill visible form controls by their labels or accessible names.
+
+```sh
+uv run browser-pilot form-fill https://example.com/request \
+  --data request.json --out results --headed
+```
+
+The command lists matched fields and keys it could not match, saves a screenshot, and waits for review with the browser open. You can finish any remaining data entry and submit the page yourself. Add `--submit` only when you want Browser Pilot to submit the form after it captures the screenshot. JSON input must be an object. CSV input must contain a header and one data row.
+
 ## Extract a table
 
 Open a page in Chromium and pick a table interactively to create a reusable recipe:
