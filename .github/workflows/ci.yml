@@ -19,6 +19,7 @@ jobs:
           uv sync --extra dev
           uv run playwright install --with-deps chromium
           uv run pytest -q
+          uv run python scripts/smoke_page_compare.py --launch
           uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"
           test -s "${TMPDIR:-/tmp}/products.csv"
           test -s "${TMPDIR:-/tmp}/products.png"
