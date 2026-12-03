@@ -50,7 +50,9 @@ def capture_page(
             )
             page.goto(url, wait_until="load")
             if selector:
-                box = page.locator(selector).first.bounding_box()
+                locator = page.locator(selector).first
+                locator.scroll_into_view_if_needed()
+                box = locator.bounding_box()
                 if box is None:
                     raise ValueError(f"No visible element matches selector {selector!r}")
                 left = math.floor(box["x"])
