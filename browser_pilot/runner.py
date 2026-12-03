@@ -42,6 +42,7 @@ def load_recipe(path: str | Path) -> dict[str, Any]:
             "wait-for",
             "assert",
             "extract",
+            "extract-table",
             "screenshot",
         }:
             raise RecipeError(f"Step {index} has unsupported action {action!r}")
