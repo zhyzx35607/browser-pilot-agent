@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import shlex
 import sys
+import shutil
+import webbrowser
 from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
@@ -57,6 +59,27 @@ def build_parser() -> argparse.ArgumentParser:
     record.add_argument(
         "--output", type=Path, default=Path("recipe.yaml"), help="recipe file to write"
     )
+
+    compare = commands.add_parser(
+        "compare-pages", help="compare page screenshots and write an offline visual report"
+    )
+    compare.add_argument("url", help="URL to capture for comparison")
+    source = compare.add_mutually_exclusive_group(required=True)
+    source.add_argument("--compare-url", help="second URL to capture at matching viewports")
+    source.add_argument(
+        "--baseline", type=Path,
+        help="saved PNG screenshot or directory containing desktop.png/mobile.png",
+    )
+    compare.add_argument("--out", type=Path, required=True, help="comparison output directory")
+    selection = compare.add_mutually_exclusive_group()
+    selection.add_argument("--selector", help="capture only the element matching this CSS selector")
+    selection.add_argument(
+        "--region", type=_parse_region, help="capture a viewport region as x,y,width,height"
+    )
+    compare.add_argument(
+        "--enable-animations", action="store_true", help="leave page animations enabled during capture"
+    )
+    compare.add_argument("--launch", action="store_true", help="open the generated report in a browser")
     return parser
 
 
@@ -85,6 +108,8 @@ def main() -> int:
             )
             print(f"Saved table recipe {recipe_path}")
             return 0
+        elif args.command == "compare-pages":
+            return _run_page_comparison(args)
         elif args.command == "record":
             from .recorder.session import capture_session
 
@@ -115,9 +140,149 @@ def main() -> int:
         PlaywrightError,
         RuntimeError,
         ValueError,
+        OSError,
     ) as exc:
         print(f"browser-pilot: {exc}", file=sys.stderr)
         return 2
+
+
+def _parse_region(value: str) -> tuple[int, int, int, int]:
+    try:
+        coordinates = tuple(int(part.strip()) for part in value.split(","))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("region must be x,y,width,height integers") from exc
+    if len(coordinates) != 4 or coordinates[2] <= 0 or coordinates[3] <= 0:
+        raise argparse.ArgumentTypeError("region must be x,y,width,height with positive size")
+    if coordinates[0] < 0 or coordinates[1] < 0:
+        raise argparse.ArgumentTypeError("region x and y must be zero or greater")
+    return coordinates  # type: ignore[return-value]
+
+
+def _png_dimensions(path: Path) -> tuple[int, int]:
+    with path.open("rb") as image:
+        header = image.read(24)
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        raise ValueError(f"Baseline must be a PNG screenshot: {path}")
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def _crop_baseline(
+    baseline_path: Path,
+    viewport: tuple[int, int],
+    selected_region: tuple[int, int, int, int] | None,
+    captured_size: tuple[int, int],
+) -> None:
+    """Crop a full-viewport baseline to match a cropped selector/region capture."""
+    baseline_size = _png_dimensions(baseline_path)
+    if selected_region is None or baseline_size == captured_size:
+        if baseline_size != captured_size:
+            raise ValueError(
+                f"Baseline is {baseline_size[0]}x{baseline_size[1]}, but capture is "
+                f"{captured_size[0]}x{captured_size[1]}"
+            )
+        return
+    if baseline_size != viewport:
+        raise ValueError(
+            f"Selected capture is {captured_size[0]}x{captured_size[1]}; baseline must be "
+            f"the full {viewport[0]}x{viewport[1]} viewport or an already-cropped matching image"
+        )
+    from PIL import Image
+
+    x, y, width, height = selected_region
+    with Image.open(baseline_path) as baseline:
+        cropped = baseline.crop((x, y, x + width, y + height))
+        cropped.save(baseline_path)
+
+
+def _run_page_comparison(args: argparse.Namespace) -> int:
+    from .page_compare.capture import VIEWPORTS, capture_page, compare_images
+    from .page_compare.report import write_report
+
+    output = args.out.expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    viewports: list[tuple[str, tuple[int, int], Path | None]] = []
+    if args.compare_url:
+        viewports = [(name, size, None) for name, size in VIEWPORTS.items()]
+    elif args.baseline.is_dir():
+        for name in VIEWPORTS:
+            candidate = args.baseline / f"{name}.png"
+            if candidate.is_file():
+                viewports.append((name, _png_dimensions(candidate), candidate))
+        if not viewports:
+            raise ValueError("Baseline directory must contain desktop.png and/or mobile.png")
+    else:
+        baseline = args.baseline.expanduser().resolve()
+        if not baseline.is_file():
+            raise FileNotFoundError(f"Baseline image not found: {baseline}")
+        dimensions = _png_dimensions(baseline)
+        name = next((key for key, value in VIEWPORTS.items() if value == dimensions), "baseline")
+        viewports = [(name, dimensions, baseline)]
+
+    comparisons: list[dict[str, object]] = []
+    for name, size, baseline in viewports:
+        before_path = output / name / "before.png"
+        after_path = output / name / "after.png"
+        diff_path = output / name / "diff.png"
+        for path in (before_path, after_path, diff_path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+
+        before_capture = None
+        if baseline is None:
+            before_capture = capture_page(
+                args.url, before_path, size, selector=args.selector, region=args.region,
+                disable_animations=not args.enable_animations,
+            )
+            before_label = "first URL"
+        else:
+            if baseline.resolve() != before_path.resolve():
+                shutil.copy2(baseline, before_path)
+            before_label = "saved baseline"
+        after_capture = capture_page(
+            args.compare_url or args.url, after_path, size, selector=args.selector,
+            region=args.region, disable_animations=not args.enable_animations,
+        )
+        if baseline is not None and (args.selector or args.region):
+            target_region = after_capture.get("region") or args.region
+            captured_size = (int(after_capture["width"]), int(after_capture["height"]))
+            _crop_baseline(before_path, size, target_region, captured_size)
+        image_result = compare_images(before_path, after_path, diff_path)
+        width, height = image_result.get("dimensions", (image_result["width"], image_result["height"]))
+        before_region = (
+            before_capture.get("region") if before_capture is not None else (after_capture.get("region") or args.region)
+        )
+        after_region = after_capture.get("region") or args.region
+        if args.selector:
+            selection = {"kind": f"CSS selector {args.selector!r}", "before": before_region, "after": after_region}
+        else:
+            selection = after_region
+        comparisons.append({
+            "label": name,
+            "before": before_path,
+            "after": after_path,
+            "diff": diff_path,
+            "changed_pixels": image_result["changed_pixels"],
+            "total_pixels": image_result["total_pixels"],
+            "dimensions": (width, height),
+            "selection": selection,
+        })
+        print(
+            f"{name}: {image_result['changed_pixels']:,} changed pixels of "
+            f"{image_result['total_pixels']:,}; compared {before_label} with "
+            f"{args.compare_url or args.url}"
+        )
+
+    report = write_report(comparisons, output / "report.html")
+    print(f"Visual difference report: {report}")
+    if args.launch:
+        try:
+            opened = webbrowser.open(report.as_uri())
+        except webbrowser.Error:
+            opened = False
+        if opened:
+            print("Opened report in your browser.")
+        else:
+            print(f"No desktop browser is available; open {report} to view the report.")
+    return 0
 
 
 def _local_recipe_url(recipe_path: Path) -> str | None:
