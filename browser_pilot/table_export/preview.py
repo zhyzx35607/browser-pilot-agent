@@ -16,7 +16,8 @@ def choose_table(page: Page) -> dict[str, Any]:
         raise ValueError(f"No HTML tables found at {page.url}")
 
     for table in tables:
-        print(f"\nTable {table['index']} ({table['selector']})")
+        caption = f" — {table['caption']}" if table["caption"] else ""
+        print(f"\nTable {table['index']}{caption} ({table['selector']})")
         print("Headers: " + " | ".join(table["headers"]))
         for row in table["rows"]:
             print("  " + " | ".join(row))
