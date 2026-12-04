@@ -26,6 +26,17 @@ uv run browser-pilot form-fill https://example.com/request \
 
 The command lists matched fields and keys it could not match, saves a screenshot, and waits for review with the browser open. You can finish any remaining data entry and submit the page yourself. Add `--submit` only when you want Browser Pilot to submit the form after it captures the screenshot. JSON input must be an object. CSV input must contain a header and one data row.
 
+## Download linked files
+
+`download-links` lists file links on the current page and downloads the numbered links you select. It shares the persistent Chromium profile used by page watches so authenticated attachments can use the same login:
+
+```sh
+uv run browser-pilot download-links https://example.com/reports --out downloads --preview
+uv run browser-pilot download-links https://example.com/reports --out downloads --select 1,3
+```
+
+The first command previews matching links without downloading. Omit `--preview` and `--select` to choose from the numbered list interactively. Use `--name` to filter by filename or link text and `--type` to filter by extension, such as `--type pdf`. Sign in with `--headed` and the same `--profile` when needed; session state is saved for later commands. By default, downloads and page watches share `~/.local/share/browser-pilot/chromium-profile`; set `BROWSER_PILOT_PROFILE` or pass `--profile` to choose another profile. The local example and real-browser smoke are in `examples/linked_downloads/` and `scripts/smoke-linked-downloads.py`.
+
 ## Extract a table
 
 Open a page in Chromium and pick a table interactively to create a reusable recipe:
