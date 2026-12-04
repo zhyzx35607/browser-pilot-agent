@@ -16,8 +16,10 @@ def open_browser_session(
 ) -> BrowserContext:
     """Open Browser Pilot's persistent profile, reusing its cookies and storage."""
     configured_profile = profile or os.environ.get("BROWSER_PILOT_PROFILE")
-    profile_path = Path(configured_profile).expanduser() if configured_profile else (
-        Path.home() / ".local" / "share" / "browser-pilot" / "chromium-profile"
+    profile_path = (
+        Path(configured_profile).expanduser()
+        if configured_profile
+        else (Path.home() / ".local" / "share" / "browser-pilot" / "chromium-profile")
     )
     profile_path = profile_path.resolve()
     profile_path.mkdir(parents=True, exist_ok=True)
