@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -12,12 +13,21 @@ from urllib.parse import parse_qs
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FORM_PATH = PROJECT_ROOT / "examples" / "form_fill" / "form.html"
-DATA_PATH = PROJECT_ROOT / "examples" / "form_fill" / "sample.json"
 EXPECTED = {
-    "name": "Taylor Example",
+    "full_name": "Taylor Example",
     "email": "taylor@example.test",
-    "project": "Browser pilot",
+    "project_type": "research",
+    "priority": "high",
+    "updates": "yes",
     "details": "A repeatable form filled from a small data file.",
+}
+FORM_VALUES = {
+    "Full name": EXPECTED["full_name"],
+    "Email": EXPECTED["email"],
+    "Project type": EXPECTED["project_type"],
+    "High": True,
+    "Send me progress updates": True,
+    "Details": EXPECTED["details"],
 }
 
 
@@ -60,8 +70,12 @@ def main() -> None:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        with tempfile.TemporaryDirectory(prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT) as temp_dir:
+        with tempfile.TemporaryDirectory(
+            prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT
+        ) as temp_dir:
             output_dir = Path(temp_dir)
+            data_path = output_dir / "form-values.json"
+            data_path.write_text(json.dumps(FORM_VALUES), encoding="utf-8")
             command = [
                 "uv",
                 "run",
@@ -69,7 +83,7 @@ def main() -> None:
                 "form-fill",
                 f"http://127.0.0.1:{server.server_port}/",
                 "--data",
-                str(DATA_PATH),
+                str(data_path),
                 "--out",
                 str(output_dir),
                 "--submit",
@@ -94,15 +108,25 @@ def main() -> None:
                     f"{result.stdout}{result.stderr}"
                 )
             if not received or received[-1] != EXPECTED:
-                raise RuntimeError(f"Form submission did not match the sample data: {received}")
+                raise RuntimeError(
+                    "Form submission did not match the expected field values.\n"
+                    f"Received: {received}\n"
+                    f"CLI stdout:\n{result.stdout}\n"
+                    f"CLI stderr:\n{result.stderr}"
+                )
             screenshots = list(output_dir.glob("*.png"))
             if len(screenshots) != 1 or not screenshots[0].is_file():
-                raise RuntimeError(f"Expected one form-fill screenshot, found {screenshots}")
-            if not screenshots[0].read_bytes().startswith(
-                b"\x89PNG\r\n\x1a\n"
+                raise RuntimeError(
+                    f"Expected one form-fill screenshot, found {screenshots}"
+                )
+            if not screenshots[0].read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+                raise RuntimeError(
+                    f"Form-fill screenshot is not a PNG: {screenshots[0]}"
+                )
+            if (
+                "Taylor Example" not in result.stdout
+                or "Screenshot" not in result.stdout
             ):
-                raise RuntimeError(f"Form-fill screenshot is not a PNG: {screenshots[0]}")
-            if "Taylor Example" not in result.stdout or "Screenshot" not in result.stdout:
                 raise RuntimeError(
                     "form-fill output did not show matched fields and screenshot:\n"
                     f"{result.stdout}"
