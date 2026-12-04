@@ -9,7 +9,6 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import parse_qs
 
-
 PAGE = """<!doctype html>
 <html lang="en">
 <head>
@@ -90,7 +89,7 @@ def run_demo(headed: bool = False, out: str | Path = "results") -> dict:
                 "<h1 id='confirmation'>Request received</h1>"
                 f"<p>Thanks. We received the request for {details}.</p>"
                 "</main></html>"
-            ).encode("utf-8")
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

@@ -5,10 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import sync_playwright
 
 from .serialization import serialize_recipe
-
 
 _CAPTURE_SCRIPT = r"""
 (() => {

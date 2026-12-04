@@ -2,7 +2,6 @@ from pathlib import Path
 
 from browser_pilot import load_recipe
 
-
 RECIPES = Path(__file__).resolve().parents[1] / "recipes"
 
 

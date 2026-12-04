@@ -134,6 +134,40 @@ def main() -> int:
             if "3 pages visited" not in summary or "6 rows exported" not in summary:
                 raise AssertionError("source manifest has incorrect page or row counts")
 
+            capped_path = temporary_root / "capped.csv"
+            result = invoke(
+                capped_path,
+                "2\n",
+                "--next-selector",
+                "#next-page",
+                "--max-pages",
+                "2",
+            )
+            if result.returncode:
+                raise RuntimeError(
+                    "two-page CSV table-export failed\n"
+                    f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+                )
+            with capped_path.open(encoding="utf-8", newline="") as csv_file:
+                capped_rows = list(csv.reader(csv_file))
+            if capped_rows != [EXPECTED_HEADERS, *EXPECTED_ROWS[:4]]:
+                raise AssertionError(
+                    f"--max-pages did not cap the export at two pages: {capped_rows!r}"
+                )
+            capped_summary = capped_path.with_suffix(".summary.md").read_text(
+                encoding="utf-8"
+            )
+            if (
+                "2 pages visited" not in capped_summary
+                or "4 rows exported" not in capped_summary
+                or "page-1.html" not in capped_summary
+                or "page-2.html" not in capped_summary
+                or "page-3.html" in capped_summary
+            ):
+                raise AssertionError(
+                    "two-page manifest has incorrect sources or counts"
+                )
+
             csv_text = output_path.read_text(encoding="utf-8")
             if '"Blue, glazed bowl"' not in csv_text:
                 raise AssertionError("CSV did not quote a field containing a comma")
