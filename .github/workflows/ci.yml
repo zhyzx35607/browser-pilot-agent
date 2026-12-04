@@ -25,3 +25,4 @@ jobs:
           test -s "${TMPDIR:-/tmp}/products.png"
           python scripts/smoke-table-export.py
           python scripts/smoke-form-fill.py
+          python scripts/smoke-page-watch.py

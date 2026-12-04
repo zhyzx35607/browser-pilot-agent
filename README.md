@@ -44,6 +44,26 @@ uv run browser-pilot extract examples/table_recipe.yaml --out /tmp/products.csv
 
 The CSV contains four products with the columns `Product`, `Price`, and `SKU`. The JSON export contains the same rows. The run report records the number of rows extracted and skipped, and links to the screenshot of the last page. `--out` may end in `.csv` or `.json` to choose the export format and destination.
 
+## Watch a page section
+
+Save a visible section with a CSS selector, then check it later against the accepted baseline:
+
+```sh
+browser-pilot watch add notebook-price https://example.com/products --selector '.product-price'
+browser-pilot watch list
+browser-pilot watch check notebook-price
+browser-pilot watch accept notebook-price
+browser-pilot watch remove notebook-price
+```
+
+`watch add` prints an initial content preview. Checks report the accepted and current text with capture times, and write a self-contained HTML report under the Browser Pilot data directory; `--report` chooses another path and `--screenshot` embeds before/after captures. A changed result does not update the baseline. Use `watch accept` to do that after reviewing the report. Missing selectors and page-load failures are reported separately and leave the baseline intact. Watches live in `~/.local/share/browser-pilot/page-watches.json` by default. Browser Pilot reuses one persistent Chromium profile for cookies and authenticated sessions; set `BROWSER_PILOT_PROFILE` to choose its location.
+
+The local product-price example and real-browser smoke are available with:
+
+```sh
+python3 scripts/smoke-page-watch.py
+```
+
 ## Export a browser-visible table
 
 Use `table-export` to preview the conventional HTML tables rendered on a page, choose one by number, and export its rows to CSV. The preview shows each table's headers and first rows. The default browser is headless, and `--headed` keeps Chromium visible during selection and extraction.

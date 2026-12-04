@@ -118,6 +118,35 @@ def build_parser() -> argparse.ArgumentParser:
         "--enable-animations", action="store_true", help="leave page animations enabled during capture"
     )
     compare.add_argument("--launch", action="store_true", help="open the generated report in a browser")
+
+    watch = commands.add_parser("watch", help="save and check visible page sections")
+    watch_commands = watch.add_subparsers(dest="watch_command", required=True)
+
+    watch_add = watch_commands.add_parser("add", help="save a page section and its initial baseline")
+    watch_add.add_argument("name", help="name for this watch")
+    watch_add.add_argument("url", help="page URL")
+    watch_add.add_argument("--selector", required=True, help="CSS selector for the visible content")
+    watch_add.add_argument("--screenshot", action="store_true", help="save an optional baseline screenshot")
+    watch_add.add_argument("--headed", action="store_true", help="show Chromium while capturing")
+    watch_add.add_argument("--profile", type=Path, help="persistent Chromium profile directory")
+
+    watch_commands.add_parser("list", help="list saved page watches")
+
+    watch_check = watch_commands.add_parser("check", help="compare a page section with its accepted baseline")
+    watch_check.add_argument("name", help="saved watch name")
+    watch_check.add_argument("--screenshot", action="store_true", help="include an optional current screenshot")
+    watch_check.add_argument("--report", type=Path, help="HTML report path (defaults to the Browser Pilot data directory)")
+    watch_check.add_argument("--headed", action="store_true", help="show Chromium while capturing")
+    watch_check.add_argument("--profile", type=Path, help="persistent Chromium profile directory")
+
+    watch_accept = watch_commands.add_parser("accept", help="accept the current content as the new baseline")
+    watch_accept.add_argument("name", help="saved watch name")
+    watch_accept.add_argument("--screenshot", action="store_true", help="save the accepted baseline screenshot")
+    watch_accept.add_argument("--headed", action="store_true", help="show Chromium while capturing")
+    watch_accept.add_argument("--profile", type=Path, help="persistent Chromium profile directory")
+
+    watch_remove = watch_commands.add_parser("remove", help="remove a saved page watch")
+    watch_remove.add_argument("name", help="saved watch name")
     return parser
 
 
@@ -213,6 +242,8 @@ def main() -> int:
             recipe_path = shlex.quote(str(args.output))
             print(f"Replay: browser-pilot run {recipe_path} --out results")
             return 0
+        elif args.command == "watch":
+            return _run_page_watch(args)
         else:
             from .demo import run_demo
 
@@ -229,6 +260,7 @@ def main() -> int:
     except (
         RecipeError,
         FileNotFoundError,
+        KeyError,
         PlaywrightError,
         RuntimeError,
         ValueError,
@@ -236,6 +268,153 @@ def main() -> int:
     ) as exc:
         print(f"browser-pilot: {exc}", file=sys.stderr)
         return 2
+
+
+def _run_page_watch(args: argparse.Namespace) -> int:
+    from .page_watch.capture import capture_page_content
+    from .page_watch.report import write_watch_report
+    from .page_watch.store import WatchStore, normalize_text
+
+    store = WatchStore()
+    if args.watch_command == "list":
+        watches = store.list()
+        if not watches:
+            print("No page watches saved.")
+            return 0
+        for watch in watches:
+            print(
+                f"{watch.name}  {watch.url}  {watch.selector}  "
+                f"{watch.baseline_captured_at}  {_preview(watch.baseline_text, 80)}"
+            )
+        return 0
+
+    if args.watch_command == "remove":
+        removed = store.remove(args.name)
+        print(f"Removed page watch {removed.name!r}.")
+        return 0
+
+    if args.watch_command == "add":
+        pending = store.capture_path(args.name, "initial-pending") if args.screenshot else None
+        result = capture_page_content(
+            args.url,
+            args.selector,
+            screenshot_path=pending,
+            headed=args.headed,
+            profile_dir=args.profile,
+        )
+        if result.status != "ok":
+            status = "missing element" if result.status == "missing" else "page-load failure"
+            print(f"Status: {status}", file=sys.stderr)
+            if result.error:
+                print(result.error, file=sys.stderr)
+            return 1 if result.status == "missing" else 2
+        assert result.text is not None
+        try:
+            watch = store.add(
+                args.name,
+                args.url,
+                args.selector,
+                normalize_text(result.text),
+                result.captured_at,
+                result.screenshot,
+            )
+        finally:
+            if pending is not None:
+                pending.unlink(missing_ok=True)
+        print(f"Saved page watch {watch.name!r}.")
+        print(f"URL: {watch.url}")
+        print(f"Selector: {watch.selector}")
+        print(f"Initial content preview ({watch.baseline_captured_at}): {_preview(watch.baseline_text)}")
+        return 0
+
+    watch = store.get(args.name)
+    if args.watch_command == "accept":
+        take_screenshot = args.screenshot or watch.baseline_screenshot is not None
+        pending = store.capture_path(watch.name, "accept-pending") if take_screenshot else None
+        result = capture_page_content(
+            watch.url,
+            watch.selector,
+            screenshot_path=pending,
+            headed=args.headed,
+            profile_dir=args.profile,
+        )
+        if result.status != "ok":
+            status = "missing element" if result.status == "missing" else "page-load failure"
+            print(f"Status: {status}; accepted baseline was left unchanged.", file=sys.stderr)
+            if result.error:
+                print(result.error, file=sys.stderr)
+            return 1 if result.status == "missing" else 2
+        assert result.text is not None
+        try:
+            accepted = store.accept(
+                watch,
+                normalize_text(result.text),
+                result.captured_at,
+                result.screenshot,
+            )
+        finally:
+            if pending is not None:
+                pending.unlink(missing_ok=True)
+        print(f"Accepted new baseline for {accepted.name!r} ({accepted.baseline_captured_at}).")
+        print(f"Content: {_preview(accepted.baseline_text)}")
+        return 0
+
+    if args.watch_command == "check":
+        screenshot = store.capture_path(watch.name, "check") if args.screenshot else None
+        result = capture_page_content(
+            watch.url,
+            watch.selector,
+            screenshot_path=screenshot,
+            headed=args.headed,
+            profile_dir=args.profile,
+        )
+        current_text = normalize_text(result.text) if result.status == "ok" and result.text is not None else None
+        if result.status == "missing":
+            status = "missing element"
+        elif result.status == "load-failed":
+            status = "page-load failure"
+        else:
+            status = "changed" if current_text != watch.baseline_text else "unchanged"
+
+        report_path = args.report.expanduser().resolve() if args.report else store.report_path(
+            watch.name, result.captured_at
+        )
+        write_watch_report(
+            report_path,
+            name=watch.name,
+            url=watch.url,
+            selector=watch.selector,
+            status=status,
+            baseline_text=watch.baseline_text,
+            current_text=current_text,
+            baseline_captured_at=watch.baseline_captured_at,
+            current_captured_at=result.captured_at,
+            error=result.error,
+            before_screenshot=watch.baseline_screenshot,
+            after_screenshot=result.screenshot if result.status == "ok" else None,
+        )
+        print(f"Status: {status}")
+        print(f"Watch: {watch.name}")
+        print(f"URL: {watch.url}")
+        print(f"Selector: {watch.selector}")
+        print(f"Before ({watch.baseline_captured_at}): {_preview(watch.baseline_text)}")
+        if current_text is None:
+            message = result.error or "The selected element was not available."
+            print(f"After ({result.captured_at}): unavailable — {message}")
+        else:
+            print(f"After ({result.captured_at}): {_preview(current_text)}")
+        print(f"HTML report: {report_path}")
+        if status == "missing element":
+            return 1
+        if status == "page-load failure":
+            return 2
+        return 0
+
+    raise ValueError(f"Unknown page watch command: {args.watch_command}")
+
+
+def _preview(text: str, limit: int = 500) -> str:
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
 def _parse_region(value: str) -> tuple[int, int, int, int]:
