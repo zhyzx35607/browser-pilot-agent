@@ -49,6 +49,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="submit the form after capturing the review screenshot",
     )
 
+    inspect_form = commands.add_parser(
+        "inspect-form", help="list visible form fields and write a values template"
+    )
+    inspect_form.add_argument("url", help="page containing the form")
+    inspect_form.add_argument(
+        "--output", type=Path, default=Path("form-values.json"),
+        help="editable JSON template path (default: form-values.json)",
+    )
+    inspect_form.add_argument(
+        "--profile", type=Path, help="persistent Chromium profile directory"
+    )
+    inspect_form.add_argument(
+        "--headed", action="store_true", help="show Chromium while inspecting the form"
+    )
+
+    fill_form = commands.add_parser(
+        "fill-form", help="fill labeled controls and leave the form open for review"
+    )
+    fill_form.add_argument("url", help="page containing the form")
+    fill_form.add_argument("--values", type=Path, required=True, help="JSON values file")
+    fill_form.add_argument(
+        "--review", action="store_true", required=True,
+        help="keep the headed browser open for review and manual submission",
+    )
+    fill_form.add_argument(
+        "--out", type=Path, default=Path("results"), help="artifact output directory"
+    )
+    fill_form.add_argument(
+        "--profile", type=Path, help="persistent Chromium profile directory"
+    )
+
     extract = commands.add_parser("extract", help="run a table extraction recipe")
     extract.add_argument("recipe", type=Path, help="path to a YAML table recipe")
     extract.add_argument(
@@ -214,6 +245,76 @@ def main() -> int:
             return 0
         elif args.command == "compare-pages":
             return _run_page_comparison(args)
+        elif args.command == "inspect-form":
+            from .form_fill.command import inspect_form
+
+            result = inspect_form(
+                args.url,
+                values_path=args.output,
+                headed=args.headed,
+                profile=args.profile,
+            )
+            for field in result["fields"]:
+                option_list = ", ".join(
+                    option["label"] or option["value"] for option in field["options"]
+                )
+                description = f"{field['key']} ({field['type']})"
+                if option_list:
+                    description += f" — {option_list}"
+                print(description)
+            print(f"Values template: {result['template']}")
+            return 0
+        elif args.command == "fill-form":
+            from .form_fill.command import run_reviewable_form_fill
+
+            def print_plan(plan: dict[str, object]) -> None:
+                matched = plan["matched"]
+                values = plan["values"]
+                print("Proposed mapping:")
+                if isinstance(matched, dict):
+                    for source, destination in matched.items():
+                        value = values.get(source) if isinstance(values, dict) else ""
+                        print(f"  {source} → {destination}: {value}")
+                if not matched:
+                    print("  none")
+                unmatched = plan["unmatched"]
+                if unmatched:
+                    print("Unmatched values:")
+                    for field in unmatched:
+                        print(f"  {field}")
+                ambiguous = plan["ambiguous"]
+                if isinstance(ambiguous, dict):
+                    for field, candidates in ambiguous.items():
+                        print(f"Ambiguous value {field!r}. Select one key from the template:")
+                        for candidate in candidates:
+                            print(f"  {candidate}")
+
+            def select_field(source: str, candidates: list[str]) -> str | None:
+                print(f"Select a field for {source!r} or press Enter to leave it unmatched:")
+                for index, candidate in enumerate(candidates, start=1):
+                    print(f"  {index}. {candidate}")
+                try:
+                    choice = input("Field number or exact key: ").strip()
+                except EOFError:
+                    return None
+                if choice.isdigit() and 1 <= int(choice) <= len(candidates):
+                    return candidates[int(choice) - 1]
+                return next(
+                    (candidate for candidate in candidates if candidate.casefold() == choice.casefold()),
+                    None,
+                )
+
+            result = run_reviewable_form_fill(
+                args.url,
+                args.values,
+                out=args.out,
+                profile=args.profile,
+                on_plan=print_plan,
+                on_field_selection=select_field,
+            )
+            print(f"Screenshot: {result['screenshot']}")
+            print("Form was not submitted. Review it in Chromium and submit manually if desired.")
+            return 0
         elif args.command == "form-fill":
             from .form_fill.command import run_form_fill
 
