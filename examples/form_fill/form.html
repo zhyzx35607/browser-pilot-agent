@@ -3,21 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Form-fill sample</title>
+  <title>Form-fill review example</title>
   <style>
-    body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 38rem; padding: 0 1rem; }
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 42rem; padding: 0 1rem; }
     label { display: block; margin: 1rem 0; }
-    input, textarea { box-sizing: border-box; display: block; margin-top: .3rem; padding: .5rem; width: 100%; }
+    input[type="text"], input[type="email"], select, textarea { box-sizing: border-box; display: block; margin-top: .3rem; padding: .5rem; width: 100%; }
+    fieldset label { margin: .35rem 0; }
     button { padding: .6rem 1rem; }
+    .status { padding: .75rem; background: #eef5ff; }
   </style>
 </head>
 <body>
   <main>
     <h1>Project request</h1>
+    <p id="session-status" class="status">%%SESSION_STATUS%%</p>
+    <p>Successful form submissions recorded by this server: <strong id="submission-count">%%SUBMISSION_COUNT%%</strong></p>
     <form action="/submit" method="post">
-      <label>Name <input name="name" autocomplete="name" required></label>
+      <label>Full name <input name="full_name" type="text" autocomplete="name" required></label>
       <label>Email <input name="email" type="email" autocomplete="email" required></label>
-      <label>Project <input name="project" required></label>
+      <label>Project type
+        <select name="project_type" required>
+          <option value="">Choose a project type</option>
+          <option value="research">Research</option>
+          <option value="operations">Operations</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <fieldset>
+        <legend>Priority</legend>
+        <label><input name="priority" type="radio" value="standard" required> Standard</label>
+        <label><input name="priority" type="radio" value="high"> High</label>
+        <label><input name="priority" type="radio" value="urgent"> Urgent</label>
+      </fieldset>
+      <label><input name="updates" type="checkbox" value="yes"> Send me progress updates</label>
       <label>Details <textarea name="details" rows="4" required></textarea></label>
       <button type="submit">Send request</button>
     </form>
