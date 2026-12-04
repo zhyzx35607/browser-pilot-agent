@@ -259,13 +259,20 @@ def run_reviewable_form_fill(
             for _, field, value in planned:
                 _fill_discovered_field(field, value)
 
+            final_plan = {
+                **plan,
+                "matched": matched.copy(),
+                "values": values.copy(),
+                "unmatched": unmatched.copy(),
+                "ambiguous": {key: candidates.copy() for key, candidates in ambiguous.items()},
+            }
             filled = {
                 field["key"]: _read_discovered_field(field)
                 for _, field, _ in planned
             }
             page.screenshot(path=str(screenshot_path), full_page=True)
             result = {
-                **plan,
+                **final_plan,
                 "filled": filled,
                 "screenshot": str(screenshot_path),
                 "submitted": False,
@@ -284,7 +291,7 @@ def run_reviewable_form_fill(
 def _discover_fields(page: Any) -> list[dict[str, Any]]:
     controls = page.locator("input, textarea, select")
     fields: list[dict[str, Any]] = []
-    radio_groups: dict[str, dict[str, Any]] = {}
+    radio_groups: dict[tuple[int, str], dict[str, Any]] = {}
     for index, control in enumerate(controls.all(), start=1):
         if not control.is_visible():
             continue
@@ -297,7 +304,11 @@ def _discover_fields(page: Any) -> list[dict[str, Any]]:
         }:
             continue
         if metadata["type"] == "radio":
-            group_id = metadata["name"] or metadata["id"] or f"radio-{index}"
+            group_id = (
+                (metadata["form_index"], metadata["name"])
+                if metadata["name"]
+                else (metadata["form_index"], metadata["id"] or f"radio-{index}")
+            )
             field = radio_groups.get(group_id)
             if field is None:
                 label = metadata["group_label"] or metadata["name"] or f"Unlabeled radio group {index}"
@@ -324,7 +335,10 @@ def _discover_fields(page: Any) -> list[dict[str, Any]]:
             "type": (
                 "select-multiple"
                 if metadata["tag"] == "select" and metadata["multiple"]
-                else metadata["type"] or metadata["tag"]
+                else (
+                    metadata["type"]
+                    or ("text" if metadata["tag"] == "input" else metadata["tag"])
+                )
             ),
             "tag": metadata["tag"],
             "options": metadata["options"],
@@ -421,7 +435,7 @@ def _read_discovered_field(field: dict[str, Any]) -> Any:
         selected = control.evaluate(
             "element => Array.from(element.selectedOptions, option => option.value)"
         )
-        return selected if metadata["multiple"] else selected[0]
+        return selected if metadata["multiple"] else (selected[0] if selected else "")
     return control.input_value()
 
 
@@ -453,7 +467,8 @@ _DISCOVERY_METADATA = """element => {
     name: element.getAttribute('name') || '', id: element.id || '',
     type: (element.getAttribute('type') || '').toLowerCase(),
     value: element.value || '', tag: element.tagName.toLowerCase(),
-    options, multiple: element.multiple === true
+    options, multiple: element.multiple === true,
+    form_index: element.form ? Array.from(document.forms).indexOf(element.form) : -1
   };
 }"""
 
