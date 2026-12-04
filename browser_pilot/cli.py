@@ -147,6 +147,34 @@ def build_parser() -> argparse.ArgumentParser:
 
     watch_remove = watch_commands.add_parser("remove", help="remove a saved page watch")
     watch_remove.add_argument("name", help="saved watch name")
+
+    download_links = commands.add_parser(
+        "download-links", help="preview and download files linked from a page"
+    )
+    download_links.add_argument("url", help="page containing file links")
+    download_links.add_argument(
+        "--out", type=Path, default=Path("downloads"), help="directory for downloaded files"
+    )
+    download_links.add_argument(
+        "--profile",
+        type=Path,
+        help="persistent Chromium profile (shared with other browser commands)",
+    )
+    download_links.add_argument(
+        "--name", "--filename", dest="name_filter", help="keep links whose text or filename contains this text"
+    )
+    download_links.add_argument(
+        "--type", dest="type_filter", help="keep links matching this file extension, such as pdf or csv"
+    )
+    download_links.add_argument(
+        "--select", help="download numbered links (for example 1,3); omit to choose interactively"
+    )
+    download_links.add_argument(
+        "--preview", action="store_true", help="show matching links without downloading"
+    )
+    download_links.add_argument(
+        "--headed", action="store_true", help="show Chromium (use this to establish a login)"
+    )
     return parser
 
 
@@ -244,6 +272,20 @@ def main() -> int:
             return 0
         elif args.command == "watch":
             return _run_page_watch(args)
+        elif args.command == "download-links":
+            from .linked_downloads.command import run_linked_downloads
+
+            result = run_linked_downloads(
+                args.url,
+                out=args.out,
+                profile=args.profile,
+                name_filter=args.name_filter,
+                type_filter=args.type_filter,
+                selection=args.select,
+                preview=args.preview,
+                headed=args.headed,
+            )
+            return 1 if result["failed"] else 0
         else:
             from .demo import run_demo
 

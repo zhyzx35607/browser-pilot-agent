@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linked download example</title>
+<main>
+  <h1>Quarterly reports</h1>
+  <p>Sign in with <code>demo</code> / <code>download</code> to access the protected attachment.</p>
+  <form action="/login" method="post">
+    <label>Username <input name="username" autocomplete="username" value="demo"></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" value="download"></label>
+    <button type="submit">Sign in</button>
+  </form>
+  <h2>Files</h2>
+  <ul>
+    <li><a href="/files/operations-report.pdf">Operations report PDF</a></li>
+    <li><a href="/files/summary.csv">Operations summary CSV</a></li>
+    <li><a href="/attachments/quarterly-report" download="quarterly-report.pdf">Session-protected quarterly report PDF</a></li>
+    <li><a href="/region-a/report.csv" download="report.csv">North region report CSV</a></li>
+    <li><a href="/region-b/report.csv" download="report.csv">South region report CSV</a></li>
+    <li><a href="/files/missing.pdf">Broken report PDF</a></li>
+  </ul>
+</main>
+</html>

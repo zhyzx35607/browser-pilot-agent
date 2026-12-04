@@ -26,3 +26,4 @@ jobs:
           python scripts/smoke-table-export.py
           python scripts/smoke-form-fill.py
           python scripts/smoke-page-watch.py
+          uv run python scripts/smoke-linked-downloads.py
