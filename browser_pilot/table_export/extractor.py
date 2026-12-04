@@ -76,17 +76,17 @@ def extract_table(
 
         previous_url = page.url
         next_button.click()
-        if page.url == previous_url:
-            try:
-                page.wait_for_function(
-                    """({selector, previous}) => {
-                      const table = document.querySelector(selector);
-                      return table && table.innerText !== previous;
-                    }""",
-                    arg={"selector": selector, "previous": signature},
-                    timeout=5_000,
-                )
-            except PlaywrightTimeoutError:
+        try:
+            page.wait_for_function(
+                """({selector, previous}) => {
+                  const table = document.querySelector(selector);
+                  return table && table.innerText !== previous;
+                }""",
+                arg={"selector": selector, "previous": signature},
+                timeout=5_000,
+            )
+        except PlaywrightTimeoutError:
+            if page.url == previous_url:
                 break
 
     return rows, {
@@ -139,6 +139,23 @@ def _read_table_script() -> str:
           const requestedRows = cell.rowSpan === 0 ? groupEnd - rowIndex + 1 : cell.rowSpan;
           const rowEnd = Math.min(groupEnd, rowIndex + Math.max(1, requestedRows) - 1);
           const value = cell.getClientRects().length ? cell.innerText.trim() : "";
+          let fits = false;
+          while (!fits) {
+            fits = true;
+            for (let targetRow = rowIndex; targetRow <= rowEnd && fits; targetRow++) {
+              for (
+                let targetColumn = columnIndex;
+                targetColumn < columnIndex + columnSpan;
+                targetColumn++
+              ) {
+                if (matrix[targetRow]?.[targetColumn] !== undefined) {
+                  fits = false;
+                  break;
+                }
+              }
+            }
+            if (!fits) columnIndex++;
+          }
           for (let targetRow = rowIndex; targetRow <= rowEnd; targetRow++) {
             matrix[targetRow] ||= [];
             for (let targetColumn = columnIndex; targetColumn < columnIndex + columnSpan; targetColumn++) {
@@ -150,13 +167,19 @@ def _read_table_script() -> str:
       });
 
       const headerRows = [...table.querySelectorAll('thead tr')];
-      const headerRow = headerRows.length ? headerRows[0] : allRows.find(row =>
-        visible[allRows.indexOf(row)] && row.cells.length > 0 &&
-        [...row.cells].every(cell => cell.tagName === 'TH')
-      );
-      const headerIndexes = headerRows.length
-        ? headerRows.map(row => allRows.indexOf(row))
-        : headerRow ? [allRows.indexOf(headerRow)] : [];
+      let headerIndexes;
+      if (headerRows.length) {
+        headerIndexes = headerRows.map(row => allRows.indexOf(row));
+      } else {
+        const firstVisibleRow = allRows.findIndex((row, index) => visible[index]);
+        headerIndexes = [];
+        for (let index = firstVisibleRow; index >= 0 && index < allRows.length; index++) {
+          const row = allRows[index];
+          if (!visible[index] || !row.cells.length ||
+              ![...row.cells].every(cell => cell.tagName === 'TH')) break;
+          headerIndexes.push(index);
+        }
+      }
       const columnCount = Math.max(0, ...matrix.map(row => row.length));
       const headers = Array.from({length: columnCount}, (_, column) => {
         const parts = [];
