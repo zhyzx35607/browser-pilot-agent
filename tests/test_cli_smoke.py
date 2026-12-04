@@ -40,3 +40,22 @@ def test_demo_cli_writes_report_export_and_screenshots(tmp_path: Path) -> None:
     for screenshot in ("form-ready.png", "form-submitted.png"):
         screenshot_path = output_dir / screenshot
         assert screenshot_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_page_watch_text_normalization_and_accept_preserves_metadata(tmp_path: Path) -> None:
+    from browser_pilot.page_watch.store import WatchStore, normalize_text
+
+    assert normalize_text("  $29.99\n  per   item ") == "$29.99 per item"
+    store = WatchStore(tmp_path)
+    original = store.add(
+        "price", "https://example.test", "#price", " $29.99 ", "2026-12-04T00:00:00+00:00"
+    )
+
+    accepted = store.accept(
+        original, "$34.99", "2026-12-04T00:01:00+00:00"
+    )
+
+    assert accepted.baseline_text == "$34.99"
+    assert accepted.baseline_captured_at == "2026-12-04T00:01:00+00:00"
+    assert accepted.url == original.url and accepted.selector == original.selector
+    assert store.get("PRICE") == accepted

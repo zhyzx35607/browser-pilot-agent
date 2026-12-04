@@ -83,4 +83,4 @@ def capture_page_content(
 
 
 def _captured_at() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")

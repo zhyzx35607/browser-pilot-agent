@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 import shutil
 import subprocess
@@ -149,7 +150,22 @@ def main() -> int:
             )
             require("Status: unchanged" in recovered_output,
                     "missing element silently replaced the accepted baseline")
-            print("Page watch smoke completed: changed, accepted, unchanged, and missing selector.")
+
+            server.shutdown()
+            thread.join(timeout=5)
+            server.server_close()
+            failed_output = run_cli(
+                prefix,
+                ["watch", "check", "product-price", "--report", str(work / "failed.html")],
+                env,
+                expected=2,
+            )
+            require("Status: page-load failure" in failed_output,
+                    "network failure was not reported distinctly")
+            watches = json.loads((work / "data" / "page-watches.json").read_text(encoding="utf-8"))
+            require(watches[0]["baseline_text"] == "$34.99",
+                    "page-load failure silently replaced the accepted baseline")
+            print("Page watch smoke completed: changed, accepted, unchanged, missing selector, and page-load failure.")
         finally:
             server.shutdown()
             thread.join(timeout=5)
