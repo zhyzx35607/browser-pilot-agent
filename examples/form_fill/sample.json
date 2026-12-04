@@ -1,6 +1,8 @@
 {
-  "Name": "Taylor Example",
+  "Full name": "Taylor Example",
   "Email": "taylor@example.test",
-  "Project": "Browser pilot",
+  "Project type": "Research",
+  "Priority": "High",
+  "Send me progress updates": true,
   "Details": "A repeatable form filled from a small data file."
 }
