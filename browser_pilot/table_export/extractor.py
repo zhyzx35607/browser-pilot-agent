@@ -1,4 +1,4 @@
-"""Discover and export conventional HTML tables from a live Playwright page."""
+"""Discover and export visible HTML tables from a live Playwright page."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 
 def discover_tables(page: Page) -> list[dict[str, Any]]:
-    """Return each rendered table's selector, headers, and up to five sample rows."""
+    """Return rendered tables with captions, headers, and up to five sample rows."""
     tables = page.locator("table")
     discovered: list[dict[str, Any]] = []
     for index in range(tables.count()):
@@ -28,13 +28,9 @@ def extract_table(
     max_pages: int = 1,
     progress_callback: Callable[[int, int, str, int], None] | None = None,
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
-    """Extract table rows in page order and optionally follow a Next control.
-
-    The callback receives the current page number, requested page limit, source
-    URL, and number of non-empty rows extracted from that page.
-    """
+    """Extract table rows in page order and optionally follow a Next control."""
     if max_pages < 1:
-        raise ValueError("max_pages must be at least 1")
+        raise ValueError("--max-pages must be at least 1")
 
     rows: list[dict[str, str]] = []
     rows_skipped = 0
@@ -102,49 +98,95 @@ def extract_table(
 
 
 def _table_preview(table: Any, index: int) -> dict[str, Any]:
-    headers, rows, _ = _read_table(table)
+    data = table.evaluate(_read_table_script())
     selector = table.evaluate(_unique_selector_script())
     return {
         "index": index,
         "selector": selector,
-        "headers": headers,
-        "rows": rows[:5],
+        "caption": data["caption"],
+        "headers": data["headers"],
+        "rows": data["rows"][:5],
     }
 
 
 def _read_table(table: Any) -> tuple[list[str], list[list[str]], str]:
-    data = table.evaluate(
-        """table => {
-          const rows = [...table.rows];
-          const nonempty = row => [...row.cells].some(cell => cell.innerText.trim());
-          const headerRow = table.querySelector('thead tr') || rows.find(row =>
-            nonempty(row) && [...row.cells].every(cell => cell.tagName === 'TH')
-          );
-          const headers = headerRow ? [...headerRow.cells].map(cell => cell.innerText.trim()) : [];
-          const bodyRows = [...table.querySelectorAll('tbody tr')].length
-            ? [...table.querySelectorAll('tbody tr')]
-            : rows.filter(row => !row.closest('thead') && !row.closest('tfoot') && row !== headerRow);
-          const visibleRows = bodyRows.filter(row => row.getClientRects().length > 0);
-          const columnCount = Math.max(
-            headers.length,
-            ...visibleRows.map(row => row.cells.length),
-            0
-          );
-          const names = Array.from({length: columnCount}, (_, index) => headers[index] || `Column ${index + 1}`);
-          const used = new Map();
-          const uniqueNames = names.map(name => {
-            const count = (used.get(name) || 0) + 1;
-            used.set(name, count);
-            return count === 1 ? name : `${name} (${count})`;
-          });
-          return {
-            headers: uniqueNames,
-            rows: visibleRows.map(row => [...row.cells].map(cell => cell.innerText.trim())),
-            signature: table.innerText
-          };
-        }"""
-    )
+    data = table.evaluate(_read_table_script())
     return data["headers"], data["rows"], data["signature"]
+
+
+def _read_table_script() -> str:
+    """Build a rectangular grid, repeating values covered by row/col spans."""
+    return """table => {
+      const allRows = [...table.rows];
+      const matrix = [];
+      const visible = [];
+      const rowGroups = new Map();
+      allRows.forEach((row, index) => {
+        const group = row.parentElement;
+        if (!rowGroups.has(group)) rowGroups.set(group, []);
+        rowGroups.get(group).push(index);
+        visible[index] = row.getClientRects().length > 0;
+      });
+
+      allRows.forEach((row, rowIndex) => {
+        matrix[rowIndex] ||= [];
+        let columnIndex = 0;
+        for (const cell of row.cells) {
+          while (matrix[rowIndex][columnIndex] !== undefined) columnIndex++;
+          const columnSpan = Math.max(1, cell.colSpan);
+          const groupRows = rowGroups.get(row.parentElement);
+          const groupEnd = groupRows[groupRows.length - 1];
+          const requestedRows = cell.rowSpan === 0 ? groupEnd - rowIndex + 1 : cell.rowSpan;
+          const rowEnd = Math.min(groupEnd, rowIndex + Math.max(1, requestedRows) - 1);
+          const value = cell.getClientRects().length ? cell.innerText.trim() : "";
+          for (let targetRow = rowIndex; targetRow <= rowEnd; targetRow++) {
+            matrix[targetRow] ||= [];
+            for (let targetColumn = columnIndex; targetColumn < columnIndex + columnSpan; targetColumn++) {
+              matrix[targetRow][targetColumn] = value;
+            }
+          }
+          columnIndex += columnSpan;
+        }
+      });
+
+      const headerRows = [...table.querySelectorAll('thead tr')];
+      const headerRow = headerRows.length ? headerRows[0] : allRows.find(row =>
+        visible[allRows.indexOf(row)] && row.cells.length > 0 &&
+        [...row.cells].every(cell => cell.tagName === 'TH')
+      );
+      const headerIndexes = headerRows.length
+        ? headerRows.map(row => allRows.indexOf(row))
+        : headerRow ? [allRows.indexOf(headerRow)] : [];
+      const columnCount = Math.max(0, ...matrix.map(row => row.length));
+      const headers = Array.from({length: columnCount}, (_, column) => {
+        const parts = [];
+        for (const rowIndex of headerIndexes) {
+          const label = (matrix[rowIndex]?.[column] || '').trim();
+          if (label && parts[parts.length - 1] !== label) parts.push(label);
+        }
+        return parts.length ? parts.join(' / ') : `Column ${column + 1}`;
+      });
+      const usedNames = new Map();
+      const uniqueHeaders = headers.map(name => {
+        const count = (usedNames.get(name) || 0) + 1;
+        usedNames.set(name, count);
+        return count === 1 ? name : `${name} (${count})`;
+      });
+      const bodyIndexes = allRows.map((row, index) => index).filter(index => {
+        const row = allRows[index];
+        return visible[index] && !row.closest('thead') && !row.closest('tfoot') &&
+          !headerIndexes.includes(index);
+      });
+      const rows = bodyIndexes.map(index => Array.from(
+        {length: columnCount}, (_, column) => matrix[index]?.[column] || ''
+      ));
+      return {
+        caption: table.caption?.innerText.trim() || '',
+        headers: uniqueHeaders,
+        rows,
+        signature: table.innerText
+      };
+    }"""
 
 
 def _unique_selector_script() -> str:

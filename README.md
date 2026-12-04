@@ -77,14 +77,14 @@ python3 scripts/smoke-page-watch.py
 
 ## Export a browser-visible table
 
-Use `table-export` to preview the conventional HTML tables rendered on a page, choose one by number, and export its rows to CSV. The preview shows each table's headers and first rows. The default browser is headless, and `--headed` keeps Chromium visible during selection and extraction.
+Use `table-export` to preview visible HTML tables by caption, headers, and sample rows, then choose one by number and export its rows to CSV or JSON. Browser Pilot reuses a persistent Chromium profile so cookies and local storage can carry between runs. The default profile is under the user's XDG data directory, and `--profile` or `BROWSER_PILOT_PROFILE` can select another directory. Use `--headed` to log in or interact with the page during selection and extraction.
 
 ```sh
 browser-pilot table-export https://example.com/orders \
-  --out orders.csv --next "button.next" --pages 3 --headed
+  --out orders.json --next-selector "button.next" --max-pages 3 --headed
 ```
 
-`--pages` is the maximum number of pages including the starting page. `--next` is a CSS selector for the control that advances to the next page. Export stops when the selector is absent, hidden, disabled, or marked `aria-disabled="true"`. The command writes a compact `orders.summary.md` beside the CSV with the visited source pages and row count. It supports ordinary HTML `<table>` structures and does not scrape card layouts or infinite-scroll pages.
+The output suffix selects CSV or JSON, and `--out` defaults to `table-export.csv`. `--max-pages` is the maximum number of pages including the starting page. `--next-selector` is a CSS selector for the control that advances to the next page. Export stops when the selector is absent, hidden, disabled, or marked `aria-disabled="true"`. The command prints collected page and row counts, writes a source-page manifest beside the output, and expands row and column spans into a rectangular table. It supports ordinary HTML `<table>` structures.
 
 Run the real-browser three-page example with:
 

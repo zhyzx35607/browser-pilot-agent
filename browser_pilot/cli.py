@@ -70,15 +70,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     table_export = commands.add_parser(
-        "table-export", help="preview and export a rendered HTML table as CSV"
+        "table-export", help="preview and export a rendered HTML table"
     )
     table_export.add_argument("url", help="page containing one or more HTML tables")
-    table_export.add_argument("--out", type=Path, required=True, help="CSV output path")
     table_export.add_argument(
-        "--next", dest="next_selector", help="CSS selector for the next-page button"
+        "--out", type=Path, default=Path("table-export.csv"),
+        help="CSV or JSON output path (default: table-export.csv)",
     )
     table_export.add_argument(
-        "--pages", type=int, default=1, help="maximum pages to visit (default: 1)"
+        "--next-selector", "--next", dest="next_selector",
+        help="CSS selector for the next-page button",
+    )
+    table_export.add_argument(
+        "--max-pages", "--pages", dest="max_pages", type=int, default=1,
+        help="maximum pages to visit (default: 1)",
+    )
+    table_export.add_argument(
+        "--profile", type=Path,
+        help="persistent Chromium profile directory (or set BROWSER_PILOT_PROFILE)",
     )
     browser_visibility = table_export.add_mutually_exclusive_group()
     browser_visibility.add_argument(
@@ -201,7 +210,7 @@ def main() -> int:
                 output_format=args.format,
                 headed=not args.headless,
             )
-            print(f"Saved table recipe {recipe_path}")
+            print(f"Saved recipe to {recipe_path}")
             return 0
         elif args.command == "compare-pages":
             return _run_page_comparison(args)
@@ -250,14 +259,18 @@ def main() -> int:
                 args.url,
                 args.out,
                 next_selector=args.next_selector,
-                max_pages=args.pages,
+                max_pages=args.max_pages,
                 headed=args.headed,
+                profile=args.profile,
             )
+            output_format = result["output"].suffix.lstrip(".").upper()
             print(
-                f"Exported {result['rows']} rows across {result['pages']} page(s). "
-                f"CSV: {result['output']}"
+                f"Collected {result['pages']} page(s) and "
+                f"{result['rows']} row(s). {output_format}: {result['output']}"
             )
-            print(f"Source-page summary: {result['summary']}")
+            print(f"Source-page manifest: {result['summary']}")
+            for index, source_url in enumerate(result["source_urls"], start=1):
+                print(f"  {index}. {source_url}")
             return 0
         elif args.command == "record":
             from .recorder.session import capture_session

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import sync_playwright
 
+from ..browser_session import open_browser_session
 from .extractor import extract_table
 from .preview import choose_table
 
@@ -19,22 +21,26 @@ def run_table_export(
     next_selector: str | None = None,
     max_pages: int = 1,
     headed: bool = False,
+    profile: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Preview a page's tables, export the selected table, and summarize sources."""
+    """Preview a page's tables, export the selected table, and list sources."""
     output_path = Path(output).expanduser().resolve()
-    if output_path.suffix.lower() != ".csv":
-        raise ValueError("Table export output must end in .csv")
+    output_format = output_path.suffix.lower().lstrip(".")
+    if output_format not in {"csv", "json"}:
+        raise ValueError("Table export output must end in .csv or .json")
     if max_pages < 1:
-        raise ValueError("--pages must be at least 1")
+        raise ValueError("--max-pages must be at least 1")
     if max_pages > 1 and not next_selector:
-        raise ValueError("--next is required when --pages is greater than 1")
+        raise ValueError(
+            "--next-selector is required when --max-pages is greater than 1"
+        )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     visited_pages: list[tuple[str, int]] = []
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=not headed)
-        page = browser.new_page()
+        context = open_browser_session(playwright, headed=headed, profile=profile)
+        page = context.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded")
             selected = choose_table(page)
@@ -60,21 +66,25 @@ def run_table_export(
             )
             headers = [str(header) for header in selected["headers"]]
         finally:
-            browser.close()
+            context.close()
 
-    with output_path.open("w", encoding="utf-8", newline="") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=headers, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    if output_format == "csv":
+        with output_path.open("w", encoding="utf-8", newline="") as csv_file:
+            writer = csv.DictWriter(csv_file, fieldnames=headers, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+    else:
+        output_path.write_text(
+            json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
 
     summary_path = output_path.with_suffix(".summary.md")
     summary_lines = [
-        "# Table export summary",
+        "# Table export source manifest",
         "",
-        f"Source page: {url}",
         f"{summary['pages_visited']} pages visited",
         f"{summary['rows_extracted']} rows exported",
-        f"CSV: {output_path.name}",
+        f"{output_format.upper()}: {output_path.name}",
         "",
         "Pages:",
     ]
@@ -87,4 +97,5 @@ def run_table_export(
         "summary": summary_path,
         "rows": summary["rows_extracted"],
         "pages": summary["pages_visited"],
+        "source_urls": summary["source_urls"],
     }
