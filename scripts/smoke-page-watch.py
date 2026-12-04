@@ -8,14 +8,12 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
-
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "page_watch" / "index.html"
@@ -43,6 +41,7 @@ def cli_prefix() -> list[str]:
 def run_cli(prefix: list[str], args: list[str], env: dict[str, str], expected: int = 0) -> str:
     result = subprocess.run(
         prefix + args,
+        check=False,
         cwd=ROOT,
         env=env,
         capture_output=True,

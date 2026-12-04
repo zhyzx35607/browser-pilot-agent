@@ -9,7 +9,6 @@ from typing import TypeAlias
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
-
 VIEWPORTS = {"desktop": (1440, 900), "mobile": (390, 844)}
 Viewport: TypeAlias = tuple[int, int]
 Region: TypeAlias = tuple[int, int, int, int]
