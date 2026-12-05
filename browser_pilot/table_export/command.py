@@ -9,7 +9,7 @@ from typing import Any
 
 from playwright.sync_api import sync_playwright
 
-from ..browser_session import open_browser_session
+from ..browser_session import open_browser_session, save_browser_session
 from .extractor import extract_table
 from .preview import choose_table
 
@@ -66,7 +66,10 @@ def run_table_export(
             )
             headers = [str(header) for header in selected["headers"]]
         finally:
-            context.close()
+            try:
+                save_browser_session(context, profile=profile)
+            finally:
+                context.close()
 
     if output_format == "csv":
         with output_path.open("w", encoding="utf-8", newline="") as csv_file:

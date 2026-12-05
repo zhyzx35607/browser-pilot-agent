@@ -12,7 +12,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
-from ..browser_session import open_browser_session
+from ..browser_session import open_browser_session, save_browser_session
 
 
 def load_record(path: str | Path) -> dict[str, Any]:
@@ -161,7 +161,10 @@ def inspect_form(
             return {"url": page.url, "fields": _public_fields(fields), "values": template,
                     "template": str(template_path)}
         finally:
-            context.close()
+            try:
+                save_browser_session(context, profile=profile)
+            finally:
+                context.close()
 
 
 def run_reviewable_form_fill(
@@ -285,7 +288,10 @@ def run_reviewable_form_fill(
             result["url"] = page.url
             return result
         finally:
-            context.close()
+            try:
+                save_browser_session(context, profile=profile)
+            finally:
+                context.close()
 
 
 def _discover_fields(page: Any) -> list[dict[str, Any]]:
