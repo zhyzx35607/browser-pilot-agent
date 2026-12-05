@@ -215,6 +215,31 @@ def build_parser() -> argparse.ArgumentParser:
     download_links.add_argument(
         "--headed", action="store_true", help="show Chromium (use this to establish a login)"
     )
+
+    downloads = commands.add_parser(
+        "downloads", help="preview and save selected files from a page using your browser session"
+    )
+    downloads.add_argument("url", help="page containing downloadable links")
+    downloads.add_argument(
+        "--out", type=Path, default=Path("downloads"), help="directory for downloaded files and manifest.csv"
+    )
+    downloads.add_argument(
+        "--profile", type=Path,
+        help="persistent Chromium profile (shared with other browser commands)",
+    )
+    download_choice = downloads.add_mutually_exclusive_group()
+    download_choice.add_argument(
+        "--select", help="download numbered links (for example 1,3); omit to choose interactively"
+    )
+    download_choice.add_argument(
+        "--pattern", help="download filenames matching a case-insensitive glob, such as '*invoice*.pdf'"
+    )
+    downloads.add_argument(
+        "--preview", action="store_true", help="list matching links without downloading"
+    )
+    downloads.add_argument(
+        "--headed", action="store_true", help="show Chromium so you can establish a login"
+    )
     return parser
 
 
@@ -386,6 +411,19 @@ def main() -> int:
             return 0
         elif args.command == "watch":
             return _run_page_watch(args)
+        elif args.command == "downloads":
+            from .download_collector.command import run_downloads
+
+            result = run_downloads(
+                args.url,
+                out=args.out,
+                profile=args.profile,
+                selection=args.select,
+                filename_pattern=args.pattern,
+                preview=args.preview,
+                headed=args.headed,
+            )
+            return 1 if result["failed"] else 0
         elif args.command == "download-links":
             from .linked_downloads.command import run_linked_downloads
 
