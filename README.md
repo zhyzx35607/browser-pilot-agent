@@ -26,16 +26,19 @@ uv run browser-pilot form-fill https://example.com/request \
 
 The command lists matched fields and keys it could not match, saves a screenshot, and waits for review with the browser open. You can finish any remaining data entry and submit the page yourself. Add `--submit` only when you want Browser Pilot to submit the form after it captures the screenshot. JSON input must be an object. CSV input must contain a header and one data row.
 
-## Download linked files
+## Download files from a page
 
-`download-links` lists file links on the current page and downloads the numbered links you select. It shares the persistent Chromium profile used by page watches so authenticated attachments can use the same login:
+`downloads` previews file links and saves selected files through your persistent Chromium session. Sign in once with `--headed`; later runs reuse that login for protected attachments:
 
 ```sh
-uv run browser-pilot download-links https://example.com/reports --out downloads --preview
-uv run browser-pilot download-links https://example.com/reports --out downloads --select 1,3
+uv run browser-pilot downloads https://example.com/reports --out downloads --preview
+uv run browser-pilot downloads https://example.com/reports --out downloads --select 1,3
+uv run browser-pilot downloads https://example.com/reports --out downloads --pattern '*invoice*.pdf'
 ```
 
-The first command previews matching links without downloading. Omit `--preview` and `--select` to choose from the numbered list interactively. Use `--name` to filter by filename or link text and `--type` to filter by extension, such as `--type pdf`. Sign in with `--headed` and the same `--profile` when needed; session state is saved for later commands. By default, downloads and page watches share `~/.local/share/browser-pilot/chromium-profile`; set `BROWSER_PILOT_PROFILE` or pass `--profile` to choose another profile. The local example and real-browser smoke are in `examples/linked_downloads/` and `scripts/smoke-linked-downloads.py`.
+The preview lists visible labels and URLs without creating files. Omit `--preview`, `--select`, and `--pattern` to choose numbered links interactively. A filename glob can match the suggested filename, visible label, or URL basename. The command saves each file under a distinct name and writes completed and failed attempts to `manifest.csv` in the output directory. Downloads share the persistent Chromium profile used by page watches and form commands; pass `--profile` or set `BROWSER_PILOT_PROFILE` to choose it. Short-lived login cookies are saved in `storage-state.json` under that profile with owner-only file permissions. With `--headed`, sign in or navigate in Chromium and press Enter to continue. The local authenticated portal and real-browser smoke are in `examples/download_collector/` and `scripts/smoke-download-collector.py`.
+
+The earlier `download-links` command remains available with its `--name` and `--type` filters.
 
 ## Extract a table
 
