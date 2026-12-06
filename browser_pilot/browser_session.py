@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from playwright.sync_api import BrowserContext, Playwright
 
@@ -14,15 +15,25 @@ def open_browser_session(
     *,
     headed: bool = False,
     profile: str | Path | None = None,
+    viewport: tuple[int, int] | None = None,
+    is_mobile: bool = False,
 ) -> BrowserContext:
     """Open Browser Pilot's persistent profile, reusing its cookies and storage."""
     profile_path = browser_profile_path(profile)
     profile_path.mkdir(parents=True, exist_ok=True)
-    context = playwright.chromium.launch_persistent_context(
-        user_data_dir=str(profile_path),
-        headless=not headed,
-        accept_downloads=True,
-    )
+    launch_options: dict[str, Any] = {
+        "user_data_dir": str(profile_path),
+        "headless": not headed,
+        "accept_downloads": True,
+    }
+    if viewport is not None:
+        launch_options.update(
+            viewport={"width": viewport[0], "height": viewport[1]},
+            device_scale_factor=1,
+        )
+    if is_mobile:
+        launch_options.update(is_mobile=True, has_touch=True)
+    context = playwright.chromium.launch_persistent_context(**launch_options)
     state_file = profile_path / "storage-state.json"
     if state_file.is_file():
         state = json.loads(state_file.read_text(encoding="utf-8"))

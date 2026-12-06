@@ -266,28 +266,57 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     downloads = commands.add_parser(
-        "downloads", help="preview and save selected files from a page using your browser session"
+        "downloads", help="使用浏览器会话预览并保存网页文件"
     )
-    downloads.add_argument("url", help="page containing downloadable links")
+    downloads.add_argument("url", help="包含可下载文件链接的网页地址")
     downloads.add_argument(
-        "--out", type=Path, default=Path("downloads"), help="directory for downloaded files and manifest.csv"
+        "--out", type=Path, default=Path("downloads"), help="下载文件和清单保存目录"
     )
     downloads.add_argument(
         "--profile", type=Path,
-        help="persistent Chromium profile (shared with other browser commands)",
+        help="持久化 Chromium 配置目录（可与其他浏览器命令共用）",
     )
     download_choice = downloads.add_mutually_exclusive_group()
     download_choice.add_argument(
-        "--select", help="download numbered links (for example 1,3); omit to choose interactively"
+        "--select", help="下载指定编号的链接，例如 1,3；省略时进入交互选择"
     )
     download_choice.add_argument(
-        "--pattern", help="download filenames matching a case-insensitive glob, such as '*invoice*.pdf'"
+        "--pattern", help="仅下载符合 glob 模式的文件名，例如 '*invoice*.pdf'"
     )
     downloads.add_argument(
-        "--preview", action="store_true", help="list matching links without downloading"
+        "--preview", action="store_true", help="仅显示匹配的链接，不执行下载"
     )
     downloads.add_argument(
-        "--headed", action="store_true", help="show Chromium so you can establish a login"
+        "--headed", action="store_true", help="显示 Chromium 窗口，以便登录"
+    )
+
+    screenshots = commands.add_parser(
+        "screenshots", help="为网址清单拍摄桌面和手机全页截图并生成离线画廊"
+    )
+    screenshots.add_argument("urls", type=Path, help="逐行列出网页地址的 UTF-8 文本文件")
+    screenshots.add_argument(
+        "--out", type=Path, default=Path("results/gallery"), help="画廊和截图输出目录"
+    )
+    screenshots.add_argument(
+        "--desktop", type=_parse_viewport, default=(1440, 900), metavar="宽x高",
+        help="桌面视口尺寸（默认：1440x900）",
+    )
+    screenshots.add_argument(
+        "--mobile", type=_parse_viewport, default=(390, 844), metavar="宽x高",
+        help="手机视口尺寸（默认：390x844）",
+    )
+    screenshots.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每个页面的最长加载和截图时间（默认：30000）",
+    )
+    screenshots.add_argument(
+        "--profile", type=Path, help="持久化 Chromium 配置目录，也可设置 BROWSER_PILOT_PROFILE"
+    )
+    screenshots.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口，以便登录"
+    )
+    screenshots.add_argument(
+        "--launch", action="store_true", help="在浏览器中打开生成的离线画廊"
     )
     return parser
 
@@ -319,6 +348,26 @@ def main() -> int:
             return 0
         elif args.command == "compare-pages":
             return _run_page_comparison(args)
+        elif args.command == "screenshots":
+            from .screenshot_gallery.command import run_screenshots
+
+            result = run_screenshots(
+                args.urls,
+                out=args.out,
+                desktop=args.desktop,
+                mobile=args.mobile,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            if args.launch:
+                try:
+                    opened = webbrowser.open(result["report"].as_uri())
+                except webbrowser.Error:
+                    opened = False
+                if not opened:
+                    print(f"无法自动打开画廊，请用浏览器打开：{result['report']}")
+            return 1 if result["failures"] else 0
         elif args.command == "inspect-form":
             from .form_fill.command import inspect_form
 
@@ -688,6 +737,25 @@ def _parse_region(value: str) -> tuple[int, int, int, int]:
     if coordinates[0] < 0 or coordinates[1] < 0:
         raise argparse.ArgumentTypeError("区域的 x 和 y 坐标须大于或等于 0")
     return coordinates  # type: ignore[return-value]
+
+
+def _parse_viewport(value: str) -> tuple[int, int]:
+    from .screenshot_gallery.command import parse_viewport
+
+    try:
+        return parse_viewport(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("请输入正整数") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("数值须为正整数")
+    return parsed
 
 
 def _png_dimensions(path: Path) -> tuple[int, int]:

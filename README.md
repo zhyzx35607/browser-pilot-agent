@@ -20,6 +20,44 @@ uv sync --extra dev
 uv run playwright install chromium
 ```
 
+## 网页截图画廊
+
+将要检查的网址逐行写入 UTF-8 文本文件，然后一次拍下桌面和手机全页截图，并生成无需联网的本地画廊：
+
+```text
+https://example.com/
+https://example.com/pricing
+https://example.com/contact
+```
+
+```sh
+uv run browser-pilot screenshots urls.txt --out results/gallery
+```
+
+默认桌面尺寸为 1440x900，手机尺寸为 390x844。用 `--desktop 宽x高` 和 `--mobile 宽x高` 设置自定义尺寸，例如 `--desktop 1280x800 --mobile 430x932`。命令会在 `results/gallery/index.html` 生成画廊，并把 PNG 原图保存到同一目录的 `images/` 中。画廊按页面展示桌面和手机版截图、网页标题、原网址和拍摄时间，点击图片即可查看原图。打不开的网址会标出中文错误说明，不会生成截图。
+
+要拍摄需要登录才能访问的页面，先通过带 `--headed` 的浏览器命令登录，再使用相同的 `--profile`。省略 `--profile` 时，命令会沿用 `BROWSER_PILOT_PROFILE` 设置的共享浏览器配置或默认配置：
+
+```sh
+uv run browser-pilot screenshots urls.txt --out results/gallery \
+  --profile ./browser-profile --headed
+```
+
+运行仓库附带的三页响应式示例站并自动拍摄、打开画廊：
+
+```sh
+python3 -m http.server 8765 --directory examples/screenshot_gallery
+```
+
+在另一个终端执行：
+
+```sh
+uv run browser-pilot screenshots examples/screenshot_gallery/urls.txt \
+  --out results/screenshot-gallery --launch
+```
+
+`uv run python scripts/smoke_screenshot_gallery.py --launch` 可在一次运行中启动示例站、使用真实 Chromium 完成截图与画廊验收。
+
 运行三页本地示例，验证真实浏览器预览和 CSV 导出：
 
 ```sh
