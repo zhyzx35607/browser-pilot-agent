@@ -111,7 +111,7 @@ def validate_gallery(
     report = report_path.read_text(encoding="utf-8")
     if "page-card" not in report or "source-url" not in report:
         raise AssertionError("画廊缺少页面卡片或来源链接")
-    if "需要登录示例站" not in report and "无法打开" not in report:
+    if "无法拍摄此页面" not in report:
         raise AssertionError("失败页面没有中文说明")
     if error_url not in report:
         raise AssertionError("画廊没有显示无法访问的网址")
@@ -206,10 +206,13 @@ def validate_gallery(
         image_link = page.locator('article.page-card').first.locator(
             'figure[data-viewport="desktop"] a.original'
         )
-        image_link.click()
-        opened_image = page.locator("body img")
-        opened_image.wait_for()
-        if opened_image.evaluate("image => image.naturalWidth") != desktop_size[0]:
+        with context.expect_page() as original_tab:
+            image_link.click()
+        original_image = original_tab.value
+        original_image.wait_for_load_state("load")
+        if not original_image.url.endswith("0001-desktop.png"):
+            raise AssertionError("点击原图链接后没有打开对应的 PNG 文件")
+        if original_image.evaluate("document.images[0]?.naturalWidth || 0") != desktop_size[0]:
             raise AssertionError("点击原图链接后没有打开对应的 PNG")
         context.close()
         browser.close()
