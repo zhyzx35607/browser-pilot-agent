@@ -19,7 +19,7 @@ UV_PROJECT_ENVIRONMENT=/tmp/venv-gallery-acceptance-20261206145404-792931 uv run
 
 命令退出 `0`。真实 Chromium 输出显示缺失 URL 的桌面和手机请求均为预期 HTTP 404，保留了 6 张成功截图；脚本核对 6 张全页 PNG、3 个页面标题及原网址、离线画廊布局与图片加载，并点击原图链接打开 PNG。受保护的示例页随后成功生成 2 张截图，输出“已验证本地登录 Cookie 可由截图命令复用”。状态文件仅检查了 Cookie 数量和名称：`1` 个，`gallery-auth`；没有读取或输出 Cookie 值。
 
-另用同一示例 handler 发起无 Cookie 请求，实际响应为 HTTP 401，命令退出 `0`，未出现 `UnicodeEncodeError`。
+另用 `UV_PROJECT_ENVIRONMENT=/tmp/gallery-r2-owner.2vgooy/venv uv run python -` 启动同一示例 handler，并以 `urllib.request` 请求 `/members.html`，捕获并断言 `urllib.error.HTTPError.code == 401`；命令退出 `0`，未出现 `UnicodeEncodeError`。
 
 ## 测试、lint 与脱敏
 
@@ -40,6 +40,15 @@ git diff --cached --check
 ## 工作树与 Git index 隔离
 
 两位工作者各自在独立 detached worktree 中工作，并显式指定了自己的 index；均在执行前重置到 `93d10d9`。下面记录验收时的 SHA-256；同一工作者的自定义 index 与 worktree index 是不同路径，两个工作者的所有 index 都与主 index 分离。两个 worktree 的两种 index 状态输出均为空，未暂存或提交任何验收产物。
+
+重置命令均显式指定对应 index：
+
+```sh
+GIT_INDEX_FILE=/tmp/gallery-r2-owner.2vgooy/owner.index git reset --hard 93d10d9
+GIT_INDEX_FILE=/data/factory-workspaces/auto-20270420-browser-screenshot-gallery/.git/worktrees/worktree/index git reset --hard 93d10d9
+GIT_INDEX_FILE=/tmp/browser-gallery-acceptance-20261206145404-792931.index git -C /tmp/browser-gallery-acceptance-20261206145404-792931 reset --hard 93d10d9
+GIT_INDEX_FILE=/data/factory-workspaces/auto-20270420-browser-screenshot-gallery/.git/worktrees/browser-gallery-acceptance-20261206145404-792931/index git -C /tmp/browser-gallery-acceptance-20261206145404-792931 reset --hard 93d10d9
+```
 
 | 工作者 | Worktree | 自定义 index | Worktree index |
 | --- | --- | --- | --- |
