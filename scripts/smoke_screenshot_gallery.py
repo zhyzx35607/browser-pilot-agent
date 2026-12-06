@@ -129,7 +129,7 @@ def validate_gallery(
         )
         page = context.new_page()
         page.goto(report_path.resolve().as_uri())
-        page.locator("article.page-card").wait_for()
+        page.locator("article.page-card").first.wait_for()
         cards = page.locator("article.page-card")
         if cards.count() != 4:
             raise AssertionError(f"画廊应展示三页成功和一页失败，实际有 {cards.count()} 张卡片")
@@ -192,7 +192,7 @@ def validate_gallery(
 
         page.set_viewport_size({"width": 390, "height": 1000})
         page.reload()
-        page.locator("article.page-card").wait_for()
+        page.locator("article.page-card").first.wait_for()
         mobile_card = page.locator("article.page-card").first
         desktop_figure = mobile_card.locator('figure[data-viewport="desktop"]').bounding_box()
         mobile_figure = mobile_card.locator('figure[data-viewport="mobile"]').bounding_box()
