@@ -18,7 +18,8 @@ class FormHandler(BaseHTTPRequestHandler):
         if path == "/session/start":
             self.send_response(302)
             self.send_header(
-                "Set-Cookie", "form-fill-demo-session=authenticated; Path=/; HttpOnly; SameSite=Lax"
+                "Set-Cookie",
+                "form-fill-demo-session=authenticated; Path=/; Max-Age=3600; HttpOnly; SameSite=Lax",
             )
             self.send_header("Location", "/")
             self.end_headers()

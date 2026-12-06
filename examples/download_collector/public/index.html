@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download collector portal</title>
+<main>
+  <h1>Customer documents</h1>
+  <p>Sign in with <code>demo</code> / <code>download</code> to access the protected quarterly report.</p>
+  <form action="/login" method="post">
+    <label>Username <input name="username" autocomplete="username" value="demo"></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" value="download"></label>
+    <button type="submit">Sign in</button>
+  </form>
+  <h2>Available documents</h2>
+  <ul>
+    <li><a href="/files/direct-report.pdf" download="direct-report.pdf">Direct operations report PDF</a></li>
+    <li><a href="/attachments/quarterly-report" download="quarterly-report.pdf">Session protected quarterly report PDF</a></li>
+    <li><a href="/region-a/report" download="report.csv">North region report CSV</a></li>
+    <li><a href="/region-b/report" download="report.csv">South region report CSV</a></li>
+    <li><button id="generated-download" type="button" data-download-url="/trigger/generated.csv" data-filename="generated-summary.csv">Download generated summary CSV</button></li>
+    <li><a href="/missing.pdf" download="missing.pdf">Broken report PDF</a></li>
+  </ul>
+</main>
+<script>
+document.getElementById('generated-download').addEventListener('click', async () => {
+  const response = await fetch('/api/generated');
+  const blob = await response.blob();
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = document.getElementById('generated-download').dataset.filename;
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+</script>
+</html>

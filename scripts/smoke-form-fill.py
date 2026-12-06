@@ -1,15 +1,16 @@
-"""Exercise form-fill through the installed CLI against a local sample form."""
+"""Exercise inspect-form and fill-form with the local authenticated example."""
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.request import urlopen
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = PROJECT_ROOT / "examples" / "form_fill" / "sample.json"
@@ -38,44 +39,33 @@ FORM = b"""<!doctype html>
 """
 
 
+def run_cli(command: list[str], *, environment: dict[str, str], input_text: str = "") -> str:
+    result = subprocess.run(
+        command,
+        cwd=PROJECT_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env=environment,
+        input=input_text,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Browser Pilot command failed with exit {result.returncode}:\n"
+            f"{result.stdout}{result.stderr}"
+        )
+    return result.stdout
+
+
 def main() -> None:
     received: list[dict[str, str]] = []
     page = FORM
 
-    class FormHandler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            if self.path != "/":
-                self.send_error(404)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(page)))
-            self.end_headers()
-            self.wfile.write(page)
-
-        def do_POST(self) -> None:
-            if self.path != "/submit":
-                self.send_error(404)
-                return
-            length = int(self.headers.get("Content-Length", "0"))
-            fields = parse_qs(
-                self.rfile.read(length).decode("utf-8"), keep_blank_values=True
-            )
-            received.append({key: values[-1] for key, values in fields.items()})
-            body = b"<!doctype html><title>Submitted</title><h1>Request received</h1>"
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, format: str, *args: object) -> None:
-            return
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), FormHandler)
-    server.daemon_threads = True
+    server = FormServer(("127.0.0.1", 0), FormHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
     try:
         with tempfile.TemporaryDirectory(prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT) as temp_dir:
             output_dir = Path(temp_dir)
@@ -102,38 +92,55 @@ def main() -> None:
                 "UV_PROJECT_ENVIRONMENT",
                 str(Path(os.environ.get("TMPDIR", "/tmp")) / "venv"),
             )
-            result = subprocess.run(
-                command,
-                cwd=PROJECT_ROOT,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=90,
-                env=environment,
+            template = json.loads(values_path.read_text(encoding="utf-8"))
+            if set(template) != EXPECTED_FIELDS:
+                raise RuntimeError(f"inspect-form found unexpected fields: {template}")
+            if "Project type (select)" not in inspect_output:
+                raise RuntimeError(f"inspect-form did not list the select field:\n{inspect_output}")
+
+            fill_output = run_cli(
+                headed_wrapper
+                + [
+                    "uv",
+                    "run",
+                    "browser-pilot",
+                    "fill-form",
+                    f"{base_url}/",
+                    "--values",
+                    str(DATA_PATH),
+                    "--review",
+                    "--profile",
+                    str(profile),
+                    "--out",
+                    str(artifacts),
+                ],
+                environment=environment,
+                input_text="\n",
             )
-            if result.returncode != 0:
-                raise RuntimeError(
-                    f"form-fill CLI failed with exit {result.returncode}:\n"
-                    f"{result.stdout}{result.stderr}"
-                )
-            if not received or received[-1] != EXPECTED:
-                raise RuntimeError(f"Form submission did not match the sample data: {received}")
-            screenshots = list(output_dir.glob("*.png"))
-            if len(screenshots) != 1 or not screenshots[0].is_file():
-                raise RuntimeError(f"Expected one form-fill screenshot, found {screenshots}")
-            if not screenshots[0].read_bytes().startswith(
+            expected_output = (
+                "Taylor Example",
+                "taylor@example.test",
+                "Research",
+                "High",
+                "True",
+                "Form was not submitted.",
+            )
+            if any(value not in fill_output for value in expected_output):
+                raise RuntimeError(f"fill-form output did not show the expected review:\n{fill_output}")
+
+            screenshot = artifacts / "form-fill.png"
+            if not screenshot.is_file() or not screenshot.read_bytes().startswith(
                 b"\x89PNG\r\n\x1a\n"
             ):
-                raise RuntimeError(f"Form-fill screenshot is not a PNG: {screenshots[0]}")
-            if "Taylor Example" not in result.stdout or "Screenshot" not in result.stdout:
-                raise RuntimeError(
-                    "form-fill output did not show matched fields and screenshot:\n"
-                    f"{result.stdout}"
-                )
-            print("Form-fill smoke passed with the local sample form.")
-            print(
-                "Matched values reached the local form handler and screenshot was valid PNG."
-            )
+                raise RuntimeError(f"Expected a form review screenshot at {screenshot}")
+            with urlopen(f"{base_url}/status.json", timeout=5) as response:
+                status = json.load(response)
+            if status != {"submission_count": 0} or server.submission_count != 0:
+                raise RuntimeError(f"Review flow submitted the form: {status}")
+
+            print("Form-fill smoke passed with the local authenticated form.")
+            print("inspect-form generated the template and fill-form showed all sample values.")
+            print("The browser reused its profile and the submission count remained zero.")
     finally:
         server.shutdown()
         server.server_close()

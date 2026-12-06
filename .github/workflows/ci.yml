@@ -27,3 +27,5 @@ jobs:
           python scripts/smoke-form-fill.py
           python scripts/smoke-page-watch.py
           uv run python scripts/smoke-linked-downloads.py
+          uv run python -m pytest tests/test_download_selection.py -q
+          uv run python scripts/smoke-download-collector.py
