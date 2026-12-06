@@ -1,31 +1,29 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>Table export example — page 2</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>商品清单 · 第 2 页</title>
   <style>
-    body { font-family: sans-serif; margin: 2rem; }
-    table { border-collapse: collapse; margin: 1rem 0; }
-    caption { text-align: left; font-weight: bold; margin-bottom: .4rem; }
-    th, td { border: 1px solid #999; padding: .45rem .7rem; text-align: left; }
+    body { font-family: sans-serif; margin: 2rem; color: #202124; }
+    table { border-collapse: collapse; margin: 1rem 0; min-width: 42rem; }
+    caption { text-align: left; font-weight: bold; margin-bottom: .5rem; }
+    th, td { border: 1px solid #999; padding: .55rem .75rem; text-align: left; }
+    th { background: #f1f3f4; }
     button { padding: .5rem .8rem; }
   </style>
 </head>
 <body>
-  <h1>Catalog orders</h1>
-  <table id="summary">
-    <caption>Page summary</caption>
-    <thead><tr><th>Metric</th><th>Value</th></tr></thead>
-    <tbody><tr><td>Page</td><td>2 of 3</td></tr></tbody>
-  </table>
-  <table id="products">
-    <caption>Products</caption>
-    <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>SKU</th></tr></thead>
+  <h1>商品清单</h1>
+  <p>第 2 页，共 3 页</p>
+  <table id="orders">
+    <caption>商品清单</caption>
+    <thead><tr><th>商品</th><th>分类</th><th>说明</th><th>编号</th></tr></thead>
     <tbody>
-      <tr><td>Birch tray</td><td>Kitchen</td><td>24.00</td><td>TRAY-003</td></tr>
-      <tr><td>Ceramic bowl</td><td>Kitchen</td><td>16.75</td><td>BOWL-004</td></tr>
+      <tr><td>春日花瓶</td><td>家居</td><td>瓶口较窄，适合放置<br>单枝花。</td><td>CN-003</td></tr>
+      <tr><td>限定礼盒</td><td>礼品, 节庆</td><td>包装上印有 "春日限定" 字样。</td><td>CN-004</td></tr>
     </tbody>
   </table>
-  <button id="next-page" type="button" onclick="window.location.href='page-3.html'">Next page</button>
+  <button id="next-page" type="button" onclick="window.location.href='page-3.html'">下一页</button>
 </body>
 </html>

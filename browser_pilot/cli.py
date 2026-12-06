@@ -14,206 +14,255 @@ from playwright.sync_api import Error as PlaywrightError
 from .runner import RecipeError, load_recipe, run_recipe
 
 
+class ChineseHelpFormatter(argparse.HelpFormatter):
+    def _format_usage(self, usage, actions, groups, prefix=None):
+        return super()._format_usage(
+            usage, actions, groups, prefix="用法：" if prefix is None else prefix
+        )
+
+
+class ChineseArgumentParser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        kwargs["formatter_class"] = ChineseHelpFormatter
+        super().__init__(*args, **kwargs)
+        self._positionals.title = "位置参数"
+        self._optionals.title = "选项"
+        for action in self._actions:
+            if action.dest == "help":
+                action.help = "显示此帮助信息并退出"
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="browser-pilot", description="Run repeatable browser recipes"
+    parser = ChineseArgumentParser(
+        prog="browser-pilot", description="运行可重复执行的浏览器任务"
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    run = commands.add_parser("run", help="run a YAML recipe")
-    run.add_argument("recipe", type=Path, help="path to a YAML recipe")
-    run.add_argument("--url", help="URL override for the first navigation step")
+    run = commands.add_parser("run", help="运行 YAML 浏览器任务")
+    run.add_argument("recipe", type=Path, help="YAML 任务文件路径")
+    run.add_argument("--url", help="覆盖任务中的首次导航地址")
     run.add_argument(
-        "--out", type=Path, default=Path("results"), help="artifact output directory"
+        "--out", type=Path, default=Path("results"), help="结果文件目录"
     )
     run.add_argument(
-        "--headed", action="store_true", help="show Chromium while the recipe runs"
+        "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
 
     form_fill = commands.add_parser(
-        "form-fill", help="fill a web form from one JSON or CSV record"
+        "form-fill", help="根据一条 JSON 或 CSV 记录填写网页表单"
     )
-    form_fill.add_argument("url", help="page containing the form")
+    form_fill.add_argument("url", help="包含表单的网页地址")
     form_fill.add_argument(
-        "--data", type=Path, required=True, help="JSON or CSV record file"
-    )
-    form_fill.add_argument(
-        "--out", type=Path, default=Path("results"), help="artifact output directory"
+        "--data", type=Path, required=True, help="JSON 或 CSV 记录文件"
     )
     form_fill.add_argument(
-        "--headed", action="store_true", help="show Chromium during form review"
+        "--out", type=Path, default=Path("results"), help="结果文件目录"
+    )
+    form_fill.add_argument(
+        "--headed", action="store_true", help="查看表单时显示 Chromium 窗口"
     )
     form_fill.add_argument(
         "--submit",
         action="store_true",
-        help="submit the form after capturing the review screenshot",
+        help="保存检查截图后提交表单",
     )
 
     inspect_form = commands.add_parser(
-        "inspect-form", help="list visible form fields and write a values template"
+        "inspect-form", help="列出可见表单字段并生成填写模板"
     )
-    inspect_form.add_argument("url", help="page containing the form")
+    inspect_form.add_argument("url", help="包含表单的网页地址")
     inspect_form.add_argument(
         "--output", type=Path, default=Path("form-values.json"),
-        help="editable JSON template path (default: form-values.json)",
+        help="可编辑的 JSON 模板路径（默认：form-values.json）",
     )
     inspect_form.add_argument(
-        "--profile", type=Path, help="persistent Chromium profile directory"
+        "--profile", type=Path, help="持久化 Chromium 用户配置目录"
     )
     inspect_form.add_argument(
-        "--headed", action="store_true", help="show Chromium while inspecting the form"
+        "--headed", action="store_true", help="检查表单时显示 Chromium 窗口"
     )
 
     fill_form = commands.add_parser(
-        "fill-form", help="fill labeled controls and leave the form open for review"
+        "fill-form", help="填写带标签的表单控件并保留页面供检查"
     )
-    fill_form.add_argument("url", help="page containing the form")
-    fill_form.add_argument("--values", type=Path, required=True, help="JSON values file")
+    fill_form.add_argument("url", help="包含表单的网页地址")
+    fill_form.add_argument("--values", type=Path, required=True, help="JSON 字段值文件")
     fill_form.add_argument(
         "--review", action="store_true", required=True,
-        help="keep the headed browser open for review and manual submission",
+        help="保持浏览器窗口打开，以便检查并手动提交",
     )
     fill_form.add_argument(
-        "--out", type=Path, default=Path("results"), help="artifact output directory"
+        "--out", type=Path, default=Path("results"), help="结果文件目录"
     )
     fill_form.add_argument(
-        "--profile", type=Path, help="persistent Chromium profile directory"
+        "--profile", type=Path, help="持久化 Chromium 用户配置目录"
     )
 
-    extract = commands.add_parser("extract", help="run a table extraction recipe")
-    extract.add_argument("recipe", type=Path, help="path to a YAML table recipe")
+    extract = commands.add_parser("extract", help="运行表格提取任务")
+    extract.add_argument("recipe", type=Path, help="YAML 表格任务文件路径")
     extract.add_argument(
-        "--out", type=Path, required=True, help="CSV or JSON output file"
+        "--out", type=Path, required=True, help="CSV 或 JSON 输出文件路径"
     )
-    extract.add_argument("--url", help="URL override for the first navigation step")
+    extract.add_argument("--url", help="覆盖任务中的首次导航地址")
     extract.add_argument(
-        "--headed", action="store_true", help="show Chromium while the recipe runs"
+        "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
 
     edit = commands.add_parser(
-        "edit", help="build a table extraction recipe interactively"
+        "edit", help="交互式创建表格提取任务"
     )
-    edit.add_argument("url", help="page containing the table to extract")
-    edit.add_argument("--out", type=Path, required=True, help="recipe YAML output path")
+    edit.add_argument("url", help="包含待提取表格的网页地址")
+    edit.add_argument("--out", type=Path, required=True, help="任务 YAML 输出路径")
     edit.add_argument("--format", choices=("csv", "json", "both"), default="csv")
     edit.add_argument(
-        "--headless", action="store_true", help="hide Chromium during table selection"
+        "--headless", action="store_true", help="选择表格时隐藏 Chromium 窗口"
     )
 
     table_export = commands.add_parser(
-        "table-export", help="preview and export a rendered HTML table"
+        "table-export", help="预览网页表格并导出所选内容"
     )
-    table_export.add_argument("url", help="page containing one or more HTML tables")
+    table_export.add_argument("url", help="包含一个或多个 HTML 表格的网页地址")
     table_export.add_argument(
         "--out", type=Path, default=Path("table-export.csv"),
-        help="CSV or JSON output path (default: table-export.csv)",
+        help="CSV 或 JSON 输出路径（默认：table-export.csv）",
     )
     table_export.add_argument(
         "--next-selector", "--next", dest="next_selector",
-        help="CSS selector for the next-page button",
+        help="下一页按钮的 CSS 选择器",
     )
     table_export.add_argument(
         "--max-pages", "--pages", dest="max_pages", type=int, default=1,
-        help="maximum pages to visit (default: 1)",
+        help="最多访问的页数（默认：1）",
     )
     table_export.add_argument(
         "--profile", type=Path,
-        help="persistent Chromium profile directory (or set BROWSER_PILOT_PROFILE)",
+        help="持久化 Chromium 用户配置目录，也可设置 BROWSER_PILOT_PROFILE",
     )
     browser_visibility = table_export.add_mutually_exclusive_group()
     browser_visibility.add_argument(
-        "--headed", action="store_true", help="show Chromium during selection and export"
+        "--headed", action="store_true", help="选择和导出期间显示 Chromium 窗口"
     )
     browser_visibility.add_argument(
-        "--headless", action="store_true", help="hide Chromium during selection and export"
+        "--headless", action="store_true", help="选择和导出期间隐藏 Chromium 窗口"
     )
 
-    demo = commands.add_parser("demo", help="run the local form demonstration")
-    demo.add_argument("--out", type=Path, default=Path("results"), help="artifact output directory")
-    demo.add_argument("--headed", action="store_true", help="show Chromium while the demo runs")
+    tables = commands.add_parser(
+        "tables", help="预览并导出网页分页表格"
+    )
+    tables.add_argument("url", help="包含表格的网页地址")
+    tables.add_argument(
+        "--table-selector", "--selector", "--table", dest="table_selector",
+        required=True, help="表格的 CSS 选择器"
+    )
+    tables.add_argument(
+        "--next-selector", "--next", dest="next_selector",
+        help="下一页按钮的 CSS 选择器"
+    )
+    tables.add_argument(
+        "--pages", type=int, default=1, help="最多采集页数，包含当前页（默认：1）"
+    )
+    tables.add_argument(
+        "--out", type=Path, default=Path("tables.csv"),
+        help="CSV 输出路径（默认：tables.csv）"
+    )
+    tables.add_argument(
+        "--profile", type=Path,
+        help="持久化 Chromium 用户配置目录，也可设置 BROWSER_PILOT_PROFILE"
+    )
+    tables_visibility = tables.add_mutually_exclusive_group()
+    tables_visibility.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口"
+    )
+    tables_visibility.add_argument(
+        "--headless", action="store_true", help="隐藏 Chromium 窗口（默认）"
+    )
 
-    record = commands.add_parser("record", help="record browser actions as an editable YAML recipe")
-    record.add_argument("url", help="starting page URL")
+    demo = commands.add_parser("demo", help="运行本地表单演示")
+    demo.add_argument("--out", type=Path, default=Path("results"), help="结果文件目录")
+    demo.add_argument("--headed", action="store_true", help="演示期间显示 Chromium 窗口")
+
+    record = commands.add_parser("record", help="将浏览器操作录制为可编辑的 YAML 任务")
+    record.add_argument("url", help="起始网页地址")
     record.add_argument(
-        "--output", type=Path, default=Path("recipe.yaml"), help="recipe file to write"
+        "--output", type=Path, default=Path("recipe.yaml"), help="任务文件输出路径"
     )
 
     compare = commands.add_parser(
-        "compare-pages", help="compare page screenshots and write an offline visual report"
+        "compare-pages", help="对比网页截图并生成离线视觉报告"
     )
-    compare.add_argument("url", help="URL to capture for comparison")
+    compare.add_argument("url", help="用于对比截图的网页地址")
     source = compare.add_mutually_exclusive_group(required=True)
-    source.add_argument("--compare-url", help="second URL to capture at matching viewports")
+    source.add_argument("--compare-url", help="使用相同视口尺寸截取的另一个网页地址")
     source.add_argument(
         "--baseline", type=Path,
-        help="saved PNG screenshot or directory containing desktop.png/mobile.png",
+        help="已保存的 PNG 截图，或包含 desktop.png/mobile.png 的目录",
     )
-    compare.add_argument("--out", type=Path, required=True, help="comparison output directory")
+    compare.add_argument("--out", type=Path, required=True, help="对比结果输出目录")
     selection = compare.add_mutually_exclusive_group()
-    selection.add_argument("--selector", help="capture only the element matching this CSS selector")
+    selection.add_argument("--selector", help="仅截取匹配该 CSS 选择器的元素")
     selection.add_argument(
-        "--region", type=_parse_region, help="capture a viewport region as x,y,width,height"
+        "--region", type=_parse_region, help="截取视口区域，格式为 x,y,width,height"
     )
     compare.add_argument(
-        "--enable-animations", action="store_true", help="leave page animations enabled during capture"
+        "--enable-animations", action="store_true", help="截取期间保留网页动画"
     )
-    compare.add_argument("--launch", action="store_true", help="open the generated report in a browser")
+    compare.add_argument("--launch", action="store_true", help="在浏览器中打开生成的报告")
 
-    watch = commands.add_parser("watch", help="save and check visible page sections")
+    watch = commands.add_parser("watch", help="保存并检查网页可见内容")
     watch_commands = watch.add_subparsers(dest="watch_command", required=True)
 
-    watch_add = watch_commands.add_parser("add", help="save a page section and its initial baseline")
-    watch_add.add_argument("name", help="name for this watch")
-    watch_add.add_argument("url", help="page URL")
-    watch_add.add_argument("--selector", required=True, help="CSS selector for the visible content")
-    watch_add.add_argument("--screenshot", action="store_true", help="save an optional baseline screenshot")
-    watch_add.add_argument("--headed", action="store_true", help="show Chromium while capturing")
-    watch_add.add_argument("--profile", type=Path, help="persistent Chromium profile directory")
+    watch_add = watch_commands.add_parser("add", help="保存网页内容及初始基准")
+    watch_add.add_argument("name", help="监控项名称")
+    watch_add.add_argument("url", help="网页地址")
+    watch_add.add_argument("--selector", required=True, help="可见内容的 CSS 选择器")
+    watch_add.add_argument("--screenshot", action="store_true", help="同时保存基准截图")
+    watch_add.add_argument("--headed", action="store_true", help="截取期间显示 Chromium 窗口")
+    watch_add.add_argument("--profile", type=Path, help="持久化 Chromium 用户配置目录")
 
-    watch_commands.add_parser("list", help="list saved page watches")
+    watch_commands.add_parser("list", help="列出已保存的网页监控项")
 
-    watch_check = watch_commands.add_parser("check", help="compare a page section with its accepted baseline")
-    watch_check.add_argument("name", help="saved watch name")
-    watch_check.add_argument("--screenshot", action="store_true", help="include an optional current screenshot")
-    watch_check.add_argument("--report", type=Path, help="HTML report path (defaults to the Browser Pilot data directory)")
-    watch_check.add_argument("--headed", action="store_true", help="show Chromium while capturing")
-    watch_check.add_argument("--profile", type=Path, help="persistent Chromium profile directory")
+    watch_check = watch_commands.add_parser("check", help="将网页内容与已确认的基准进行对比")
+    watch_check.add_argument("name", help="已保存的监控项名称")
+    watch_check.add_argument("--screenshot", action="store_true", help="同时保存当前截图")
+    watch_check.add_argument("--report", type=Path, help="HTML 报告路径（默认保存到 Browser Pilot 数据目录）")
+    watch_check.add_argument("--headed", action="store_true", help="截取期间显示 Chromium 窗口")
+    watch_check.add_argument("--profile", type=Path, help="持久化 Chromium 用户配置目录")
 
-    watch_accept = watch_commands.add_parser("accept", help="accept the current content as the new baseline")
-    watch_accept.add_argument("name", help="saved watch name")
-    watch_accept.add_argument("--screenshot", action="store_true", help="save the accepted baseline screenshot")
-    watch_accept.add_argument("--headed", action="store_true", help="show Chromium while capturing")
-    watch_accept.add_argument("--profile", type=Path, help="persistent Chromium profile directory")
+    watch_accept = watch_commands.add_parser("accept", help="将当前网页内容设为新基准")
+    watch_accept.add_argument("name", help="已保存的监控项名称")
+    watch_accept.add_argument("--screenshot", action="store_true", help="同时保存新基准截图")
+    watch_accept.add_argument("--headed", action="store_true", help="截取期间显示 Chromium 窗口")
+    watch_accept.add_argument("--profile", type=Path, help="持久化 Chromium 用户配置目录")
 
-    watch_remove = watch_commands.add_parser("remove", help="remove a saved page watch")
-    watch_remove.add_argument("name", help="saved watch name")
+    watch_remove = watch_commands.add_parser("remove", help="删除已保存的网页监控项")
+    watch_remove.add_argument("name", help="已保存的监控项名称")
 
     download_links = commands.add_parser(
-        "download-links", help="preview and download files linked from a page"
+        "download-links", help="预览并下载网页中的文件链接"
     )
-    download_links.add_argument("url", help="page containing file links")
+    download_links.add_argument("url", help="包含文件链接的网页地址")
     download_links.add_argument(
-        "--out", type=Path, default=Path("downloads"), help="directory for downloaded files"
+        "--out", type=Path, default=Path("downloads"), help="下载文件保存目录"
     )
     download_links.add_argument(
         "--profile",
         type=Path,
-        help="persistent Chromium profile (shared with other browser commands)",
+        help="持久化 Chromium 用户配置目录（可与其他浏览器命令共用）",
     )
     download_links.add_argument(
-        "--name", "--filename", dest="name_filter", help="keep links whose text or filename contains this text"
+        "--name", "--filename", dest="name_filter", help="仅保留链接文字或文件名包含此内容的文件"
     )
     download_links.add_argument(
-        "--type", dest="type_filter", help="keep links matching this file extension, such as pdf or csv"
+        "--type", dest="type_filter", help="按文件扩展名筛选，例如 pdf 或 csv"
     )
     download_links.add_argument(
-        "--select", help="download numbered links (for example 1,3); omit to choose interactively"
+        "--select", help="下载指定编号的链接，例如 1,3；省略时进入交互选择"
     )
     download_links.add_argument(
-        "--preview", action="store_true", help="show matching links without downloading"
+        "--preview", action="store_true", help="仅显示匹配的链接，不执行下载"
     )
     download_links.add_argument(
-        "--headed", action="store_true", help="show Chromium (use this to establish a login)"
+        "--headed", action="store_true", help="显示 Chromium 窗口，可用于登录"
     )
     return parser
 
@@ -366,12 +415,30 @@ def main() -> int:
             )
             output_format = result["output"].suffix.lstrip(".").upper()
             print(
-                f"Collected {result['pages']} page(s) and "
-                f"{result['rows']} row(s). {output_format}: {result['output']}"
+                f"已采集 {result['pages']} 页、{result['rows']} 行，"
+                f"{output_format}：{result['output']}"
             )
-            print(f"Source-page manifest: {result['summary']}")
+            print(f"来源页清单：{result['summary']}")
             for index, source_url in enumerate(result["source_urls"], start=1):
                 print(f"  {index}. {source_url}")
+            return 0
+        elif args.command == "tables":
+            from .table_export.tables_command import run_tables_export
+
+            result = run_tables_export(
+                args.url,
+                args.table_selector,
+                args.out,
+                next_selector=args.next_selector,
+                max_pages=args.pages,
+                headed=args.headed,
+                profile=args.profile,
+            )
+            print(
+                f"已采集 {result['pages']} 页、{result['rows']} 行，"
+                f"CSV：{result['output']}"
+            )
+            print(f"来源页清单：{result['summary']}")
             return 0
         elif args.command == "record":
             from .recorder.session import capture_session
@@ -422,7 +489,7 @@ def main() -> int:
         ValueError,
         OSError,
     ) as exc:
-        print(f"browser-pilot: {exc}", file=sys.stderr)
+        print(f"browser-pilot 错误：{exc}", file=sys.stderr)
         return 2
 
 
@@ -577,11 +644,11 @@ def _parse_region(value: str) -> tuple[int, int, int, int]:
     try:
         coordinates = tuple(int(part.strip()) for part in value.split(","))
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("region must be x,y,width,height integers") from exc
+        raise argparse.ArgumentTypeError("区域格式须为 x,y,width,height 四个整数") from exc
     if len(coordinates) != 4 or coordinates[2] <= 0 or coordinates[3] <= 0:
-        raise argparse.ArgumentTypeError("region must be x,y,width,height with positive size")
+        raise argparse.ArgumentTypeError("区域格式须为 x,y,width,height，宽和高须为正数")
     if coordinates[0] < 0 or coordinates[1] < 0:
-        raise argparse.ArgumentTypeError("region x and y must be zero or greater")
+        raise argparse.ArgumentTypeError("区域的 x 和 y 坐标须大于或等于 0")
     return coordinates  # type: ignore[return-value]
 
 

@@ -20,6 +20,19 @@ def discover_tables(page: Page) -> list[dict[str, Any]]:
     return discovered
 
 
+def preview_table(page: Page, selector: str) -> dict[str, Any]:
+    """Return a selected table's headers and up to five sample rows."""
+    table = page.locator(selector).first
+    table.wait_for(state="attached")
+    data = table.evaluate(_read_table_script())
+    return {
+        "selector": selector,
+        "caption": data["caption"],
+        "headers": data["headers"],
+        "rows": data["rows"][:5],
+    }
+
+
 def extract_table(
     page: Page,
     selector: str,
@@ -27,8 +40,12 @@ def extract_table(
     next_selector: str | None = None,
     max_pages: int = 1,
     progress_callback: Callable[[int, int, str, int], None] | None = None,
+    include_source: bool = False,
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
-    """Extract table rows in page order and optionally follow a Next control."""
+    """Extract table rows and optionally follow a Next control.
+
+    Set ``include_source`` to add each row's URL in a ``来源页`` column.
+    """
     if max_pages < 1:
         raise ValueError("--max-pages must be at least 1")
 
@@ -36,6 +53,8 @@ def extract_table(
     rows_skipped = 0
     source_urls: list[str] = []
     headers: list[str] | None = None
+    source_field: str | None = None
+    visited_states: set[tuple[str, str]] = set()
 
     for page_number in range(1, max_pages + 1):
         table = page.locator(selector).first
@@ -43,10 +62,16 @@ def extract_table(
         page_headers, page_rows, signature = _read_table(table)
         if headers is None:
             headers = page_headers
+            if include_source:
+                source_field = _source_field_name(headers)
         if not headers:
             raise ValueError(f"Table at {page.url} has no columns to export")
 
         source_url = page.url
+        state = (source_url, signature)
+        if state in visited_states:
+            break
+        visited_states.add(state)
         source_urls.append(source_url)
         rows_on_page = 0
         for cells in page_rows:
@@ -57,6 +82,8 @@ def extract_table(
             if not any(value.strip() for value in row.values()):
                 rows_skipped += 1
                 continue
+            if source_field is not None:
+                row[source_field] = source_url
             rows.append(row)
             rows_on_page += 1
 
@@ -76,25 +103,43 @@ def extract_table(
 
         previous_url = page.url
         next_button.click()
-        if page.url == previous_url:
-            try:
-                page.wait_for_function(
-                    """({selector, previous}) => {
-                      const table = document.querySelector(selector);
-                      return table && table.innerText !== previous;
-                    }""",
-                    arg={"selector": selector, "previous": signature},
-                    timeout=5_000,
-                )
-            except PlaywrightTimeoutError:
-                break
+        try:
+            page.wait_for_function(
+                """({selector, previousUrl, previousText}) => {
+                  const table = document.querySelector(selector);
+                  if (!table || !table.innerText.trim()) return false;
+                  if (location.href !== previousUrl) {
+                    return document.readyState !== 'loading';
+                  }
+                  return table.innerText !== previousText;
+                }""",
+                arg={
+                    "selector": selector,
+                    "previousUrl": previous_url,
+                    "previousText": signature,
+                },
+                timeout=5_000,
+            )
+        except PlaywrightTimeoutError:
+            break
 
     return rows, {
         "pages_visited": len(source_urls),
         "rows_extracted": len(rows),
         "rows_skipped": rows_skipped,
         "source_urls": source_urls,
+        "headers": [*headers, source_field] if source_field is not None else headers,
     }
+
+
+def _source_field_name(headers: list[str]) -> str:
+    """Keep a site's existing column named 来源页 intact."""
+    field_name = "来源页"
+    suffix = 2
+    while field_name in headers:
+        field_name = f"来源页 ({suffix})"
+        suffix += 1
+    return field_name
 
 
 def _table_preview(table: Any, index: int) -> dict[str, Any]:

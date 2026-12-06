@@ -1,42 +1,29 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>Table export example — page 1</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>商品清单 · 第 1 页</title>
   <style>
-    body { font-family: sans-serif; margin: 2rem; }
-    table { border-collapse: collapse; margin: 1rem 0; }
-    caption { text-align: left; font-weight: bold; margin-bottom: .4rem; }
-    th, td { border: 1px solid #999; padding: .45rem .7rem; text-align: left; }
+    body { font-family: sans-serif; margin: 2rem; color: #202124; }
+    table { border-collapse: collapse; margin: 1rem 0; min-width: 42rem; }
+    caption { text-align: left; font-weight: bold; margin-bottom: .5rem; }
+    th, td { border: 1px solid #999; padding: .55rem .75rem; text-align: left; }
+    th { background: #f1f3f4; }
     button { padding: .5rem .8rem; }
   </style>
 </head>
 <body>
-  <h1>Catalog orders</h1>
-  <table id="summary">
-    <caption>Page summary</caption>
-    <thead><tr><th>Metric</th><th>Value</th></tr></thead>
-    <tbody><tr><td>Page</td><td>1 of 3</td></tr></tbody>
-  </table>
-  <table id="products">
-    <caption>Products</caption>
-    <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>SKU</th></tr></thead>
+  <h1>商品清单</h1>
+  <p>第 1 页，共 3 页</p>
+  <table id="orders">
+    <caption>商品清单</caption>
+    <thead><tr><th>商品</th><th>分类</th><th>说明</th><th>编号</th></tr></thead>
     <tbody>
-      <tr><td>Amber mug</td><td>Kitchen</td><td>12.50</td><td>MUG-001</td></tr>
-      <tr><td>Linen towel</td><td>Textiles</td><td>18.00</td><td>TOWEL-002</td></tr>
+      <tr><td>青瓷茶杯</td><td>厨房用品</td><td>釉面细腻，适合日常使用。</td><td>CN-001</td></tr>
+      <tr><td>手工织巾</td><td>家纺</td><td>清洗前请先 "单独" 浸泡。</td><td>CN-002</td></tr>
     </tbody>
   </table>
-  <table id="quarterly-totals">
-    <caption>Quarterly totals</caption>
-    <thead>
-      <tr><th rowspan="2">Region</th><th colspan="2">Quarter 1</th></tr>
-      <tr><th>Actual</th><th>Plan</th></tr>
-    </thead>
-    <tbody>
-      <tr><td rowspan="2">North <span>region</span></td><td>10</td><td>12</td></tr>
-      <tr><td colspan="2">Shared total</td></tr>
-    </tbody>
-  </table>
-  <button id="next-page" type="button" onclick="window.location.href='page-2.html'">Next page</button>
+  <button id="next-page" type="button" onclick="window.location.href='page-2.html'">下一页</button>
 </body>
 </html>
