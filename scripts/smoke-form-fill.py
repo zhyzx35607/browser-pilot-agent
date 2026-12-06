@@ -57,6 +57,30 @@ def run_cli(command: list[str], *, environment: dict[str, str], input_text: str 
         )
     return result.stdout
 
+sys.path.insert(0, str(PROJECT_ROOT))
+from examples.form_fill.server import FormHandler, FormServer  # noqa: E402
+
+
+def run_cli(
+    command: list[str], *, environment: dict[str, str], input_text: str = ""
+) -> str:
+    result = subprocess.run(
+        command,
+        cwd=PROJECT_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env=environment,
+        input=input_text,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Browser Pilot command failed with exit {result.returncode}:\n"
+            f"{result.stdout}{result.stderr}"
+        )
+    return result.stdout
+
 
 def main() -> None:
     received: list[dict[str, str]] = []
@@ -67,7 +91,9 @@ def main() -> None:
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
     try:
-        with tempfile.TemporaryDirectory(prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT) as temp_dir:
+        with tempfile.TemporaryDirectory(
+            prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT
+        ) as temp_dir:
             output_dir = Path(temp_dir)
             record = json.loads(DATA_PATH.read_text(encoding="utf-8"))
             record.pop("Priority")
