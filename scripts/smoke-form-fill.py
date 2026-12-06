@@ -1,4 +1,4 @@
-"""Exercise inspect-form and fill-form with the local authenticated example."""
+"""Exercise inspect-form and reviewable fill-form against the local example."""
 
 from __future__ import annotations
 
@@ -14,32 +14,22 @@ from urllib.request import urlopen
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = PROJECT_ROOT / "examples" / "form_fill" / "sample.json"
-EXPECTED = {
-    "full_name": "Taylor Example",
-    "email": "taylor@example.test",
-    "project_type": "research",
-    "updates": "yes",
-    "details": "A repeatable form filled from a small data file.",
+EXPECTED_FIELDS = {
+    "Full name",
+    "Email",
+    "Project type",
+    "Priority",
+    "Send me progress updates",
+    "Details",
 }
-FORM = b"""<!doctype html>
-<html><body>
-  <form action="/submit" method="post">
-    <label>Full name <input name="full_name" required></label>
-    <label>Email <input name="email" type="email" required></label>
-    <label>Project type
-      <select name="project_type" required>
-        <option value="">Choose a project type</option>
-        <option value="research">Research</option>
-      </select>
-    </label>
-    <label><input name="updates" type="checkbox" value="yes"> Send me progress updates</label>
-    <label>Details <textarea name="details" required></textarea></label>
-  </form>
-</body></html>
-"""
+
+sys.path.insert(0, str(PROJECT_ROOT))
+from examples.form_fill.server import FormHandler, FormServer  # noqa: E402
 
 
-def run_cli(command: list[str], *, environment: dict[str, str], input_text: str = "") -> str:
+def run_cli(
+    command: list[str], *, environment: dict[str, str], input_text: str = ""
+) -> str:
     result = subprocess.run(
         command,
         cwd=PROJECT_ROOT,
@@ -59,47 +49,53 @@ def run_cli(command: list[str], *, environment: dict[str, str], input_text: str 
 
 
 def main() -> None:
-    received: list[dict[str, str]] = []
-    page = FORM
-
     server = FormServer(("127.0.0.1", 0), FormHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
     try:
-        with tempfile.TemporaryDirectory(prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT) as temp_dir:
+        with tempfile.TemporaryDirectory(
+            prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT
+        ) as temp_dir:
             output_dir = Path(temp_dir)
-            record = json.loads(DATA_PATH.read_text(encoding="utf-8"))
-            record.pop("Priority")
-            data_path = output_dir / "sample.json"
-            data_path.write_text(
-                json.dumps(record, ensure_ascii=False), encoding="utf-8"
-            )
-            command = [
-                "uv",
-                "run",
-                "browser-pilot",
-                "form-fill",
-                f"http://127.0.0.1:{server.server_port}/",
-                "--data",
-                str(data_path),
-                "--out",
-                str(output_dir),
-                "--submit",
-            ]
+            values_path = output_dir / "form-values.json"
+            profile = output_dir / "profile"
+            artifacts = output_dir / "artifacts"
             environment = os.environ.copy()
             environment.setdefault(
                 "UV_PROJECT_ENVIRONMENT",
                 str(Path(os.environ.get("TMPDIR", "/tmp")) / "venv"),
             )
+            browser_wrapper = []
+            xvfb_run = shutil.which("xvfb-run")
+            if not environment.get("DISPLAY") and xvfb_run:
+                browser_wrapper = [xvfb_run, "-a"]
+
+            inspect_output = run_cli(
+                browser_wrapper
+                + [
+                    "uv",
+                    "run",
+                    "browser-pilot",
+                    "inspect-form",
+                    f"{base_url}/session/start",
+                    "--output",
+                    str(values_path),
+                    "--profile",
+                    str(profile),
+                ],
+                environment=environment,
+            )
             template = json.loads(values_path.read_text(encoding="utf-8"))
             if set(template) != EXPECTED_FIELDS:
                 raise RuntimeError(f"inspect-form found unexpected fields: {template}")
             if "Project type (select)" not in inspect_output:
-                raise RuntimeError(f"inspect-form did not list the select field:\n{inspect_output}")
+                raise RuntimeError(
+                    f"inspect-form did not list the select field:\n{inspect_output}"
+                )
 
             fill_output = run_cli(
-                headed_wrapper
+                browser_wrapper
                 + [
                     "uv",
                     "run",
@@ -126,7 +122,9 @@ def main() -> None:
                 "Form was not submitted.",
             )
             if any(value not in fill_output for value in expected_output):
-                raise RuntimeError(f"fill-form output did not show the expected review:\n{fill_output}")
+                raise RuntimeError(
+                    f"fill-form output did not show the expected review:\n{fill_output}"
+                )
 
             screenshot = artifacts / "form-fill.png"
             if not screenshot.is_file() or not screenshot.read_bytes().startswith(
