@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -11,19 +12,35 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-FORM_PATH = PROJECT_ROOT / "examples" / "form_fill" / "form.html"
 DATA_PATH = PROJECT_ROOT / "examples" / "form_fill" / "sample.json"
 EXPECTED = {
-    "name": "Taylor Example",
+    "full_name": "Taylor Example",
     "email": "taylor@example.test",
-    "project": "Browser pilot",
+    "project_type": "research",
+    "updates": "yes",
     "details": "A repeatable form filled from a small data file.",
 }
+FORM = b"""<!doctype html>
+<html><body>
+  <form action="/submit" method="post">
+    <label>Full name <input name="full_name" required></label>
+    <label>Email <input name="email" type="email" required></label>
+    <label>Project type
+      <select name="project_type" required>
+        <option value="">Choose a project type</option>
+        <option value="research">Research</option>
+      </select>
+    </label>
+    <label><input name="updates" type="checkbox" value="yes"> Send me progress updates</label>
+    <label>Details <textarea name="details" required></textarea></label>
+  </form>
+</body></html>
+"""
 
 
 def main() -> None:
     received: list[dict[str, str]] = []
-    page = FORM_PATH.read_bytes()
+    page = FORM
 
     class FormHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -62,6 +79,12 @@ def main() -> None:
     try:
         with tempfile.TemporaryDirectory(prefix="browser-pilot-form-fill-", dir=PROJECT_ROOT) as temp_dir:
             output_dir = Path(temp_dir)
+            record = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+            record.pop("Priority")
+            data_path = output_dir / "sample.json"
+            data_path.write_text(
+                json.dumps(record, ensure_ascii=False), encoding="utf-8"
+            )
             command = [
                 "uv",
                 "run",
@@ -69,7 +92,7 @@ def main() -> None:
                 "form-fill",
                 f"http://127.0.0.1:{server.server_port}/",
                 "--data",
-                str(DATA_PATH),
+                str(data_path),
                 "--out",
                 str(output_dir),
                 "--submit",

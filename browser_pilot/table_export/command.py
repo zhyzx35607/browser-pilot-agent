@@ -27,13 +27,11 @@ def run_table_export(
     output_path = Path(output).expanduser().resolve()
     output_format = output_path.suffix.lower().lstrip(".")
     if output_format not in {"csv", "json"}:
-        raise ValueError("Table export output must end in .csv or .json")
+        raise ValueError("输出路径必须使用 .csv 或 .json 扩展名")
     if max_pages < 1:
-        raise ValueError("--max-pages must be at least 1")
+        raise ValueError("--max-pages 必须至少为 1")
     if max_pages > 1 and not next_selector:
-        raise ValueError(
-            "--next-selector is required when --max-pages is greater than 1"
-        )
+        raise ValueError("--max-pages 大于 1 时必须提供 --next-selector")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     visited_pages: list[tuple[str, int]] = []
@@ -53,8 +51,8 @@ def run_table_export(
             ) -> None:
                 visited_pages.append((source_url, rows_on_page))
                 print(
-                    f"Page {page_number}/{page_limit}: "
-                    f"{rows_on_page} rows from {source_url}"
+                    f"正在采集第 {page_number}/{page_limit} 页："
+                    f"{source_url}，{rows_on_page} 行"
                 )
 
             rows, summary = extract_table(
@@ -80,16 +78,16 @@ def run_table_export(
 
     summary_path = output_path.with_suffix(".summary.md")
     summary_lines = [
-        "# Table export source manifest",
+        "# 表格采集来源",
         "",
-        f"{summary['pages_visited']} pages visited",
-        f"{summary['rows_extracted']} rows exported",
-        f"{output_format.upper()}: {output_path.name}",
+        f"实际采集页数：{summary['pages_visited']}",
+        f"采集行数：{summary['rows_extracted']}",
+        f"输出格式：{output_format.upper()}（{output_path.name}）",
         "",
-        "Pages:",
+        "来源页：",
     ]
     for index, (source_url, rows_on_page) in enumerate(visited_pages, start=1):
-        summary_lines.append(f"{index}. {source_url} ({rows_on_page} rows)")
+        summary_lines.append(f"{index}. {source_url}（{rows_on_page} 行）")
     summary_path.write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
 
     return {
