@@ -70,10 +70,13 @@ def write_visual_report(
     stage.style.height = (maxHeight * scale) + 'px';
     before.style.width = (before.naturalWidth * scale) + 'px';
     after.style.width = (after.naturalWidth * scale) + 'px';
+    moveSlider();
   }}
   function moveSlider() {{
     const amount = Number(slider.value);
-    after.style.clipPath = 'inset(0 ' + (100 - amount) + '% 0 0)';
+    const revealWidth = stage.clientWidth * amount / 100;
+    const clippedWidth = Math.max(0, after.clientWidth - revealWidth);
+    after.style.clipPath = 'inset(0 ' + clippedWidth + 'px 0 0)';
     divider.style.left = amount + '%';
     value.value = amount + '%';
     value.textContent = amount + '%';

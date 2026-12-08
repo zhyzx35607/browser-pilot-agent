@@ -172,6 +172,18 @@ def verify_offline_report(report_path: Path) -> None:
         clip_after = overlay.evaluate("node => getComputedStyle(node).clipPath")
         if clip_before == clip_after:
             raise RuntimeError("移动滑块后叠图遮罩没有更新")
+        slider.evaluate(
+            """node => {
+              const section = node.closest('.comparison');
+              section.querySelector('.overlay-stage').style.width = '400px';
+              section.querySelector('.overlay-after').style.width = '200px';
+              node.value = '25';
+              node.dispatchEvent(new Event('input', {bubbles:true}));
+            }"""
+        )
+        aligned_clip = overlay.evaluate("node => getComputedStyle(node).clipPath")
+        if "100px" not in aligned_clip:
+            raise RuntimeError(f"不同宽度叠图的裁切未与舞台对齐：{aligned_clip}")
 
         original = page.locator('a.image-link[href$=".png"]').first
         if original.count() != 1:
