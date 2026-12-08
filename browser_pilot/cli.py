@@ -318,6 +318,34 @@ def build_parser() -> argparse.ArgumentParser:
     screenshots.add_argument(
         "--launch", action="store_true", help="在浏览器中打开生成的离线画廊"
     )
+
+    read_pack = commands.add_parser(
+        "read-pack", help="将指定网页正文和配图保存为离线阅读包"
+    )
+    read_pack.add_argument(
+        "urls", nargs="*", help="要采集的网页地址，可明确列出多个地址"
+    )
+    read_pack.add_argument(
+        "--urls-file", type=Path, help="逐行列出网页地址的 UTF-8 文本文件"
+    )
+    read_pack.add_argument(
+        "--selector", help="正文的 CSS 选择器；省略时自动识别正文"
+    )
+    read_pack.add_argument(
+        "--out", type=Path, default=Path("results/reading-pack"),
+        help="阅读包输出目录（默认：results/reading-pack）",
+    )
+    read_pack.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每个页面的最长加载时间（默认：30000）",
+    )
+    read_pack.add_argument(
+        "--profile", type=Path,
+        help="持久化 Chromium 用户配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    read_pack.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口，以便使用已登录会话"
+    )
     return parser
 
 
@@ -367,6 +395,23 @@ def main() -> int:
                     opened = False
                 if not opened:
                     print(f"无法自动打开画廊，请用浏览器打开：{result['report']}")
+            return 1 if result["failures"] else 0
+        elif args.command == "read-pack":
+            from .reading_pack.command import run_read_pack
+
+            result = run_read_pack(
+                args.urls,
+                urls_file=args.urls_file,
+                selector=args.selector,
+                out=args.out,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            print(f"离线阅读目录：{result['index']}")
+            print(f"已保存 {result['successes']} 篇，失败 {result['failures']} 项。")
+            for failure in result["failed_items"]:
+                print(f"采集失败：{failure['url']} — {failure['error']}", file=sys.stderr)
             return 1 if result["failures"] else 0
         elif args.command == "inspect-form":
             from .form_fill.command import inspect_form

@@ -7,6 +7,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 通过 `tables` 预览网页表格，再把分页结果导出为 CSV。
 - 为导出的每一行记录来源页，保留中文、多行单元格，并正确转义逗号和引号。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
+- 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
 - 提供表单填写、附件下载、页面监控和截图对比命令。
 
@@ -57,6 +58,54 @@ uv run browser-pilot screenshots examples/screenshot_gallery/urls.txt \
 ```
 
 `uv run python scripts/smoke_screenshot_gallery.py --launch` 可在一次运行中启动示例站、使用真实 Chromium 完成截图与画廊验收。
+
+## 保存离线阅读包
+
+`read-pack` 只采集明确提供的文章地址，不会继续发现或遍历站点中的其他链接。可以在命令行直接列出多篇文章：
+
+```sh
+uv run browser-pilot read-pack \
+  https://example.com/article-one https://example.com/article-two \
+  --out results/reading-pack
+```
+
+也可以将每个网址单独放在 UTF-8 文本文件的一行中：
+
+```text
+https://example.com/article-one
+https://example.com/article-two
+```
+
+```sh
+uv run browser-pilot read-pack --urls-file articles.txt --out results/reading-pack
+```
+
+命令会自动识别文章正文。若页面结构需要明确指定正文，可传入 CSS 选择器，例如 `--selector "article.story"`。采集结果包含离线目录 `index.html`、各文章页面 `articles/`、本地图片 `images/` 和可用于笔记的 Markdown 文件 `markdown/`。目录与文章会保留标题、原网址和采集时间，文章中的图片引用改为本地资源路径，失败的网址会在结果中列出。
+
+命令沿用 Browser Pilot 的持久化 Chromium 配置。需要登录的页面可先使用 `--headed` 打开浏览器完成登录，随后通过 `--profile` 指定同一配置目录；也可设置 `BROWSER_PILOT_PROFILE` 供相关浏览器命令共用。只采集自己有权访问的内容，并遵守网站的使用条款、版权和访问限制。`read-pack` 不会绕过登录、付费墙或其他访问控制。
+
+可在本机启动仓库附带的原创文章站，查看两篇含导航和延迟加载配图的示例文章：
+
+```sh
+python3 -m http.server 8765 --directory examples/reading_pack
+```
+
+在另一个终端采集示例文章：
+
+```sh
+uv run browser-pilot read-pack \
+  http://127.0.0.1:8765/articles/quiet-garden.html \
+  http://127.0.0.1:8765/articles/field-notes.html \
+  --selector "article.post" --out results/reading-pack
+```
+
+`uv run python scripts/smoke_reading_pack.py` 会启动示例站、运行命令行采集，并在关闭站点和阻止网络访问后用 Chromium 检查正文、Markdown 与本地图片。
+
+```sh
+uv run browser-pilot read-pack https://example.com/article \
+  --selector "main article" --profile ./browser-profile --headed \
+  --out results/reading-pack
+```
 
 运行三页本地示例，验证真实浏览器预览和 CSV 导出：
 
