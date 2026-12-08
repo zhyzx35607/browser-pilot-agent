@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""用真实 Chromium 验证三页表格预览与 CSV 导出。"""
+"""使用真实 Chromium 验证分页 HTML 表格预览、停止提示和 CSV 导出。"""
 
 from __future__ import annotations
 
@@ -14,20 +14,76 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = PROJECT_ROOT / "examples" / "table_export"
-EXPECTED_HEADERS = ["商品", "分类", "说明", "编号"]
-EXPECTED_ROWS = [
+HEADERS = ["商品", "分类", "说明", "编号"]
+ROWS = [
     ["青瓷茶杯", "厨房用品", "釉面细腻，适合日常使用。", "CN-001"],
     ["手工织巾", "家纺", '清洗前请先 "单独" 浸泡。', "CN-002"],
     ["春日花瓶", "家居", "瓶口较窄，适合放置\n单枝花。", "CN-003"],
     ["限定礼盒", "礼品, 节庆", '包装上印有 "春日限定" 字样。', "CN-004"],
     ["蓝釉餐盘", "厨房用品", "蓝白渐变，适合摆放甜点。", "CN-005"],
     ["旅行茶具", "户外", '收纳后仅 12 厘米，附赠 "便携袋"。', "CN-006"],
+    ["手写卡片", "", "留空分类，供导出时检查空单元格。", "CN-007"],
 ]
 
 
 class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
+
+
+def run_export(url: str, output: Path, profile: Path, max_pages: int) -> str:
+    environment = os.environ.copy()
+    temporary_root = Path(environment.get("TMPDIR") or tempfile.gettempdir())
+    environment["UV_PROJECT_ENVIRONMENT"] = str(temporary_root / "venv")
+    result = subprocess.run(
+        [
+            "uv", "run", "--project", str(PROJECT_ROOT), "browser-pilot", "table-export",
+            url,
+            "--table-selector", "#orders",
+            "--next-selector", "#next-page",
+            "--max-pages", str(max_pages),
+            "--out", str(output),
+            "--profile", str(profile),
+            "--headless",
+        ],
+        cwd=PROJECT_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=environment,
+        timeout=120,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            "表格导出命令失败\n"
+            f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
+        )
+    if "表格预览：" not in result.stdout:
+        raise AssertionError(f"命令没有先显示表格预览：\n{result.stdout}")
+    for expected in ("表头：商品 | 分类 | 说明 | 编号", "示例行 1：青瓷茶杯", "示例行 2：手工织巾"):
+        if expected not in result.stdout:
+            raise AssertionError(f"预览缺少预期内容 {expected!r}\n{result.stdout}")
+    if not output.is_file():
+        raise AssertionError(f"命令未生成 CSV：{output}")
+    return result.stdout
+
+
+def read_csv(output: Path) -> list[list[str]]:
+    with output.open(encoding="utf-8", newline="") as csv_file:
+        reader = csv.reader(csv_file)
+        if next(reader) != HEADERS:
+            raise AssertionError("CSV 列名或列顺序不正确")
+        return list(reader)
+
+
+def assert_summary(output: Path, pages: int, rows: int, stop_text: str) -> str:
+    summary = output.with_suffix(".summary.md").read_text(encoding="utf-8")
+    expected = (f"实际采集页数：{pages}", f"采集行数：{rows}", "停止原因：", stop_text)
+    for item in expected:
+        if item not in summary:
+            raise AssertionError(f"采集说明缺少 {item!r}：\n{summary}")
+    return summary
 
 
 def main() -> int:
@@ -37,107 +93,40 @@ def main() -> int:
     thread.start()
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}/page-1.html"
-        with tempfile.TemporaryDirectory(
-            prefix="browser-pilot-tables-", dir=PROJECT_ROOT
-        ) as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="browser-pilot-tables-", dir=PROJECT_ROOT) as temp_dir:
             output_dir = Path(temp_dir)
-            output_path = output_dir / "商品清单.csv"
-            profile_path = output_dir / "profile"
-            environment = os.environ.copy()
-            environment["UV_PROJECT_ENVIRONMENT"] = str(
-                Path(tempfile.gettempdir()) / "venv"
-            )
-            result = subprocess.run(
-                [
-                    "uv",
-                    "run",
-                    "--project",
-                    str(PROJECT_ROOT),
-                    "browser-pilot",
-                    "tables",
-                    url,
-                    "--table-selector",
-                    "#orders",
-                    "--next-selector",
-                    "#next-page",
-                    "--pages",
-                    "3",
-                    "--out",
-                    str(output_path),
-                    "--profile",
-                    str(profile_path),
-                    "--headless",
-                ],
-                cwd=PROJECT_ROOT,
-                check=False,
-                input="\n",
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=environment,
-                timeout=120,
-            )
-            if result.returncode:
-                raise RuntimeError(
-                    "表格导出命令失败\n"
-                    f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
-                )
+            one_page = output_dir / "单页.csv"
+            one_page_output = run_export(url, one_page, output_dir / "profile-one", 1)
+            if "最大页数" not in one_page_output:
+                raise AssertionError(f"只采一页时没有说明页数限制：\n{one_page_output}")
+            if read_csv(one_page) != ROWS[:2]:
+                raise AssertionError("只采一页时 CSV 没有只包含当前页的两条记录")
+            assert_summary(one_page, 1, 2, "最大页数")
 
-            preview_marker = "表格预览："
-            confirmation_prompt = "按 Enter 确认导出"
-            export_summary = "已采集 3 页、6 行"
-            for expected in (
-                preview_marker,
-                "表头：商品 | 分类 | 说明 | 编号",
-                "首行：青瓷茶杯",
-                confirmation_prompt,
-                export_summary,
-            ):
-                if expected not in result.stdout:
-                    raise AssertionError(f"终端缺少预期内容 {expected!r}\n{result.stdout}")
-            if not (
-                result.stdout.index(preview_marker)
-                < result.stdout.index(confirmation_prompt)
-                < result.stdout.index(export_summary)
-            ):
-                raise AssertionError("导出确认提示没有出现在预览之后、采集结果之前")
+            complete = output_dir / "完整清单.csv"
+            full_output = run_export(url, complete, output_dir / "profile-full", 10)
+            rows = read_csv(complete)
+            if rows != ROWS:
+                raise AssertionError(f"分页 CSV 内容或行数不正确：{rows!r}")
+            if len({row[3] for row in rows}) != len(ROWS):
+                raise AssertionError("翻页过程重复导出了同一页记录")
+            if "下一页" not in full_output and "末页" not in full_output:
+                raise AssertionError(f"到达末页时没有提示下一页不可用：\n{full_output}")
+            summary = assert_summary(complete, 3, len(ROWS), "下一页")
+            if not all(f"page-{number}.html" in summary for number in (1, 2, 3)):
+                raise AssertionError("采集说明没有列出全部来源网址")
 
-            if not output_path.is_file() or output_path.stat().st_size == 0:
-                raise AssertionError("命令未生成 CSV 文件")
-            with output_path.open(encoding="utf-8", newline="") as csv_file:
-                reader = csv.DictReader(csv_file)
-                expected_headers = [*EXPECTED_HEADERS, "来源页"]
-                if reader.fieldnames != expected_headers:
-                    raise AssertionError(f"CSV 表头不正确：{reader.fieldnames!r}")
-                rows = list(reader)
-
-            if len(rows) != len(EXPECTED_ROWS):
-                raise AssertionError(f"应采集 6 行，实际为 {len(rows)} 行")
-            for index, (row, expected) in enumerate(zip(rows, EXPECTED_ROWS), start=1):
-                actual = [row[header] for header in EXPECTED_HEADERS]
-                if actual != expected:
-                    raise AssertionError(
-                        f"第 {index} 行内容不正确：预期 {expected!r}，实际 {actual!r}"
-                    )
-                expected_page = f"/page-{(index - 1) // 2 + 1}.html"
-                if expected_page not in row["来源页"]:
-                    raise AssertionError(
-                        f"第 {index} 行来源页不正确：{row['来源页']!r}"
-                    )
-
-            csv_text = output_path.read_text(encoding="utf-8")
+            csv_text = complete.read_text(encoding="utf-8")
             if '"礼品, 节庆"' not in csv_text:
                 raise AssertionError("含逗号的单元格没有按 CSV 规范加引号")
             if '""单独""' not in csv_text or '""春日限定""' not in csv_text:
                 raise AssertionError("单元格中的双引号没有按 CSV 规范转义")
-            summary_path = output_path.with_suffix(".summary.md")
-            summary = summary_path.read_text(encoding="utf-8")
-            if "实际采集页数：3" not in summary or "采集行数：6" not in summary:
-                raise AssertionError("来源摘要没有记录实际采集页数和行数")
-            if not all(f"page-{page}.html" in summary for page in (1, 2, 3)):
-                raise AssertionError("来源摘要未列出全部三页")
+            if ROWS[2][2] not in rows[2][2] or "\n" not in rows[2][2]:
+                raise AssertionError("单元格中的换行没有保留")
+            if rows[-1][1] != "":
+                raise AssertionError("空单元格没有保留为空字段")
 
-            print("表格导出烟测通过：已验证三页预览、CSV 转义、换行内容与来源页。")
+            print("分页表格真实浏览器烟测通过：已验证预览、停止提示、三页采集和 CSV 特殊字符。")
             return 0
     finally:
         server.shutdown()

@@ -1,4 +1,4 @@
-"""Discover and export visible HTML tables from a live Playwright page."""
+"""Export a selected HTML table from a live Playwright page."""
 
 from __future__ import annotations
 
@@ -7,17 +7,6 @@ from typing import Any
 
 from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-
-
-def discover_tables(page: Page) -> list[dict[str, Any]]:
-    """Return rendered tables with captions, headers, and up to five sample rows."""
-    tables = page.locator("table")
-    discovered: list[dict[str, Any]] = []
-    for index in range(tables.count()):
-        table = tables.nth(index)
-        if table.is_visible():
-            discovered.append(_table_preview(table, len(discovered) + 1))
-    return discovered
 
 
 def preview_table(page: Page, selector: str) -> dict[str, Any]:
@@ -47,31 +36,45 @@ def extract_table(
     Set ``include_source`` to add each row's URL in a ``来源页`` column.
     """
     if max_pages < 1:
-        raise ValueError("--max-pages must be at least 1")
+        raise ValueError("--max-pages 必须至少为 1")
 
     rows: list[dict[str, str]] = []
     rows_skipped = 0
     source_urls: list[str] = []
     headers: list[str] | None = None
     source_field: str | None = None
-    visited_states: set[tuple[str, str]] = set()
+    visited_pages: set[str] = set()
+    stop_reason = ""
 
     for page_number in range(1, max_pages + 1):
-        table = page.locator(selector).first
+        tables = page.locator(selector)
+        if tables.count() == 0:
+            raise ValueError(f"网页中没有找到匹配的表格：{selector}")
+        if tables.count() > 1:
+            raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
+        table = tables.first
         table.wait_for(state="attached")
         page_headers, page_rows, signature = _read_table(table)
         if headers is None:
             headers = page_headers
             if include_source:
                 source_field = _source_field_name(headers)
+        elif page_headers != headers:
+            raise ValueError(
+                f"第 {page_number} 页表头与第一页不一致，已停止采集："
+                f"第一页为 {headers!r}，当前页为 {page_headers!r}"
+            )
         if not headers:
-            raise ValueError(f"Table at {page.url} has no columns to export")
+            raise ValueError(f"网页 {page.url} 中的表格没有可导出的列")
 
         source_url = page.url
-        state = (source_url, signature)
-        if state in visited_states:
+        # Compare the actual extracted grid rather than the URL: some sites leave
+        # the URL untouched while paging, and others change it before rendering.
+        page_signature = repr((page_headers, page_rows))
+        if page_signature in visited_pages:
+            stop_reason = "下一页内容与已采集页面相同，已停止以避免重复采集"
             break
-        visited_states.add(state)
+        visited_pages.add(page_signature)
         source_urls.append(source_url)
         rows_on_page = 0
         for cells in page_rows:
@@ -90,38 +93,45 @@ def extract_table(
         if progress_callback is not None:
             progress_callback(page_number, max_pages, source_url, rows_on_page)
 
-        if not next_selector or page_number >= max_pages:
+        if page_number >= max_pages:
+            stop_reason = f"已达到最大页数限制（{max_pages} 页）"
             break
-        next_button = page.locator(next_selector).first
+        if not next_selector:
+            stop_reason = "未配置下一页选择器，仅采集当前页"
+            break
+        next_controls = page.locator(next_selector)
+        if next_controls.count() > 1:
+            raise ValueError(f"下一页选择器必须唯一匹配一个翻页控件：{next_selector}")
+        next_button = next_controls.first
         if (
             next_button.count() == 0
             or not next_button.is_visible()
             or not next_button.is_enabled()
-            or next_button.get_attribute("aria-disabled") == "true"
+            or (next_button.get_attribute("aria-disabled") or "").casefold() == "true"
         ):
+            stop_reason = "下一页按钮不可用，已到末页"
             break
 
-        previous_url = page.url
         next_button.click()
         try:
             page.wait_for_function(
-                """({selector, previousUrl, previousText}) => {
+                """({selector, previousText}) => {
                   const table = document.querySelector(selector);
                   if (!table || !table.innerText.trim()) return false;
-                  if (location.href !== previousUrl) {
-                    return document.readyState !== 'loading';
-                  }
                   return table.innerText !== previousText;
                 }""",
                 arg={
                     "selector": selector,
-                    "previousUrl": previous_url,
                     "previousText": signature,
                 },
                 timeout=5_000,
             )
         except PlaywrightTimeoutError:
+            stop_reason = "点击下一页后表格内容未变化，已停止以避免重复采集"
             break
+
+    if not stop_reason:
+        stop_reason = "采集已停止"
 
     return rows, {
         "pages_visited": len(source_urls),
@@ -129,6 +139,7 @@ def extract_table(
         "rows_skipped": rows_skipped,
         "source_urls": source_urls,
         "headers": [*headers, source_field] if source_field is not None else headers,
+        "stop_reason": stop_reason,
     }
 
 
@@ -140,18 +151,6 @@ def _source_field_name(headers: list[str]) -> str:
         field_name = f"来源页 ({suffix})"
         suffix += 1
     return field_name
-
-
-def _table_preview(table: Any, index: int) -> dict[str, Any]:
-    data = table.evaluate(_read_table_script())
-    selector = table.evaluate(_unique_selector_script())
-    return {
-        "index": index,
-        "selector": selector,
-        "caption": data["caption"],
-        "headers": data["headers"],
-        "rows": data["rows"][:5],
-    }
 
 
 def _read_table(table: Any) -> tuple[list[str], list[list[str]], str]:
@@ -254,28 +253,4 @@ def _read_table_script() -> str:
         rows,
         signature: table.innerText
       };
-    }"""
-
-
-def _unique_selector_script() -> str:
-    return """element => {
-      if (element.id) return `table#${CSS.escape(element.id)}`;
-      const classes = [...element.classList];
-      if (classes.length) {
-        const candidate = `table${classes.map(name => `.${CSS.escape(name)}`).join('')}`;
-        if (document.querySelectorAll(candidate).length === 1) return candidate;
-      }
-      const parts = [];
-      let node = element;
-      while (node && node !== document.documentElement) {
-        const tag = node.tagName.toLowerCase();
-        const siblings = [...node.parentElement.children].filter(child => child.tagName === node.tagName);
-        parts.unshift(`${tag}:nth-of-type(${siblings.indexOf(node) + 1})`);
-        if (node.id) {
-          parts[0] = `#${CSS.escape(node.id)}`;
-          break;
-        }
-        node = node.parentElement;
-      }
-      return parts.join(' > ');
     }"""

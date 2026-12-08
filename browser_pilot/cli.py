@@ -119,20 +119,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     table_export = commands.add_parser(
-        "table-export", help="预览网页表格并导出所选内容"
+        "table-export", help="预览并导出网页中的分页 HTML 表格"
     )
-    table_export.add_argument("url", help="包含一个或多个 HTML 表格的网页地址")
+    table_export.add_argument("url", help="包含 HTML 表格的网页地址")
+    table_export.add_argument(
+        "--table-selector", "--selector", "--table", dest="table_selector",
+        required=True, help="目标 HTML 表格的 CSS 选择器",
+    )
     table_export.add_argument(
         "--out", type=Path, default=Path("table-export.csv"),
-        help="CSV 或 JSON 输出路径（默认：table-export.csv）",
+        help="CSV 输出路径（默认：table-export.csv）",
     )
     table_export.add_argument(
         "--next-selector", "--next", dest="next_selector",
-        help="下一页按钮的 CSS 选择器",
+        help="明确的下一页按钮 CSS 选择器",
     )
     table_export.add_argument(
-        "--max-pages", "--pages", dest="max_pages", type=int, default=1,
-        help="最多访问的页数（默认：1）",
+        "--max-pages", "--pages", dest="max_pages", type=_positive_int, default=1,
+        help="最多采集的页数，包含当前页（默认：1）",
     )
     table_export.add_argument(
         "--profile", type=Path,
@@ -147,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     tables = commands.add_parser(
-        "tables", help="预览并导出网页分页表格"
+        "tables", help="table-export 的兼容别名"
     )
     tables.add_argument("url", help="包含表格的网页地址")
     tables.add_argument(
@@ -159,7 +163,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="下一页按钮的 CSS 选择器"
     )
     tables.add_argument(
-        "--pages", type=int, default=1, help="最多采集页数，包含当前页（默认：1）"
+        "--pages", "--max-pages", dest="pages", type=_positive_int, default=1,
+        help="最多采集页数，包含当前页（默认：1）"
     )
     tables.add_argument(
         "--out", type=Path, default=Path("tables.csv"),
@@ -560,37 +565,37 @@ def main() -> int:
             result = run_table_export(
                 args.url,
                 args.out,
+                selector=args.table_selector,
                 next_selector=args.next_selector,
                 max_pages=args.max_pages,
                 headed=args.headed,
                 profile=args.profile,
             )
-            output_format = result["output"].suffix.lstrip(".").upper()
             print(
-                f"已采集 {result['pages']} 页、{result['rows']} 行，"
-                f"{output_format}：{result['output']}"
+                f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
             )
-            print(f"来源页清单：{result['summary']}")
-            for index, source_url in enumerate(result["source_urls"], start=1):
-                print(f"  {index}. {source_url}")
+            print(f"CSV 文件：{result['output']}")
+            print(f"采集说明：{result['summary']}")
+            print(f"停止原因：{result['stop_reason']}")
             return 0
         elif args.command == "tables":
-            from .table_export.tables_command import run_tables_export
+            from .table_export.command import run_table_export
 
-            result = run_tables_export(
+            result = run_table_export(
                 args.url,
-                args.table_selector,
                 args.out,
+                selector=args.table_selector,
                 next_selector=args.next_selector,
                 max_pages=args.pages,
                 headed=args.headed,
                 profile=args.profile,
             )
             print(
-                f"已采集 {result['pages']} 页、{result['rows']} 行，"
-                f"CSV：{result['output']}"
+                f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
             )
-            print(f"来源页清单：{result['summary']}")
+            print(f"CSV 文件：{result['output']}")
+            print(f"采集说明：{result['summary']}")
+            print(f"停止原因：{result['stop_reason']}")
             return 0
         elif args.command == "record":
             from .recorder.session import capture_session
