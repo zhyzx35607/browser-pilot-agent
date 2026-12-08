@@ -1,6 +1,0 @@
-﻿source_url,link_text,raw_href,target_url,final_url,http_status,status,kind,detail
-http://127.0.0.1:29873/,服务指南（有效页面与锚点）,/pages/guide.html#service,http://127.0.0.1:29873/pages/guide.html#service,http://127.0.0.1:29873/pages/guide.html,200,正常,链接,HTTP 200
-http://127.0.0.1:29873/,旧版服务指南（会跳转）,/redirect-guide,http://127.0.0.1:29873/redirect-guide,http://127.0.0.1:29873/pages/guide.html,200,正常,链接,已跳转至 http://127.0.0.1:29873/pages/guide.html
-http://127.0.0.1:29873/,遗失的活动说明（失效页面）,/missing-page.html,http://127.0.0.1:29873/missing-page.html,http://127.0.0.1:29873/missing-page.html,404,确认失效,链接,HTTP 404
-http://127.0.0.1:29873/,联系支持（错误锚点）,/pages/guide.html#contcat,http://127.0.0.1:29873/pages/guide.html#contcat,http://127.0.0.1:29873/pages/guide.html,200,正常,链接,HTTP 200
-http://127.0.0.1:29873/,隐私说明（相对地址）,pages/policy.html#privacy,http://127.0.0.1:29873/pages/policy.html#privacy,http://127.0.0.1:29873/pages/policy.html,200,正常,链接,HTTP 200

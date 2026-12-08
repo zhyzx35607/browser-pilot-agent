@@ -7,5 +7,7 @@ dist/
 results/
 .factory/
 .local/
+.task-results/
+*-profile/
 pytest-of-root/
 uv-*.lock

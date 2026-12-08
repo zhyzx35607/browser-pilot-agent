@@ -1,6 +1,0 @@
-﻿source_url,link_text,raw_href,target_url,final_url,http_status,status,kind,detail
-http://127.0.0.1:47051/,服务指南（有效页面与锚点）,/pages/guide.html#service,http://127.0.0.1:47051/pages/guide.html#service,http://127.0.0.1:47051/pages/guide.html#service,200,正常,锚点,目标页面锚点存在
-http://127.0.0.1:47051/,旧版服务指南（会跳转）,/redirect-guide,http://127.0.0.1:47051/redirect-guide,http://127.0.0.1:47051/pages/guide.html,200,正常,链接,已跳转至 http://127.0.0.1:47051/pages/guide.html
-http://127.0.0.1:47051/,遗失的活动说明（失效页面）,/missing-page.html,http://127.0.0.1:47051/missing-page.html,http://127.0.0.1:47051/missing-page.html,404,确认失效,链接,HTTP 404
-http://127.0.0.1:47051/,联系支持（错误锚点）,/pages/guide.html#contcat,http://127.0.0.1:47051/pages/guide.html#contcat,http://127.0.0.1:47051/pages/guide.html#contcat,200,确认失效,错误锚点,目标页面中不存在锚点 #contcat
-http://127.0.0.1:47051/,隐私说明（相对地址）,pages/policy.html#privacy,http://127.0.0.1:47051/pages/policy.html#privacy,http://127.0.0.1:47051/pages/policy.html#privacy,200,正常,锚点,目标页面锚点存在

@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import csv
+import socket
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlsplit
+
+
+class LinkCheckHandler(BaseHTTPRequestHandler):
+    unavailable_url = ""
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        if path == "/":
+            body = f"""<!doctype html><a href="/ok">有效页面</a>
+<a href="/missing">404 页面</a><a href="/login">登录页面</a>
+<a href="/proxy-auth">代理身份验证页面</a>
+<a href="/forbidden">受限页面</a><a href="/rate-limit">限流页面</a>
+<a href="{self.unavailable_url}">不可达页面</a>
+<a href="mailto:help@example.test">邮件</a>
+<a href="#home">同页有效锚点</a><a href="#missing">同页错误锚点</a>
+<a href="/redirect#new">跳转锚点</a><main id="home">首页</main>""".encode()
+            status, headers = 200, {"Content-Type": "text/html; charset=utf-8"}
+        elif path == "/ok":
+            status, headers, body = 200, {}, b"ok"
+        elif path == "/missing":
+            status, headers, body = 404, {}, b"missing"
+        elif path == "/login":
+            status, headers, body = 401, {"WWW-Authenticate": 'Basic realm="test"'}, b"login"
+        elif path == "/proxy-auth":
+            status, headers, body = 407, {"Proxy-Authenticate": 'Basic realm="test"'}, b"proxy login"
+        elif path == "/forbidden":
+            status, headers, body = 403, {}, b"forbidden"
+        elif path == "/rate-limit":
+            status, headers, body = 429, {}, b"rate limited"
+        elif path == "/redirect":
+            status, headers, body = 302, {"Location": "/landing#new"}, b""
+        elif path == "/landing":
+            status, headers, body = 200, {"Content-Type": "text/html"}, b'<main id="new">target</main>'
+        else:
+            status, headers, body = 404, {}, b"not found"
+
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def _closed_local_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Path) -> None:
+    dead_port = _closed_local_port()
+    LinkCheckHandler.unavailable_url = f"http://127.0.0.1:{dead_port}/offline"
+    server = HTTPServer(("127.0.0.1", 0), LinkCheckHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    origin = f"http://127.0.0.1:{server.server_port}/"
+    output = tmp_path / "report"
+    profile = tmp_path / "profile"
+    try:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "browser_pilot.cli",
+                "check-links",
+                origin,
+                "--out",
+                str(output),
+                "--profile",
+                str(profile),
+                "--timeout",
+                "10000",
+            ],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    html_path = output / "report.html"
+    csv_path = output / "report.csv"
+    assert html_path.is_file() and csv_path.is_file()
+    assert (profile / "storage-state.json").is_file()
+    html = html_path.read_text(encoding="utf-8")
+    with csv_path.open(encoding="utf-8-sig", newline="") as file:
+        rows = {row["raw_href"]: row for row in csv.DictReader(file)}
+
+    expected = {
+        "/ok": "正常",
+        "/missing": "确认失效",
+        "/login": "需要登录",
+        "/proxy-auth": "需要登录",
+        "/forbidden": "请求受限",
+        "/rate-limit": "请求受限",
+        LinkCheckHandler.unavailable_url: "网络不可达",
+        "mailto:help@example.test": "未检查",
+        "#home": "正常",
+        "#missing": "确认失效",
+        "/redirect#new": "正常",
+    }
+    assert {href: rows[href]["status"] for href in expected} == expected
+    assert rows["/redirect#new"]["final_url"] == f"http://127.0.0.1:{server.server_port}/landing#new"
+    assert rows["#home"]["kind"] == "锚点"
+    assert rows["#missing"]["kind"] == "错误锚点"
+    assert f'<a href="http://127.0.0.1:{server.server_port}/missing">打开目标</a>' in html
