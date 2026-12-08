@@ -26,6 +26,7 @@ EXPECTED_ROWS = [
 STOP_AT_LIMIT = "已达到最大页数限制（1 页）"
 STOP_AT_LAST_PAGE = "下一页按钮不可用，已到末页"
 STOP_DUPLICATE = "下一页内容与已采集页面相同，已停止以避免重复采集"
+SUBMITTED_REQUESTS: list[str] = []
 
 
 class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
@@ -33,6 +34,31 @@ class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/submit.html":
+            payload = """<!doctype html>
+              <meta charset="utf-8">
+              <table id="orders">
+                <thead><tr><th>商品</th></tr></thead>
+                <tbody><tr><td>待处理订单</td></tr></tbody>
+              </table>
+              <form action="/submitted" method="get">
+                <button id="next-page" type="submit">下一页</button>
+              </form>""".encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        if path == "/submitted":
+            SUBMITTED_REQUESTS.append(self.path)
+            payload = b"<html><body>submitted</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if path in {"/repeat.html", "/async.html"}:
             page = (FIXTURE_ROOT / "page-1.html").read_text(encoding="utf-8")
             page = page.replace(
@@ -92,7 +118,12 @@ class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def run_export(
-    *, url: str, output_path: Path, profile_path: Path, max_pages: int
+    *,
+    url: str,
+    output_path: Path,
+    profile_path: Path,
+    max_pages: int,
+    expect_success: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         [
@@ -123,7 +154,7 @@ def run_export(
         encoding="utf-8",
         timeout=120,
     )
-    if result.returncode:
+    if result.returncode and expect_success:
         raise RuntimeError(
             "表格导出命令失败\n"
             f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
@@ -179,6 +210,7 @@ def main() -> int:
         base_url = f"http://127.0.0.1:{server.server_address[1]}"
         with tempfile.TemporaryDirectory(prefix="browser-pilot-table-export-") as temp_dir:
             output_dir = Path(temp_dir)
+            SUBMITTED_REQUESTS.clear()
 
             # 完整三页：通过真实 Chromium 点击两次“下一页”，并核对所有 CSV 字段。
             output_path = output_dir / "完整.csv"
@@ -317,7 +349,27 @@ def main() -> int:
                 stop_reason="已达到最大页数限制（2 页）",
             )
 
-            print("表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、重复页防护、异步加载及 CSV 特殊字符。")
+            # A selector may match a submit button labeled as pagination; it must
+            # be rejected before Chromium can send the form request.
+            blocked_path = output_dir / "拒绝提交.csv"
+            blocked_result = run_export(
+                url=f"{base_url}/submit.html",
+                output_path=blocked_path,
+                profile_path=output_dir / "profile-submit",
+                max_pages=2,
+                expect_success=False,
+            )
+            if blocked_result.returncode == 0 or "表单提交控件" not in blocked_result.stderr:
+                raise AssertionError(
+                    "表单提交控件应被拒绝并显示中文说明：\n"
+                    f"{blocked_result.stdout}\n{blocked_result.stderr}"
+                )
+            if SUBMITTED_REQUESTS:
+                raise AssertionError(f"拒绝提交后仍发送了表单请求：{SUBMITTED_REQUESTS!r}")
+            if blocked_path.exists():
+                raise AssertionError("拒绝表单提交后不应生成部分 CSV")
+
+            print("表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、重复页防护、异步加载、提交按钮拦截及 CSV 特殊字符。")
             return 0
     finally:
         server.shutdown()
