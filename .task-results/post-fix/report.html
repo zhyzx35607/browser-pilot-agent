@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网页链接检查报告</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; color: #172033; background: #f4f6fa; }
+  body { max-width: 1440px; margin: 32px auto; padding: 0 20px; }
+  h1 { margin-bottom: 8px; }
+  .summary, .sources { background: white; border: 1px solid #dce2ec; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }
+  .summary strong { font-size: 1.15rem; }
+  .table-wrap { overflow-x: auto; background: white; border: 1px solid #dce2ec; border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; min-width: 1050px; }
+  th, td { text-align: left; vertical-align: top; padding: 11px 12px; border-bottom: 1px solid #e7ebf1; }
+  th { position: sticky; top: 0; background: #edf1f7; }
+  td { overflow-wrap: anywhere; max-width: 300px; }
+  tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 20px; white-space: nowrap; font-weight: 650; }
+  .正常 { color: #17663b; background: #e4f5eb; } .确认失效 { color: #a52222; background: #fde7e7; }
+  .需要登录, .请求受限 { color: #805200; background: #fff1cf; } .网络不可达 { color: #663f8c; background: #f0e8fa; }
+  .未检查 { color: #4c596d; background: #edf0f4; }
+  a { color: #1759a6; }
+</style>
+<body>
+  <h1>网页链接检查报告</h1>
+  <p>检查了 0 个指定来源页面，共发现 1 条链接记录；问题项 1 条。扫描范围仅限输入页面，不会递归扩展。</p>
+  <section class="summary"><strong>结果统计</strong><p>网络不可达：1</p><a href="report.csv">下载 CSV 清单</a></section>
+  <section class="sources"><strong>来源页面</strong><ul><li>没有成功打开来源页面</li></ul></section>
+  <div class="table-wrap"><table>
+    <thead><tr><th>结果</th><th>类型</th><th>链接文字</th><th>页面中的地址</th><th>检查目标 / 跳转目标</th><th>HTTP</th><th>来源页面</th><th>说明</th></tr></thead>
+    <tbody><tr><td><span class="badge 网络不可达">网络不可达</span></td><td>来源页面</td><td>（来源页面）</td><td><code></code></td><td><a href="http://127.0.0.1:47051/">打开目标</a></td><td></td><td><a href="http://127.0.0.1:47051/">http://127.0.0.1:47051/</a></td><td>请求超时，无法确认目标是否可达</td></tr></tbody>
+  </table></div>
+</body></html>

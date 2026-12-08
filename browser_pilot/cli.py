@@ -322,6 +322,35 @@ def build_parser() -> argparse.ArgumentParser:
         "--headed", action="store_true", help="显示 Chromium 窗口，可用于登录"
     )
 
+    check_links = commands.add_parser(
+        "check-links", help="检查网页中的链接并生成 HTML 与 CSV 修复清单"
+    )
+    check_links.add_argument(
+        "urls", nargs="*", metavar="网址", help="要检查的网页地址，可提供多个"
+    )
+    check_links.add_argument(
+        "--urls-file", type=Path, metavar="文件",
+        help="逐行列出要检查的网页地址；空行和 # 注释会被忽略",
+    )
+    check_links.add_argument(
+        "--out", type=Path, default=Path("results/link-check"), metavar="目录",
+        help="HTML 报告和 CSV 清单输出目录（默认：results/link-check）",
+    )
+    check_links.add_argument(
+        "--profile", type=Path, metavar="目录",
+        help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    check_links.add_argument(
+        "--timeout", type=_positive_int, default=10_000, metavar="毫秒",
+        help="每个链接请求的最长等待时间（默认：10000）",
+    )
+    check_links.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口，可先登录受限网页"
+    )
+    check_links.add_argument(
+        "--launch", action="store_true", help="完成后在浏览器中打开 HTML 报告"
+    )
+
     downloads = commands.add_parser(
         "downloads", help="使用浏览器会话预览并保存网页文件"
     )
@@ -726,6 +755,53 @@ def main() -> int:
                 headed=args.headed,
             )
             return 1 if result["failed"] else 0
+        elif args.command == "check-links":
+            from .link_check.command import run_link_check
+
+            urls = list(args.urls)
+            if args.urls_file:
+                try:
+                    urls.extend(
+                        line.strip()
+                        for line in args.urls_file.expanduser().read_text(encoding="utf-8").splitlines()
+                        if line.strip() and not line.lstrip().startswith("#")
+                    )
+                except OSError as exc:
+                    raise FileNotFoundError(
+                        f"无法读取网址清单 {args.urls_file}: {exc}"
+                    ) from exc
+            if not urls:
+                raise ValueError("请在命令后提供一个或多个网址，或使用 --urls-file 指定网址清单")
+
+            output_dir = args.out.expanduser().resolve()
+            output_dir.mkdir(parents=True, exist_ok=True)
+            result = run_link_check(
+                urls,
+                output_dir / "report.html",
+                headed=args.headed,
+                profile=args.profile,
+                timeout_ms=args.timeout,
+            )
+            print(f"检查完成：来源页面 {result['source_pages']} 个，链接 {result['links_checked']} 条。")
+            print(f"需处理链接：{result['issues']} 条")
+            if result["counts"]:
+                print(
+                    "状态统计："
+                    + "，".join(
+                        f"{status} {count} 条"
+                        for status, count in result["counts"].items()
+                    )
+                )
+            print(f"HTML 报告：{result['html']}")
+            print(f"CSV 清单：{result['csv']}")
+            if args.launch:
+                try:
+                    opened = webbrowser.open(Path(result["html"]).resolve().as_uri())
+                except webbrowser.Error:
+                    opened = False
+                if not opened:
+                    print(f"无法自动打开报告，请用浏览器打开：{result['html']}")
+            return 0
         else:
             from .demo import run_demo
 

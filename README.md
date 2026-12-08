@@ -7,6 +7,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 通过 `table-export` 预览网页表格，再将分页结果导出为 CSV。
 - 保留表格列顺序、中文、多行单元格和空单元格，并正确转义逗号和引号。CSV 追加每行的来源页，采集摘要列出来源网址。
+- 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
@@ -22,6 +23,47 @@ export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run playwright install chromium
 ```
+
+## 检查网页失效链接
+
+`check-links` 只扫描明确提供的来源页面，不会递归发现并检查整个网站。命令使用真实 Chromium 读取页面渲染后的链接，并沿用 Browser Pilot 的持久化浏览器会话；需要登录时，可先使用 `--headed` 在同一个 `--profile` 中登录，再运行检查。
+
+可以在命令行直接指定一个或多个来源页面：
+
+```sh
+uv run browser-pilot check-links \
+  https://example.com/ https://example.com/help \
+  --out results/link-check
+```
+
+也可以将网址逐行放入 UTF-8 文件，再一次检查：
+
+```text
+https://example.com/
+https://example.com/help
+```
+
+```sh
+uv run browser-pilot check-links --urls-file urls.txt \
+  --out results/link-check
+```
+
+检查报告会在输出目录生成 `report.html` 和 `report.csv`。HTML 报告保留来源页面、链接文字、页面中的原始地址、解析后的目标及最终跳转目标，并提供可点击的来源和目标链接；CSV 清单包含相同字段，方便筛选和分派修复。结果区分“确认失效”“需要登录”“请求受限”“网络不可达”和“正常”；同页锚点会检查目标是否存在，错误锚点会列为确认失效。
+
+运行仓库附带的原创本地示例站点，其中包括正常链接、相对地址、重定向、404 页面和错误锚点：
+
+```sh
+python3 examples/link_check/server.py
+```
+
+在另一个终端检查示例首页并自动打开报告：
+
+```sh
+uv run browser-pilot check-links http://127.0.0.1:8765/ \
+  --out results/link-check --launch
+```
+
+可通过 `uv run browser-pilot check-links --help` 查看简体中文参数说明。详情见 [`examples/link_check/README.md`](examples/link_check/README.md)。
 
 ## 响应式网页预览册
 
