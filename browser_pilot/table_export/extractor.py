@@ -115,14 +115,19 @@ def extract_table(
         next_button.click()
         try:
             page.wait_for_function(
-                """({selector, previousText}) => {
+                """async ({selector, previousText, stabilityMs}) => {
                   const table = document.querySelector(selector);
                   if (!table || !table.innerText.trim()) return false;
-                  return table.innerText !== previousText;
+                  const currentText = table.innerText;
+                  if (currentText === previousText) return false;
+                  await new Promise(resolve => setTimeout(resolve, stabilityMs));
+                  const stableTable = document.querySelector(selector);
+                  return !!stableTable && stableTable.innerText === currentText;
                 }""",
                 arg={
                     "selector": selector,
                     "previousText": signature,
+                    "stabilityMs": 400,
                 },
                 timeout=5_000,
             )
@@ -182,7 +187,11 @@ def _read_table_script() -> str:
           const groupEnd = groupRows[groupRows.length - 1];
           const requestedRows = cell.rowSpan === 0 ? groupEnd - rowIndex + 1 : cell.rowSpan;
           const rowEnd = Math.min(groupEnd, rowIndex + Math.max(1, requestedRows) - 1);
-          const value = cell.getClientRects().length ? cell.innerText.trim() : "";
+          // Trim visual padding without removing intentional line breaks at the
+          // start or end of a cell (for example, a leading <br>).
+          const value = cell.getClientRects().length
+            ? cell.innerText.replace(/^[\t\f\v ]+|[\t\f\v ]+$/g, '')
+            : "";
           let fits = false;
           while (!fits) {
             fits = true;

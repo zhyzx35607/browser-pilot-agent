@@ -33,13 +33,33 @@ class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
-        if path == "/repeat.html":
+        if path in {"/repeat.html", "/async.html"}:
             page = (FIXTURE_ROOT / "page-1.html").read_text(encoding="utf-8")
             page = page.replace(
                 '<button id="next-page" type="button" '
                 'onclick="window.location.href=\'page-2.html\'">下一页</button>',
                 '<button id="next-page" type="button">下一页</button>',
             )
+            if path == "/async.html":
+                page = page.replace(
+                    "</body>",
+                    """<script>
+                      const body = document.querySelector('#orders tbody');
+                      const nextRows = '<tr><td>测试货品丙</td><td>测试</td>' +
+                        '<td>延迟加载后的完整记录。</td><td>SIM-003</td></tr>';
+                      document.querySelector('#next-page').addEventListener('click', () => {
+                        body.innerHTML = '<tr><td colspan="4">正在加载</td></tr>';
+                        setTimeout(() => { body.innerHTML = nextRows; }, 350);
+                      });
+                    </script></body>""",
+                )
+                payload = page.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             page = page.replace(
                 "</body>",
                 """<script>
@@ -203,7 +223,7 @@ def main() -> int:
             )
             for page_number, row_count in ((1, 2), (2, 2), (3, 3)):
                 page_url = f"{base_url}/page-{page_number}.html"
-                if f"{page_number}. {page_url}（{row_count} 行）" not in full_summary:
+                if f"{page_number}. `{page_url}`（{row_count} 行）" not in full_summary:
                     raise AssertionError("来源摘要未列出每页网址和行数")
                 progress = f"正在采集第 {page_number}/10 页：{page_url}（{row_count} 行）"
                 if progress not in result.stdout:
@@ -270,7 +290,34 @@ def main() -> int:
             if STOP_DUPLICATE not in repeated_result.stdout:
                 raise AssertionError(f"终端未说明重复页停止原因：\n{repeated_result.stdout}")
 
-            print("表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、重复页防护及 CSV 特殊字符。")
+            # SPA 先显示加载行再异步补齐，不能把加载提示当成记录写入。
+            async_path = output_dir / "延迟加载.csv"
+            run_export(
+                url=f"{base_url}/async.html",
+                output_path=async_path,
+                profile_path=output_dir / "profile-async",
+                max_pages=2,
+            )
+            async_headers, async_rows = read_csv_rows(async_path)
+            async_values = [
+                [row[column] for column in EXPECTED_HEADERS] for row in async_rows
+            ]
+            expected_async_rows = [
+                *EXPECTED_ROWS[:2],
+                ["测试货品丙", "测试", "延迟加载后的完整记录。", "SIM-003"],
+            ]
+            if async_headers != expected_headers or async_values != expected_async_rows:
+                raise AssertionError(f"延迟加载后应采集完整记录：{async_values!r}")
+            if any("正在加载" in value for row in async_values for value in row):
+                raise AssertionError("页面加载提示不应写入 CSV")
+            check_summary(
+                async_path.with_suffix(".summary.md"),
+                pages=2,
+                rows=3,
+                stop_reason="已达到最大页数限制（2 页）",
+            )
+
+            print("表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、重复页防护、异步加载及 CSV 特殊字符。")
             return 0
     finally:
         server.shutdown()

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import csv
 from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import sync_playwright
 
 from ..browser_session import open_browser_session, save_browser_session
+from ..table_export_reports import write_table_export
 from .extractor import extract_table
 from .preview import preview_selected_table
 
@@ -72,33 +72,16 @@ def run_table_export(
             finally:
                 context.close()
 
-    # Write deliverables only after the browser has successfully collected all
-    # rows, so a navigation or extraction failure cannot leave a partial CSV.
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", newline="") as csv_file:
-        writer = csv.DictWriter(
-            csv_file,
-            fieldnames=summary["headers"],
-            lineterminator="\n",
-        )
-        writer.writeheader()
-        writer.writerows(rows)
-
-    summary_path = output_path.with_suffix(".summary.md")
+    # Write deliverables only after collection succeeds, so a navigation or
+    # extraction failure cannot leave a partial CSV or collection note.
     stop_reason = summary["stop_reason"]
-    summary_lines = [
-        "# 表格采集说明",
-        "",
-        f"实际采集页数：{summary['pages_visited']}",
-        f"采集行数：{summary['rows_extracted']}",
-        f"CSV 文件：{output_path.name}",
-        f"停止原因：{stop_reason}",
-        "",
-        "## 来源网址",
-    ]
-    for index, (source_url, rows_on_page) in enumerate(visited_pages, start=1):
-        summary_lines.append(f"{index}. {source_url}（{rows_on_page} 行）")
-    summary_path.write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
+    output_path, summary_path = write_table_export(
+        output_path,
+        rows,
+        headers=summary["headers"],
+        pages=visited_pages,
+        stop_reason=stop_reason,
+    )
 
     return {
         "output": output_path,
