@@ -10,6 +10,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
+- 保存桌面与手机视觉基线，改版后生成含滑动对比和差异高亮的离线报告。
 - 提供表单填写、附件下载、页面监控和截图对比命令。
 
 ## 安装与快速运行
@@ -101,6 +102,63 @@ uv run browser-pilot screenshots examples/screenshot_gallery/urls.txt \
 ```
 
 `uv run python scripts/smoke_screenshot_gallery.py --launch` 可在一次运行中启动示例站、使用真实 Chromium 完成截图与画廊验收。
+
+## 保存网页视觉基线并比较改版
+
+先用 `visual-baseline` 保存网址及桌面、手机全页截图，再在页面更新后对同一基线运行 `visual-compare`。比较命令沿用基线里的视口和全页/首屏设置，生成可离线打开的 `report.html`，包含前后截图滑动对比、红色差异高亮、变化像素比例，以及图片尺寸变化提示。报告和 PNG 原图保存在输出目录中。
+
+```sh
+uv run browser-pilot visual-baseline https://example.com/ --out results/home-baseline
+uv run browser-pilot visual-compare results/home-baseline --out results/home-after-redesign
+```
+
+默认使用桌面 `1440x900` 和手机 `390x844`，并截取完整页面。可以调整截图尺寸或只截首屏：
+
+```sh
+uv run browser-pilot visual-baseline https://example.com/ \
+  --desktop 1280x800 --mobile 430x932 --first-screen \
+  --out results/home-baseline
+```
+
+基线目录已经存在时，命令会保留原图并拒绝覆盖。只有明确执行 `--update` 才会重新采集并更新基线。若改版部署在另一个网址，可以在比较时用 `--url` 指定当前地址；比较仍使用原基线的视口和截图方式：
+
+```sh
+uv run browser-pilot visual-baseline https://example.com/v1/ --out results/site-baseline
+uv run browser-pilot visual-compare results/site-baseline \
+  --url https://example.com/v2/ --out results/site-v2-report
+```
+
+需要复用登录状态时，先用 `--headed` 在目标配置中登录，然后在基线采集和比较时传入相同的 `--profile`。也可以设置 `BROWSER_PILOT_PROFILE` 使用共享配置目录：
+
+```sh
+uv run browser-pilot visual-baseline https://example.com/account \
+  --profile ./browser-profile --headed --out results/account-baseline
+uv run browser-pilot visual-compare results/account-baseline \
+  --profile ./browser-profile --out results/account-report
+```
+
+运行原创双版本演示站并用真实 Chromium 完成基线与改版比较：
+
+```sh
+uv run python scripts/smoke_visual_compare.py
+```
+
+烟测报告与图片保存在 `results/visual-compare-smoke/`。
+
+也可以手动启动演示站，在另一个终端分别保存 `index.html` 版本并比较 `v2.html`：
+
+```sh
+python3 -m http.server 8765 --directory examples/visual_compare
+```
+
+```sh
+uv run browser-pilot visual-baseline http://127.0.0.1:8765/ \
+  --out results/visual-baseline
+uv run browser-pilot visual-compare results/visual-baseline \
+  --url http://127.0.0.1:8765/v2.html --out results/visual-compare
+```
+
+打开 `results/visual-compare/report.html` 查看报告。演示版有三处明确变化：主按钮向右移动、按钮颜色改变、服务卡片增加一项导致页面变高。完整说明见 [`examples/visual_compare/README.md`](examples/visual_compare/README.md)。
 
 ## 保存离线阅读包
 

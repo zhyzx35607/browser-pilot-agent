@@ -213,6 +213,58 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compare.add_argument("--launch", action="store_true", help="在浏览器中打开生成的报告")
 
+    visual_baseline = commands.add_parser(
+        "visual-baseline", help="为网页保存手机和桌面视觉基线"
+    )
+    visual_baseline.add_argument("url", help="要保存视觉基线的网页地址")
+    visual_baseline.add_argument(
+        "--out", type=Path, required=True, help="基线目录；其中已有基线时须显式指定 --update"
+    )
+    visual_baseline.add_argument(
+        "--desktop", type=_parse_viewport, default=(1440, 900), metavar="宽x高",
+        help="桌面视口尺寸（默认：1440x900）",
+    )
+    visual_baseline.add_argument(
+        "--mobile", type=_parse_viewport, default=(390, 844), metavar="宽x高",
+        help="手机视口尺寸（默认：390x844）",
+    )
+    baseline_capture = visual_baseline.add_mutually_exclusive_group()
+    baseline_capture.add_argument(
+        "--full-page", dest="full_page", action="store_true", default=True,
+        help="拍摄整个网页（默认）",
+    )
+    baseline_capture.add_argument(
+        "--first-screen", dest="full_page", action="store_false", help="仅拍摄首屏"
+    )
+    visual_baseline.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每个页面最长加载和截图时间（默认：30000）",
+    )
+    visual_baseline.add_argument(
+        "--profile", type=Path,
+        help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    visual_baseline.add_argument("--headed", action="store_true", help="显示浏览器窗口，以便登录")
+    visual_baseline.add_argument(
+        "--update", action="store_true", help="明确更新目录中已有的视觉基线"
+    )
+
+    visual_compare = commands.add_parser(
+        "visual-compare", help="用相同采集设置比较网页与已保存基线"
+    )
+    visual_compare.add_argument("baseline", type=Path, help="visual-baseline 创建的基线目录")
+    visual_compare.add_argument("--out", type=Path, required=True, help="离线报告输出目录")
+    visual_compare.add_argument("--url", help="比较时使用另一版本的网页地址")
+    visual_compare.add_argument(
+        "--timeout", type=_positive_int, metavar="毫秒", help="覆盖基线中的页面加载和截图时限"
+    )
+    visual_compare.add_argument(
+        "--profile", type=Path,
+        help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    visual_compare.add_argument("--headed", action="store_true", help="显示浏览器窗口，以便登录")
+    visual_compare.add_argument("--launch", action="store_true", help="在浏览器中打开生成的报告")
+
     watch = commands.add_parser("watch", help="保存并检查网页可见内容")
     watch_commands = watch.add_subparsers(dest="watch_command", required=True)
 
@@ -390,6 +442,43 @@ def main() -> int:
                 headed=not args.headless,
             )
             print(f"Saved recipe to {recipe_path}")
+            return 0
+        elif args.command == "visual-baseline":
+            from .visual_compare.command import save_visual_baseline
+
+            save_visual_baseline(
+                args.url,
+                out=args.out,
+                desktop=args.desktop,
+                mobile=args.mobile,
+                full_page=args.full_page,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+                update=args.update,
+            )
+            print(f"视觉基线已保存：{args.out.expanduser().resolve()}")
+            return 0
+        elif args.command == "visual-compare":
+            from .visual_compare.command import run_visual_compare
+
+            result = run_visual_compare(
+                args.baseline,
+                out=args.out,
+                url=args.url,
+                profile=args.profile,
+                headed=args.headed,
+                timeout=args.timeout,
+            )
+            report = Path(result["report"]).expanduser().resolve()
+            print(f"视觉对比报告：{report}")
+            if args.launch:
+                try:
+                    opened = webbrowser.open(report.as_uri())
+                except webbrowser.Error:
+                    opened = False
+                if not opened:
+                    print(f"无法自动打开报告，请用浏览器打开：{report}")
             return 0
         elif args.command == "compare-pages":
             return _run_page_comparison(args)
