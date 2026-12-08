@@ -6,7 +6,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 通过 `table-export` 预览网页表格，再将分页结果导出为 CSV。
-- 保留表格列顺序、中文、多行单元格和空单元格，并正确转义逗号和引号；采集摘要列出来源网址。
+- 保留表格列顺序、中文、多行单元格和空单元格，并正确转义逗号和引号。CSV 追加每行的来源页，采集摘要列出来源网址。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
@@ -153,12 +153,12 @@ uv run browser-pilot read-pack https://example.com/article \
 运行三页本地示例，使用真实 Chromium 验证表格预览和 CSV 导出：
 
 ```sh
-python scripts/smoke_table_export.py
+uv run python scripts/smoke_table_export.py
 ```
 
 ## 导出分页表格
 
-将有权访问的网页地址、HTML 表格选择器、明确的下一页按钮选择器和最大页数传给 `table-export`。命令先显示表头与首批记录预览，再开始翻页；它只点击指定的下一页按钮，不执行提交、购买等其他页面操作。
+将有权访问的网页地址、HTML 表格选择器、明确的下一页按钮选择器和最大页数传给 `table-export`。命令先显示表头与首批记录预览，按 Enter 确认后开始翻页，输入 n 可取消。
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
@@ -168,12 +168,12 @@ uv run browser-pilot table-export https://example.com/orders \
   --out orders.csv
 ```
 
-`--max-pages` 包含起始页，默认只采集当前页。多页采集必须提供 `--next-selector`。采集在达到页数上限、下一页按钮不可用或表格内容没有变化时停止；如果后续页表头与第一页不一致，命令会报错，避免把不同列的数据混在一起。CSV 保留表格列的原有顺序，并正确处理中文、空单元格、逗号、引号和单元格内换行。输出文件旁会生成同名 `.summary.md` 摘要，记录实际页数、行数、来源网址和停止原因。输出文件须使用 `.csv` 扩展名。
+`--max-pages` 包含起始页，默认只采集当前页。多页采集必须提供 `--next-selector`。采集在达到页数上限、下一页按钮不可用或表格内容重复时停止。如果后续页表头与第一页不一致，命令会报错。CSV 保留表格列的原有顺序，并正确处理中文、空单元格、逗号、引号和单元格内换行，末尾追加“来源页”列。输出文件旁会生成同名 `.summary.md` 摘要，记录实际页数、行数、每页来源网址及行数和停止原因。输出文件须使用 `.csv` 扩展名。
 
 在一个终端启动仓库附带的三页中文示例站：
 
 ```sh
-python3 -m http.server 8765 --directory examples/table_export
+python3 examples/table_export/server.py
 ```
 
 再在另一个终端运行真实浏览器采集：
@@ -181,7 +181,7 @@ python3 -m http.server 8765 --directory examples/table_export
 ```sh
 uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
   --table-selector "#orders" --next-selector "#next-page" \
-  --max-pages 3 --out orders.csv
+  --max-pages 10 --out orders.csv
 ```
 
 默认最多采集一页。如需登录后访问页面，可先用 `--headed` 打开浏览器完成登录，并使用相同的持久化配置目录；用 `--profile` 指定目录，或设置 `BROWSER_PILOT_PROFILE` 环境变量：
@@ -220,7 +220,7 @@ uv sync --extra dev
 uv run playwright install chromium
 uv run pytest -q
 uv run python scripts/smoke_responsive_previews.py
-python scripts/smoke_table_export.py
+uv run python scripts/smoke_table_export.py
 ```
 
 GitHub Actions 运行测试、配方检查以及真实 Chromium 浏览器烟测。

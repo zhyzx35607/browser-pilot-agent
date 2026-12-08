@@ -231,7 +231,7 @@ def _read_table_script() -> str:
           const label = (matrix[rowIndex]?.[column] || '').trim();
           if (label && parts[parts.length - 1] !== label) parts.push(label);
         }
-        return parts.length ? parts.join(' / ') : `Column ${column + 1}`;
+        return parts.length ? parts.join(' / ') : `第 ${column + 1} 列`;
       });
       const usedNames = new Map();
       const uniqueHeaders = headers.map(name => {

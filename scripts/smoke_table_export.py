@@ -1,21 +1,20 @@
-#!/usr/bin/env python3
-"""使用真实 Chromium 验证分页 HTML 表格预览、停止提示和 CSV 导出。"""
+"""用真实 Chromium 验证分页表格预览、停止条件与 CSV 导出。"""
 
 from __future__ import annotations
 
 import csv
 import functools
 import http.server
-import os
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = PROJECT_ROOT / "examples" / "table_export"
-HEADERS = ["商品", "分类", "说明", "编号"]
-ROWS = [
+EXPECTED_HEADERS = ["商品", "分类", "说明", "编号"]
+EXPECTED_ROWS = [
     ["青瓷茶杯", "厨房用品", "釉面细腻，适合日常使用。", "CN-001"],
     ["手工织巾", "家纺", '清洗前请先 "单独" 浸泡。', "CN-002"],
     ["春日花瓶", "家居", "瓶口较窄，适合放置\n单枝花。", "CN-003"],
@@ -24,34 +23,84 @@ ROWS = [
     ["旅行茶具", "户外", '收纳后仅 12 厘米，附赠 "便携袋"。', "CN-006"],
     ["手写卡片", "", "留空分类，供导出时检查空单元格。", "CN-007"],
 ]
+STOP_AT_LIMIT = "已达到最大页数限制（1 页）"
+STOP_AT_LAST_PAGE = "下一页按钮不可用，已到末页"
+STOP_DUPLICATE = "下一页内容与已采集页面相同，已停止以避免重复采集"
 
 
 class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
+    """提供三页示例及网址变化的重复页夹具。"""
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        if path == "/repeat.html":
+            page = (FIXTURE_ROOT / "page-1.html").read_text(encoding="utf-8")
+            page = page.replace(
+                '<button id="next-page" type="button" '
+                'onclick="window.location.href=\'page-2.html\'">下一页</button>',
+                '<button id="next-page" type="button">下一页</button>',
+            )
+            page = page.replace(
+                "</body>",
+                """<script>
+                  const body = document.querySelector('#orders tbody');
+                  const firstPageRows = body.innerHTML;
+                  const secondPageRows = '<tr><td>测试货品甲</td><td>测试</td>' +
+                    '<td>模拟的第二页内容。</td><td>SIM-001</td></tr>' +
+                    '<tr><td>测试货品乙</td><td>测试</td>' +
+                    '<td>用于验证重复页。</td><td>SIM-002</td></tr>';
+                  let showingSecondPage = false;
+                  document.querySelector('#next-page').addEventListener('click', () => {
+                    body.innerHTML = showingSecondPage ? firstPageRows : secondPageRows;
+                    showingSecondPage = !showingSecondPage;
+                    history.pushState({}, '', showingSecondPage
+                      ? '/repeat.html?page=2' : '/repeat.html?page=1');
+                  });
+                </script></body>""",
+            )
+            payload = page.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        super().do_GET()
+
     def log_message(self, format: str, *args: object) -> None:
         pass
 
 
-def run_export(url: str, output: Path, profile: Path, max_pages: int) -> str:
-    environment = os.environ.copy()
-    temporary_root = Path(environment.get("TMPDIR") or tempfile.gettempdir())
-    environment["UV_PROJECT_ENVIRONMENT"] = str(temporary_root / "venv")
+def run_export(
+    *, url: str, output_path: Path, profile_path: Path, max_pages: int
+) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         [
-            "uv", "run", "--project", str(PROJECT_ROOT), "browser-pilot", "table-export",
+            "uv",
+            "run",
+            "--project",
+            str(PROJECT_ROOT),
+            "browser-pilot",
+            "table-export",
             url,
-            "--table-selector", "#orders",
-            "--next-selector", "#next-page",
-            "--max-pages", str(max_pages),
-            "--out", str(output),
-            "--profile", str(profile),
+            "--table-selector",
+            "#orders",
+            "--next-selector",
+            "#next-page",
+            "--max-pages",
+            str(max_pages),
+            "--out",
+            str(output_path),
+            "--profile",
+            str(profile_path),
             "--headless",
         ],
         cwd=PROJECT_ROOT,
         check=False,
+        input="\n",
         capture_output=True,
         text=True,
         encoding="utf-8",
-        env=environment,
         timeout=120,
     )
     if result.returncode:
@@ -59,31 +108,46 @@ def run_export(url: str, output: Path, profile: Path, max_pages: int) -> str:
             "表格导出命令失败\n"
             f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
         )
-    if "表格预览：" not in result.stdout:
-        raise AssertionError(f"命令没有先显示表格预览：\n{result.stdout}")
-    for expected in ("表头：商品 | 分类 | 说明 | 编号", "示例行 1：青瓷茶杯", "示例行 2：手工织巾"):
-        if expected not in result.stdout:
-            raise AssertionError(f"预览缺少预期内容 {expected!r}\n{result.stdout}")
-    if not output.is_file():
-        raise AssertionError(f"命令未生成 CSV：{output}")
-    return result.stdout
+    return result
 
 
-def read_csv(output: Path) -> list[list[str]]:
-    with output.open(encoding="utf-8", newline="") as csv_file:
-        reader = csv.reader(csv_file)
-        if next(reader) != HEADERS:
-            raise AssertionError("CSV 列名或列顺序不正确")
-        return list(reader)
+def read_csv_rows(output_path: Path) -> tuple[list[str], list[dict[str, str]]]:
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise AssertionError("命令未生成 CSV 文件")
+    with output_path.open(encoding="utf-8", newline="") as csv_file:
+        reader = csv.DictReader(csv_file)
+        if reader.fieldnames is None:
+            raise AssertionError("CSV 缺少表头")
+        return reader.fieldnames, list(reader)
 
 
-def assert_summary(output: Path, pages: int, rows: int, stop_text: str) -> str:
-    summary = output.with_suffix(".summary.md").read_text(encoding="utf-8")
-    expected = (f"实际采集页数：{pages}", f"采集行数：{rows}", "停止原因：", stop_text)
-    for item in expected:
-        if item not in summary:
-            raise AssertionError(f"采集说明缺少 {item!r}：\n{summary}")
+def check_summary(
+    summary_path: Path, *, pages: int, rows: int, stop_reason: str
+) -> str:
+    summary = summary_path.read_text(encoding="utf-8")
+    for expected in (
+        f"实际采集页数：{pages}",
+        f"采集行数：{rows}",
+        f"停止原因：{stop_reason}",
+    ):
+        if expected not in summary:
+            raise AssertionError(f"来源摘要缺少 {expected!r}：\n{summary}")
     return summary
+
+
+def check_preview(result: subprocess.CompletedProcess[str]) -> None:
+    preview_marker = "表格预览："
+    confirmation_prompt = "按 Enter 确认导出"
+    for expected in (
+        preview_marker,
+        "表头：商品 | 分类 | 说明 | 编号",
+        "示例行 1：青瓷茶杯",
+        confirmation_prompt,
+    ):
+        if expected not in result.stdout:
+            raise AssertionError(f"终端缺少预期内容 {expected!r}\n{result.stdout}")
+    if result.stdout.index(preview_marker) > result.stdout.index(confirmation_prompt):
+        raise AssertionError("确认提示应出现在表格预览之后")
 
 
 def main() -> int:
@@ -92,41 +156,121 @@ def main() -> int:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        url = f"http://127.0.0.1:{server.server_address[1]}/page-1.html"
-        with tempfile.TemporaryDirectory(prefix="browser-pilot-tables-", dir=PROJECT_ROOT) as temp_dir:
+        base_url = f"http://127.0.0.1:{server.server_address[1]}"
+        with tempfile.TemporaryDirectory(prefix="browser-pilot-table-export-") as temp_dir:
             output_dir = Path(temp_dir)
-            one_page = output_dir / "单页.csv"
-            one_page_output = run_export(url, one_page, output_dir / "profile-one", 1)
-            if "最大页数" not in one_page_output:
-                raise AssertionError(f"只采一页时没有说明页数限制：\n{one_page_output}")
-            if read_csv(one_page) != ROWS[:2]:
-                raise AssertionError("只采一页时 CSV 没有只包含当前页的两条记录")
-            assert_summary(one_page, 1, 2, "最大页数")
 
-            complete = output_dir / "完整清单.csv"
-            full_output = run_export(url, complete, output_dir / "profile-full", 10)
-            rows = read_csv(complete)
-            if rows != ROWS:
-                raise AssertionError(f"分页 CSV 内容或行数不正确：{rows!r}")
-            if len({row[3] for row in rows}) != len(ROWS):
-                raise AssertionError("翻页过程重复导出了同一页记录")
-            if "下一页" not in full_output and "末页" not in full_output:
-                raise AssertionError(f"到达末页时没有提示下一页不可用：\n{full_output}")
-            summary = assert_summary(complete, 3, len(ROWS), "下一页")
-            if not all(f"page-{number}.html" in summary for number in (1, 2, 3)):
-                raise AssertionError("采集说明没有列出全部来源网址")
+            # 完整三页：通过真实 Chromium 点击两次“下一页”，并核对所有 CSV 字段。
+            output_path = output_dir / "完整.csv"
+            result = run_export(
+                url=f"{base_url}/page-1.html",
+                output_path=output_path,
+                profile_path=output_dir / "profile-full",
+                max_pages=10,
+            )
+            check_preview(result)
+            headers, rows = read_csv_rows(output_path)
+            expected_headers = [*EXPECTED_HEADERS, "来源页"]
+            if headers != expected_headers:
+                raise AssertionError(f"CSV 列顺序不正确：{headers!r}")
+            actual_rows = [[row[column] for column in EXPECTED_HEADERS] for row in rows]
+            if actual_rows != EXPECTED_ROWS:
+                raise AssertionError(
+                    f"CSV 内容不正确：预期 {EXPECTED_ROWS!r}，实际 {actual_rows!r}"
+                )
+            expected_sources = [
+                f"{base_url}/page-{page_number}.html"
+                for page_number, row_count in ((1, 2), (2, 2), (3, 3))
+                for _ in range(row_count)
+            ]
+            if [row["来源页"] for row in rows] != expected_sources:
+                raise AssertionError("CSV 行的来源页与实际分页不一致")
 
-            csv_text = complete.read_text(encoding="utf-8")
-            if '"礼品, 节庆"' not in csv_text:
-                raise AssertionError("含逗号的单元格没有按 CSV 规范加引号")
-            if '""单独""' not in csv_text or '""春日限定""' not in csv_text:
-                raise AssertionError("单元格中的双引号没有按 CSV 规范转义")
-            if ROWS[2][2] not in rows[2][2] or "\n" not in rows[2][2]:
-                raise AssertionError("单元格中的换行没有保留")
-            if rows[-1][1] != "":
-                raise AssertionError("空单元格没有保留为空字段")
+            csv_text = output_path.read_text(encoding="utf-8")
+            for expected in (
+                '"礼品, 节庆"',
+                '""单独""',
+                '""春日限定""',
+                '"瓶口较窄，适合放置\n单枝花。"',
+            ):
+                if expected not in csv_text:
+                    raise AssertionError(f"CSV 未正确转义特殊内容：{expected!r}")
+            full_summary = check_summary(
+                output_path.with_suffix(".summary.md"),
+                pages=3,
+                rows=7,
+                stop_reason=STOP_AT_LAST_PAGE,
+            )
+            for page_number, row_count in ((1, 2), (2, 2), (3, 3)):
+                page_url = f"{base_url}/page-{page_number}.html"
+                if f"{page_number}. {page_url}（{row_count} 行）" not in full_summary:
+                    raise AssertionError("来源摘要未列出每页网址和行数")
+                progress = f"正在采集第 {page_number}/10 页：{page_url}（{row_count} 行）"
+                if progress not in result.stdout:
+                    raise AssertionError(f"终端缺少逐页进度：{progress}")
+            if STOP_AT_LAST_PAGE not in result.stdout:
+                raise AssertionError(f"终端未说明末页停止原因：\n{result.stdout}")
 
-            print("分页表格真实浏览器烟测通过：已验证预览、停止提示、三页采集和 CSV 特殊字符。")
+            # 页数上限为 1 时，只写起始页两行并明确提示达到上限。
+            one_page_path = output_dir / "单页.csv"
+            one_page_result = run_export(
+                url=f"{base_url}/page-1.html",
+                output_path=one_page_path,
+                profile_path=output_dir / "profile-one-page",
+                max_pages=1,
+            )
+            check_preview(one_page_result)
+            one_headers, one_rows = read_csv_rows(one_page_path)
+            if one_headers != expected_headers or len(one_rows) != 2:
+                raise AssertionError(
+                    f"--max-pages 1 应输出 2 行及原列顺序，实际 {len(one_rows)} 行、{one_headers!r}"
+                )
+            one_values = [[row[column] for column in EXPECTED_HEADERS] for row in one_rows]
+            if one_values != EXPECTED_ROWS[:2] or any(
+                row["来源页"] != f"{base_url}/page-1.html" for row in one_rows
+            ):
+                raise AssertionError("--max-pages 1 的内容或来源页与起始页不一致")
+            check_summary(
+                one_page_path.with_suffix(".summary.md"),
+                pages=1,
+                rows=2,
+                stop_reason=STOP_AT_LIMIT,
+            )
+            if STOP_AT_LIMIT not in one_page_result.stdout:
+                raise AssertionError(f"终端未说明页数上限停止原因：\n{one_page_result.stdout}")
+
+            # 表格从第一页切到第二页再回到第一页，网址变化时也不重复写入。
+            repeated_path = output_dir / "重复页.csv"
+            repeated_result = run_export(
+                url=f"{base_url}/repeat.html",
+                output_path=repeated_path,
+                profile_path=output_dir / "profile-repeat",
+                max_pages=3,
+            )
+            repeated_headers, repeated_rows = read_csv_rows(repeated_path)
+            expected_repeat_rows = [
+                EXPECTED_ROWS[0],
+                EXPECTED_ROWS[1],
+                ["测试货品甲", "测试", "模拟的第二页内容。", "SIM-001"],
+                ["测试货品乙", "测试", "用于验证重复页。", "SIM-002"],
+            ]
+            repeated_values = [
+                [row[column] for column in EXPECTED_HEADERS] for row in repeated_rows
+            ]
+            if repeated_headers != expected_headers or repeated_values != expected_repeat_rows:
+                raise AssertionError(
+                    f"重复页面不应重复写入：{repeated_values!r}"
+                )
+            check_summary(
+                repeated_path.with_suffix(".summary.md"),
+                pages=2,
+                rows=4,
+                stop_reason=STOP_DUPLICATE,
+            )
+            if STOP_DUPLICATE not in repeated_result.stdout:
+                raise AssertionError(f"终端未说明重复页停止原因：\n{repeated_result.stdout}")
+
+            print("表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、重复页防护及 CSV 特殊字符。")
             return 0
     finally:
         server.shutdown()

@@ -39,6 +39,12 @@ def run_table_export(
         try:
             page.goto(url, wait_until="domcontentloaded")
             preview_selected_table(page, selector)
+            try:
+                answer = input("按 Enter 确认导出，输入 n 取消：").strip().casefold()
+            except EOFError as exc:
+                raise ValueError("未收到导出确认，已取消") from exc
+            if answer in {"n", "no", "否", "不"}:
+                raise ValueError("已取消导出")
 
             def report_progress(
                 page_number: int,
@@ -58,6 +64,7 @@ def run_table_export(
                 next_selector=next_selector,
                 max_pages=max_pages,
                 progress_callback=report_progress,
+                include_source=True,
             )
         finally:
             try:
