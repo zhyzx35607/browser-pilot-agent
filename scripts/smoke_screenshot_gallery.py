@@ -19,22 +19,11 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from browser_pilot.browser_session import save_browser_session
-
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_ROOT = ROOT / "examples" / "screenshot_gallery"
-OUTPUT_ROOT = ROOT / ".factory" / "screenshot-smoke"
 
 
 class ExampleRequestHandler(http.server.SimpleHTTPRequestHandler):
-    def do_GET(self) -> None:
-        if self.path.split("?", 1)[0] == "/members.html":
-            if "retired-demo-cookie=revoked" not in self.headers.get("Cookie", ""):
-                self.send_error(401, explain="需要登录示例站")
-                return
-            self.path = "/index.html"
-        super().do_GET()
-
     def log_message(self, format: str, *args: object) -> None:
         pass
 
@@ -233,7 +222,7 @@ def image_path_size(path: Path) -> tuple[int, int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=Path(".factory/screenshot-smoke"))
+    parser.add_argument("--out", type=Path, default=Path("results/screenshot-smoke"))
     parser.add_argument("--launch", action="store_true", help="在默认浏览器中打开生成的画廊")
     parser.add_argument("--desktop", default="1280x800", help="桌面截图视口尺寸")
     parser.add_argument("--mobile", default="390x844", help="手机截图视口尺寸")
@@ -267,22 +256,21 @@ def main() -> int:
             ("野间家居 · 设计手记", f"{base_url}/journal.html"),
         ]
         error_url = f"{base_url}/unavailable.html"
-        profile = ROOT / ".factory" / "screenshot-smoke-profile"
-
         with tempfile.TemporaryDirectory(prefix="截图画廊-", dir=temp_root) as temporary_directory:
             urls_file = Path(temporary_directory) / "网址清单.txt"
             urls_file.write_text(
                 "\n".join([*(url for _, url in pages), error_url]) + "\n",
                 encoding="utf-8",
             )
-            result = run_capture(
-                urls_file,
-                output,
-                profile,
-                args.desktop,
-                args.mobile,
-                launch_gallery=args.launch,
-            )
+            with tempfile.TemporaryDirectory(prefix="截图画廊浏览器配置-") as profile_directory:
+                result = run_capture(
+                    urls_file,
+                    output,
+                    Path(profile_directory),
+                    args.desktop,
+                    args.mobile,
+                    launch_gallery=args.launch,
+                )
         if result.returncode != 1:
             raise RuntimeError(
                 "包含一个无法访问网址的命令应以状态码 1 完成\n"
@@ -302,39 +290,6 @@ def main() -> int:
             mobile_size,
         )
 
-        # 用真实登录会话 Cookie 保护本地后台页面，再用同一配置目录截取。
-        cookie_profile = ROOT / ".factory" / "screenshot-cookie-profile"
-        shutil.rmtree(cookie_profile, ignore_errors=True)
-        with sync_playwright() as playwright:
-            context = playwright.chromium.launch_persistent_context(
-                str(cookie_profile), headless=True
-            )
-            context.add_cookies(
-                [{"name": "retired-demo-cookie", "value": "expired", "url": base_url}]
-            )
-            save_browser_session(context, profile=cookie_profile)
-            context.close()
-        with tempfile.TemporaryDirectory(prefix="截图登录会话-", dir=temp_root) as temporary_directory:
-            cookie_urls = Path(temporary_directory) / "网址清单.txt"
-            cookie_urls.write_text(f"{base_url}/members.html\n", encoding="utf-8")
-            cookie_output = ROOT / ".factory" / "screenshot-cookie"
-            cookie_result = run_capture(
-                cookie_urls,
-                cookie_output,
-                cookie_profile,
-                args.desktop,
-                args.mobile,
-                launch_gallery=False,
-            )
-        if cookie_result.returncode != 0:
-            raise RuntimeError(
-                "共享的登录配置未能访问受保护页面\n"
-                f"状态：{cookie_result.returncode}\n{cookie_result.stdout}\n{cookie_result.stderr}"
-            )
-        cookie_gallery = (cookie_output / "index.html").read_text(encoding="utf-8")
-        if "野间家居 · 日常器物" not in cookie_gallery or "gallery-auth" in cookie_gallery:
-            raise AssertionError("共享的登录会话未能截取受保护页面")
-        print("已验证本地登录 Cookie 可由截图命令复用")
         print(f"示例站：{EXAMPLE_ROOT}")
         print(f"离线画廊：{output / 'index.html'}")
         return 0

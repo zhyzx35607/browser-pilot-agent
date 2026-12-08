@@ -24,6 +24,8 @@ uv run playwright install chromium
 
 ## 响应式网页预览册
 
+`responsive-previews` 在 `browser_pilot/cli.py` 的 `build_parser()` 中注册并分派；安装命令入口由 `pyproject.toml` 的 `[project.scripts]` 定义。运行 `uv run browser-pilot responsive-previews --help` 可查看简体中文参数说明。
+
 一键启动原创双页演示站、调用真实 CLI 并在断网浏览器中检查预览册：
 
 ```sh
@@ -31,6 +33,8 @@ uv run python scripts/smoke_responsive_previews.py
 ```
 
 结果保存在 `results/responsive-preview-smoke/`。用浏览器打开其中的 `index.html`，选择页面后即可并排查看手机、平板和桌面效果，点击截图打开原尺寸 PNG。复制整个输出目录即可离线分享。
+
+2026-12-08 实测命令 `uv run python scripts/smoke_responsive_previews.py --out /tmp/browser-pilot-responsive-smoke-round2` 退出码为 `0`。两个原创页面通过手机、平板和桌面预设生成 6 张整页 PNG，另一个 404 页面显示明确失败；脚本还生成 `360x640` 自定义首屏截图，并在断网 Chromium 中切换页面、加载本地原图和打开 PNG 链接。
 
 将自己的网址逐行写入 UTF-8 文件 `urls.txt`，支持空行和以 `#` 开头的注释：
 

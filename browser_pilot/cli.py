@@ -319,7 +319,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--launch", action="store_true", help="在浏览器中打开生成的离线画廊"
     )
     previews = commands.add_parser(
-        "responsive-previews", help="批量采集手机、平板和桌面截图并生成离线预览册"
+        "responsive-previews",
+        help="从网址文件采集多种视口截图并生成离线预览册",
+        description="从网址清单批量采集预设或自定义视口的整页、首屏截图，并生成可离线切换页面的预览册。",
+        epilog="示例：browser-pilot responsive-previews urls.txt --viewport 小屏=360x640",
     )
     previews.add_argument(
         "urls", type=Path, metavar="网址文件",
