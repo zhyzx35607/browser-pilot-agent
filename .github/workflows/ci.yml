@@ -18,6 +18,7 @@ jobs:
           export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
           uv sync --extra dev
           uv run playwright install --with-deps chromium
+          uv run python scripts/smoke_responsive_previews.py
           uv run python scripts/smoke_screenshot_gallery.py
           uv run pytest -q
           uv run python scripts/smoke_page_compare.py --launch

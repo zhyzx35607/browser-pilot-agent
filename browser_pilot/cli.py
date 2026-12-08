@@ -318,6 +318,43 @@ def build_parser() -> argparse.ArgumentParser:
     screenshots.add_argument(
         "--launch", action="store_true", help="在浏览器中打开生成的离线画廊"
     )
+    previews = commands.add_parser(
+        "responsive-previews", help="批量采集手机、平板和桌面截图并生成离线预览册"
+    )
+    previews.add_argument(
+        "urls", type=Path, metavar="网址文件",
+        help="逐行列出网页地址的 UTF-8 文本文件，支持空行和 # 注释",
+    )
+    previews.add_argument(
+        "--out", type=Path, default=Path("results/responsive-previews"), metavar="目录",
+        help="预览册、PNG 原图和采集清单输出目录（默认：results/responsive-previews）",
+    )
+    previews.add_argument(
+        "--preset", action="append", choices=("mobile", "tablet", "desktop"),
+        help="选择预设，可重复提供；默认全部：手机 390x844、平板 820x1180、桌面 1440x900",
+    )
+    previews.add_argument(
+        "--viewport", action="append", metavar="名称=宽x高",
+        help="自定义视口，可重复提供；单独使用时替代默认预设，例如 笔记本=1280x800",
+    )
+    capture_mode = previews.add_mutually_exclusive_group()
+    capture_mode.add_argument(
+        "--full-page", dest="full_page", action="store_true", default=True,
+        help="拍摄整个网页（默认）",
+    )
+    capture_mode.add_argument(
+        "--first-screen", dest="full_page", action="store_false", help="仅拍摄视口内的首屏内容"
+    )
+    previews.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每次页面加载或截图的时限（默认：30000）",
+    )
+    previews.add_argument(
+        "--profile", type=Path, metavar="目录",
+        help="复用持久化 Chromium 配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    previews.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
+    previews.add_argument("--launch", action="store_true", help="在浏览器中打开生成的离线预览册")
     return parser
 
 
@@ -348,6 +385,27 @@ def main() -> int:
             return 0
         elif args.command == "compare-pages":
             return _run_page_comparison(args)
+        elif args.command == "responsive-previews":
+            from .responsive_previews.command import run_responsive_previews
+
+            result = run_responsive_previews(
+                args.urls,
+                out=args.out,
+                presets=args.preset,
+                custom_viewports=args.viewport,
+                full_page=args.full_page,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            if args.launch:
+                try:
+                    opened = webbrowser.open(result["report"].as_uri())
+                except webbrowser.Error:
+                    opened = False
+                if not opened:
+                    print(f"无法自动打开预览册，请用浏览器打开：{result['report']}")
+            return 1 if result["failures"] else 0
         elif args.command == "screenshots":
             from .screenshot_gallery.command import run_screenshots
 

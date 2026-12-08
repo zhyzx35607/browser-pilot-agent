@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #202b39;
+  background: #f3f5f7;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, a { -webkit-tap-highlight-color: transparent; }
+a { color: #245caa; }
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid #5187d8;
+  outline-offset: 4px;
+}
+
+.book-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 28px 36px;
+  color: #fff;
+  background: #14283b;
+}
+.product-name { margin: 0 0 4px; color: #b6c8d8; font-size: 12px; letter-spacing: .06em; }
+h1 { margin: 0; font-size: 25px; font-weight: 650; letter-spacing: -.03em; }
+.summary { margin: 0; color: #d3deea; text-align: right; }
+.book-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 118px); }
+.page-navigation { padding: 24px 16px; border-right: 1px solid #dfe4ea; background: #fff; }
+.page-tabs { display: flex; flex-direction: column; gap: 8px; }
+.page-tab {
+  display: block;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 12px;
+  font: inherit;
+  text-align: left;
+  color: #536172;
+  background: transparent;
+  cursor: pointer;
+}
+.page-tab:hover { background: #f2f5f9; }
+.page-tab[aria-selected="true"] { border-color: #d7e4f6; background: #edf3fb; color: #164a93; }
+.tab-title { display: block; overflow-wrap: anywhere; font-weight: 600; }
+.tab-error { display: block; margin-top: 5px; font-size: 12px; font-weight: 400; color: #a23138; }
+main { min-width: 0; padding: 28px; }
+.page-panel[hidden] { display: none; }
+.page-heading { margin-bottom: 24px; }
+h2 { margin: 0 0 6px; font-size: 23px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.source-url { display: block; font-size: 13px; overflow-wrap: anywhere; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.viewports { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; align-items: start; }
+.viewport { min-width: 0; margin: 0; }
+figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+figcaption strong { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+figcaption span { flex-shrink: 0; color: #536172; font-variant-numeric: tabular-nums; font-size: 12px; }
+time { display: block; margin: 4px 0 12px; color: #687584; font-size: 11px; overflow-wrap: anywhere; }
+.original {
+  display: block;
+  overflow: hidden;
+  border: 1px solid #d8dfe7;
+  border-radius: 8px;
+  text-decoration: none;
+  color: #245caa;
+  background: #fff;
+  box-shadow: 0 4px 16px #132a4310;
+}
+.original:hover { border-color: #719bd3; box-shadow: 0 5px 20px #132a4320; }
+.original img { display: block; width: 100%; height: auto; }
+.image-action { display: block; padding: 11px 12px; font-size: 12px; border-top: 1px solid #e6ebf0; }
+.failure { padding: 18px; border: 1px solid #efd5d8; border-radius: 8px; background: #fff7f7; }
+.error { margin: 0; color: #9c2c37; overflow-wrap: anywhere; }
+details { margin-top: 12px; color: #6a454a; font-size: 12px; }
+summary { cursor: pointer; }
+pre { max-height: 250px; overflow: auto; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (min-width: 1600px) {
+  main { padding: 32px 40px; }
+  .viewports { gap: 28px; }
+}
+
+@media (max-width: 900px) {
+  .book-header { padding: 22px 24px; }
+  .book-layout { grid-template-columns: 1fr; }
+  .page-navigation { padding: 14px 20px; border-right: 0; border-bottom: 1px solid #dfe4ea; }
+  .page-tabs { flex-direction: row; overflow-x: auto; padding: 2px; }
+  .page-tab { width: auto; flex: 0 0 auto; max-width: 260px; }
+  main { padding: 24px; }
+}
+
+@media (max-width: 600px) {
+  .book-header { align-items: flex-start; flex-direction: column; gap: 12px; padding: 22px 20px; }
+  h1 { font-size: 23px; }
+  .summary { text-align: left; font-size: 12px; }
+  main { padding: 22px 18px; }
+  h2 { font-size: 21px; }
+  .viewports { grid-template-columns: 1fr; gap: 26px; }
+}

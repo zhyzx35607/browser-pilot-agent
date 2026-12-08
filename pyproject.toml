@@ -26,6 +26,8 @@ packages = ["browser_pilot"]
 [tool.hatch.build.targets.wheel.force-include]
 "recipes/collect-links.yaml" = "recipes/collect-links.yaml"
 "recipes/local-form.yaml" = "recipes/local-form.yaml"
+"browser_pilot/responsive_preview_assets/book.css" = "browser_pilot/responsive_preview_assets/book.css"
+"browser_pilot/responsive_preview_assets/book.js" = "browser_pilot/responsive_preview_assets/book.js"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

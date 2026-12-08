@@ -19,6 +19,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from browser_pilot.browser_session import save_browser_session
+
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_ROOT = ROOT / "examples" / "screenshot_gallery"
 OUTPUT_ROOT = ROOT / ".factory" / "screenshot-smoke"
@@ -28,7 +30,7 @@ class ExampleRequestHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path.split("?", 1)[0] == "/members.html":
             if "retired-demo-cookie=revoked" not in self.headers.get("Cookie", ""):
-                self.send_error(401, "需要登录示例站")
+                self.send_error(401, explain="需要登录示例站")
                 return
             self.path = "/index.html"
         super().do_GET()
@@ -309,6 +311,7 @@ def main() -> int:
             context.add_cookies(
                 [{"name": "retired-demo-cookie", "value": "expired", "url": base_url}]
             )
+            save_browser_session(context, profile=cookie_profile)
             context.close()
         with tempfile.TemporaryDirectory(prefix="截图登录会话-", dir=temp_root) as temporary_directory:
             cookie_urls = Path(temporary_directory) / "网址清单.txt"

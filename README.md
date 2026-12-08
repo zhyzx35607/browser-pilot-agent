@@ -4,6 +4,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 
 ## 功能亮点
 
+- 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 通过 `tables` 预览网页表格，再把分页结果导出为 CSV。
 - 为导出的每一行记录来源页，保留中文、多行单元格，并正确转义逗号和引号。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
@@ -19,6 +20,44 @@ export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run playwright install chromium
 ```
+
+## 响应式网页预览册
+
+一键启动原创双页演示站、调用真实 CLI 并在断网浏览器中检查预览册：
+
+```sh
+uv run python scripts/smoke_responsive_previews.py
+```
+
+结果保存在 `results/responsive-preview-smoke/`。用浏览器打开其中的 `index.html`，选择页面后即可并排查看手机、平板和桌面效果，点击截图打开原尺寸 PNG。复制整个输出目录即可离线分享。
+
+将自己的网址逐行写入 UTF-8 文件 `urls.txt`，支持空行和以 `#` 开头的注释：
+
+```text
+https://example.com/
+https://example.com/pricing
+```
+
+```sh
+uv run browser-pilot responsive-previews urls.txt --out results/previews
+```
+
+默认采集全页，三种视口分别为手机 `390x844`、平板 `820x1180`、桌面 `1440x900`，图片像素倍率为 1。使用 `--first-screen` 采集首屏，图片宽高与视口一致。全页模式的图片高度随页面内容增加，预览册和 `manifest.json` 同时记录视口尺寸、实际图片尺寸和采集时间。
+
+仅选择部分预设，或重复指定自定义视口：
+
+```sh
+uv run browser-pilot responsive-previews urls.txt \
+  --preset mobile --preset desktop --first-screen --out results/first-screen
+
+uv run browser-pilot responsive-previews urls.txt \
+  --viewport 小屏=360x640 --viewport 宽屏=1600x1000 \
+  --full-page --out results/custom
+```
+
+单独使用 `--viewport` 时采集指定的自定义尺寸，和 `--preset` 一起使用时合并采集。`--timeout` 设置单次加载或截图的毫秒时限，`--headed` 显示浏览器，`--launch` 在采集结束后打开预览册。需要复用登录状态时，传入与其他浏览器命令相同的 `--profile`，也可通过 `BROWSER_PILOT_PROFILE` 指定共享配置目录。
+
+无法访问、HTTP 错误或超时会在对应视口显示中文失败提示，并保留其他页面的成功截图。全部成功时退出码为 `0`，包含采集失败时为 `1`，参数、文件或浏览器启动出错时为 `2`。
 
 ## 网页截图画廊
 
@@ -133,6 +172,7 @@ export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run playwright install chromium
 uv run pytest -q
+uv run python scripts/smoke_responsive_previews.py
 python scripts/smoke_table_export.py
 ```
 
