@@ -208,15 +208,15 @@ uv run browser-pilot read-pack https://example.com/article \
   --out results/reading-pack
 ```
 
-运行三页本地示例，使用真实 Chromium 验证表格预览和 CSV 导出：
-
-```sh
-uv run python scripts/smoke_table_export.py
-```
-
 ## 导出分页表格
 
 将有权访问的网页地址、HTML 表格选择器、明确的下一页按钮选择器和最大页数传给 `table-export`。命令先显示表头与首批记录预览，按 Enter 确认后开始翻页，输入 n 可取消。
+
+安装后的 `browser-pilot` 命令入口由 `pyproject.toml` 的 `[project.scripts]` 指向 `browser_pilot.cli:main`，`table-export` 子命令在该 CLI 中注册并分派。安装项目后可通过真实命令检查参数：
+
+```sh
+uv run browser-pilot table-export --help
+```
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
@@ -242,12 +242,20 @@ uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
   --max-pages 10 --out orders.csv
 ```
 
+确认提示出现后按 Enter 开始采集。示例站共三页，正常结果为 7 条记录；`orders.csv` 保存表格和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
+
 默认最多采集一页。如需登录后访问页面，可先用 `--headed` 打开浏览器完成登录，并使用相同的持久化配置目录；用 `--profile` 指定目录，或设置 `BROWSER_PILOT_PROFILE` 环境变量：
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
   --table-selector "#orders" --next-selector "#next" \
   --max-pages 2 --out orders.csv --headed --profile ./browser-profile
+```
+
+运行自动烟测可通过已安装的 `browser-pilot table-export` 命令入口，以真实 Chromium 检查三页导出和停止条件：
+
+```sh
+uv run python scripts/smoke_table_export.py
 ```
 
 ## 配方与其他命令
