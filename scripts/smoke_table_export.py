@@ -43,7 +43,7 @@ class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
               </table>
               <form action="/submitted" method="get">
                 <button id="next-page" type="submit">下一页</button>
-              </form>""".encode("utf-8")
+              </form>""".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
@@ -369,7 +369,10 @@ def main() -> int:
             if blocked_path.exists():
                 raise AssertionError("拒绝表单提交后不应生成部分 CSV")
 
-            print("表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、重复页防护、异步加载、提交按钮拦截及 CSV 特殊字符。")
+            print(
+                "表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、"
+                "重复页防护、异步加载、提交按钮拦截及 CSV 特殊字符。"
+            )
             return 0
     finally:
         server.shutdown()

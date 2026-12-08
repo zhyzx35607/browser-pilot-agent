@@ -121,26 +121,29 @@ def build_parser() -> argparse.ArgumentParser:
     table_export = commands.add_parser(
         "table-export", help="预览并导出网页中的分页 HTML 表格"
     )
-    table_export.add_argument("url", help="包含 HTML 表格的网页地址")
+    table_export.add_argument(
+        "url", metavar="网页地址", help="包含 HTML 表格的网页地址"
+    )
     table_export.add_argument(
         "--table-selector", "--selector", "--table", dest="table_selector",
-        required=True, help="目标 HTML 表格的 CSS 选择器",
+        metavar="CSS选择器", required=True, help="目标 HTML 表格的 CSS 选择器",
     )
     table_export.add_argument(
         "--out", type=Path, default=Path("table-export.csv"),
-        help="CSV 输出路径（默认：table-export.csv）",
+        metavar="CSV路径", help="CSV 输出路径（默认：table-export.csv）",
     )
     table_export.add_argument(
         "--next-selector", "--next", dest="next_selector",
-        help="明确的下一页按钮 CSS 选择器",
+        metavar="CSS选择器", help="明确的下一页按钮 CSS 选择器",
     )
     table_export.add_argument(
         "--max-pages", "--pages", dest="max_pages", type=_positive_int, default=1,
-        help="最多采集的页数，包含当前页（默认：1）",
+        metavar="页数", help="最多采集的页数，包含当前页（默认：1）",
     )
     table_export.add_argument(
         "--profile", type=Path,
-        help="持久化 Chromium 用户配置目录，也可设置 BROWSER_PILOT_PROFILE",
+        metavar="配置目录",
+        help="持久化 Chromium 用户配置目录，也可设置环境变量 BROWSER_PILOT_PROFILE",
     )
     browser_visibility = table_export.add_mutually_exclusive_group()
     browser_visibility.add_argument(
@@ -153,26 +156,27 @@ def build_parser() -> argparse.ArgumentParser:
     tables = commands.add_parser(
         "tables", help="table-export 的兼容别名"
     )
-    tables.add_argument("url", help="包含表格的网页地址")
+    tables.add_argument("url", metavar="网页地址", help="包含表格的网页地址")
     tables.add_argument(
         "--table-selector", "--selector", "--table", dest="table_selector",
-        required=True, help="表格的 CSS 选择器"
+        metavar="CSS选择器", required=True, help="表格的 CSS 选择器"
     )
     tables.add_argument(
         "--next-selector", "--next", dest="next_selector",
-        help="下一页按钮的 CSS 选择器"
+        metavar="CSS选择器", help="下一页按钮的 CSS 选择器"
     )
     tables.add_argument(
         "--pages", "--max-pages", dest="pages", type=_positive_int, default=1,
-        help="最多采集页数，包含当前页（默认：1）"
+        metavar="页数", help="最多采集页数，包含当前页（默认：1）"
     )
     tables.add_argument(
         "--out", type=Path, default=Path("tables.csv"),
-        help="CSV 输出路径（默认：tables.csv）"
+        metavar="CSV路径", help="CSV 输出路径（默认：tables.csv）"
     )
     tables.add_argument(
         "--profile", type=Path,
-        help="持久化 Chromium 用户配置目录，也可设置 BROWSER_PILOT_PROFILE"
+        metavar="配置目录",
+        help="持久化 Chromium 用户配置目录，也可设置环境变量 BROWSER_PILOT_PROFILE"
     )
     tables_visibility = tables.add_mutually_exclusive_group()
     tables_visibility.add_argument(
