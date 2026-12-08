@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">雨后的河边步道</title>
+  <desc id="desc">傍晚的树木围绕着一条湿润步道，水洼映出蓝灰色天空。</desc>
+  <defs>
+    <linearGradient id="evening" x2="0" y2="1"><stop stop-color="#839eaa"/><stop offset=".62" stop-color="#b9c6bd"/><stop offset="1" stop-color="#e5cba3"/></linearGradient>
+    <linearGradient id="path" x2="0" y2="1"><stop stop-color="#7d8f89"/><stop offset="1" stop-color="#4e6864"/></linearGradient>
+  </defs>
+  <rect width="1200" height="720" fill="url(#evening)"/>
+  <circle cx="892" cy="191" r="66" fill="#f1d7a5" opacity=".82"/>
+  <path d="M0 345c118-78 222-90 331-37 99-121 233-114 323-4 112-91 239-94 356-4 73-37 131-30 190-1v166H0z" fill="#47665a"/>
+  <g fill="#355247">
+    <path d="M54 424V181h27v243zm-60-185c-7-93 55-154 124-153 57 2 94 64 83 153-55-40-146-35-207 0z"/>
+    <path d="M224 430V128h31v302zm-76-236c0-95 70-160 140-146 69 14 99 79 76 165-57-39-158-44-216-19z"/>
+    <path d="M1036 434V151h28v283zm-83-232c6-87 69-140 133-128 71 14 100 82 78 159-58-32-143-38-211-31z"/>
+    <path d="M1119 424V217h23v207zm-37-166c5-70 48-111 98-102 45 8 68 51 56 111-42-24-106-26-154-9z"/>
+  </g>
+  <path d="M435 720c72-135 135-206 169-310 33 104 100 175 174 310z" fill="url(#path)"/>
+  <path d="M483 720c51-113 84-191 121-285 33 94 73 172 129 285z" fill="#84948d" opacity=".74"/>
+  <path d="M537 628c41-12 79-10 114 4m-142 48c63-19 119-16 174 2" fill="none" stroke="#c4d4cf" stroke-width="8" stroke-linecap="round" opacity=".72"/>
+  <path d="M0 473c146-52 264-43 371 4v243H0zm848 5c116-66 234-63 352-22v264H848z" fill="#5f7866"/>
+  <g fill="#d4c27f"><circle cx="160" cy="432" r="8"/><circle cx="186" cy="446" r="6"/><circle cx="1014" cy="442" r="7"/><circle cx="978" cy="454" r="6"/></g>
+  <text x="68" y="84" fill="#f4f0df" font-family="sans-serif" font-size="29" letter-spacing="3">雨后步道</text>
+</svg>

@@ -426,6 +426,23 @@ def main() -> int:
                 if not opened:
                     print(f"无法自动打开画廊，请用浏览器打开：{result['report']}")
             return 1 if result["failures"] else 0
+        elif args.command == "read-pack":
+            from .reading_pack.command import run_read_pack
+
+            result = run_read_pack(
+                args.urls,
+                urls_file=args.urls_file,
+                selector=args.selector,
+                out=args.out,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            print(f"离线阅读目录：{result['index']}")
+            print(f"已保存 {result['successes']} 篇，失败 {result['failures']} 项。")
+            for failure in result["failed_items"]:
+                print(f"采集失败：{failure['url']} — {failure['error']}", file=sys.stderr)
+            return 1 if result["failures"] else 0
         elif args.command == "inspect-form":
             from .form_fill.command import inspect_form
 

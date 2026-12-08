@@ -7,9 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Playwright, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from playwright.sync_api import Playwright
-from playwright.sync_api import sync_playwright
 
 from ..browser_session import open_browser_session, save_browser_session
 from .report import write_gallery

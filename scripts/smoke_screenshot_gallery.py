@@ -304,6 +304,7 @@ def main() -> int:
 
         # 用真实登录会话 Cookie 保护本地后台页面，再用同一配置目录截取。
         cookie_profile = ROOT / ".factory" / "screenshot-cookie-profile"
+        shutil.rmtree(cookie_profile, ignore_errors=True)
         with sync_playwright() as playwright:
             context = playwright.chromium.launch_persistent_context(
                 str(cookie_profile), headless=True

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">阳台上的香草花园</title>
+  <desc id="desc">午后的阳台上摆着三只陶盆，香草叶片间有一只蜜蜂。</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#c7dfd4"/><stop offset="1" stop-color="#f5dfae"/></linearGradient>
+    <linearGradient id="pot" x2="0" y2="1"><stop stop-color="#bd7651"/><stop offset="1" stop-color="#894d3a"/></linearGradient>
+  </defs>
+  <rect width="1200" height="720" fill="url(#sky)"/>
+  <circle cx="967" cy="138" r="74" fill="#f4c977" opacity=".9"/>
+  <path d="M0 485h1200v235H0z" fill="#d9c8aa"/>
+  <path d="M0 516h1200v20H0z" fill="#bba98b"/>
+  <path d="M107 531V228m24 303V228m-24 53h24m-24 75h24m-24 75h24" stroke="#718276" stroke-width="12"/>
+  <path d="M252 515h278l-24 158H276z" fill="url(#pot)"/>
+  <path d="M244 505h294v26H244z" fill="#d08a5f"/>
+  <path d="M591 515h250l-23 145H616z" fill="url(#pot)"/>
+  <path d="M582 505h268v26H582z" fill="#c9825a"/>
+  <path d="M849 530h203l-21 128H867z" fill="url(#pot)"/>
+  <path d="M841 520h218v24H841z" fill="#ce895f"/>
+  <g fill="#476f52">
+    <path d="M381 508c-47-97-17-178 20-217 35 62 39 139 0 217zm35-7c7-106 59-164 113-178-3 76-41 140-113 178zm-39-24c-72-67-85-137-69-190 61 42 95 106 69 190z"/>
+    <path d="M711 505c-31-83-5-143 26-172 30 53 32 109 0 172zm29 0c9-73 48-114 88-122-5 54-33 98-88 122zm-46-3c-51-49-58-99-45-137 42 29 65 74 45 137z"/>
+    <path d="M939 520c-21-64-1-111 24-132 23 41 24 84 0 132zm24-1c7-55 37-86 68-93-4 41-25 74-68 93z"/>
+  </g>
+  <g fill="#f2cf78"><circle cx="371" cy="325" r="13"/><circle cx="397" cy="347" r="12"/><circle cx="355" cy="365" r="11"/><circle cx="717" cy="355" r="10"/><circle cx="740" cy="377" r="9"/></g>
+  <g transform="translate(520 299)">
+    <ellipse cx="0" cy="0" rx="23" ry="13" fill="#343c30"/>
+    <path d="M-7-10c-27-31-42-12-23 5m42-5c27-31 42-12 23 5" fill="#e8f2e7" opacity=".83" stroke="#96aa99" stroke-width="3"/>
+    <path d="M-9-7v14m9-13v13m9-11v10" stroke="#e9bd54" stroke-width="5"/>
+  </g>
+  <text x="67" y="89" fill="#344f42" font-family="sans-serif" font-size="29" letter-spacing="3">阳台小花园</text>
+</svg>
