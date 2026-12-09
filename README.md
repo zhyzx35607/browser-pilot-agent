@@ -254,6 +254,8 @@ uv run browser-pilot read-pack https://example.com/article \
 
 将有权访问的网页地址、HTML 表格选择器、明确的下一页按钮选择器和最大页数传给 `table-export`。命令先显示表头与首批记录预览，按 Enter 确认后开始翻页，输入 n 可取消。
 
+命令只读取所选的 HTML `<table>`，并且只点击明确指定的下一页控件，不会自动遍历链接或触发提交等操作。本地三页示例站的完整运行步骤见 [`examples/table_export/README.md`](examples/table_export/README.md)。
+
 安装后的 `browser-pilot` 命令入口由 `pyproject.toml` 的 `[project.scripts]` 指向 `browser_pilot.cli:main`，`table-export` 子命令在该 CLI 中注册并分派。安装项目后可通过真实命令检查参数：
 
 ```sh
