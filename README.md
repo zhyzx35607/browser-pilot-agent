@@ -25,6 +25,14 @@ uv sync --extra dev
 uv run playwright install chromium
 ```
 
+安装后可一键启动本地三页表格示例，并通过真实 Chromium 运行 `table-export` 验收：
+
+```sh
+uv run python scripts/smoke_table_export.py
+```
+
+烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出分页表格”。
+
 ## 将网页保存为 PDF 阅读稿
 
 `page-export` 使用 Browser Pilot 现有的 Playwright 持久化 Chromium 会话打开网页，并打印完整页面。PDF 会附上页面标题和来源网址，适合阅读与分享；命令会在终端显示生成文件的完整路径。
