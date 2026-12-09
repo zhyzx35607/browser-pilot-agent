@@ -124,36 +124,51 @@ def run_export(
     profile_path: Path,
     max_pages: int,
     expect_success: bool = True,
+    timeout_seconds: int = 60,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--project",
-            str(PROJECT_ROOT),
-            "browser-pilot",
-            "table-export",
-            url,
-            "--table-selector",
-            "#orders",
-            "--next-selector",
-            "#next-page",
-            "--max-pages",
-            str(max_pages),
-            "--out",
-            str(output_path),
-            "--profile",
-            str(profile_path),
-            "--headless",
-        ],
-        cwd=PROJECT_ROOT,
-        check=False,
-        input="\n",
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=120,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "uv",
+                "run",
+                "--offline",
+                "--no-sync",
+                "--project",
+                str(PROJECT_ROOT),
+                "browser-pilot",
+                "table-export",
+                url,
+                "--table-selector",
+                "#orders",
+                "--next-selector",
+                "#next-page",
+                "--max-pages",
+                str(max_pages),
+                "--out",
+                str(output_path),
+                "--profile",
+                str(profile_path),
+                "--headless",
+            ],
+            cwd=PROJECT_ROOT,
+            check=False,
+            input="\n",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        def captured(value: str | bytes | None) -> str:
+            if isinstance(value, bytes):
+                return value.decode("utf-8", errors="replace")
+            return value or ""
+
+        raise RuntimeError(
+            f"表格导出命令超时（{timeout_seconds} 秒）：{url}\n"
+            f"标准输出：\n{captured(exc.stdout)}\n"
+            f"标准错误：\n{captured(exc.stderr)}"
+        ) from exc
     if result.returncode and expect_success:
         raise RuntimeError(
             "表格导出命令失败\n"
@@ -358,6 +373,7 @@ def main() -> int:
                 profile_path=output_dir / "profile-submit",
                 max_pages=2,
                 expect_success=False,
+                timeout_seconds=20,
             )
             if blocked_result.returncode == 0 or "表单提交控件" not in blocked_result.stderr:
                 raise AssertionError(
