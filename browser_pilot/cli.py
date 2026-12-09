@@ -143,7 +143,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     table_export = commands.add_parser(
-        "table-export", help="预览并导出网页中的分页 HTML 表格"
+        "table-export",
+        help="预览并导出网页中的分页 HTML 表格",
+        description=(
+            "复用持久化 Chromium 登录会话，先显示表头和最多五条示例记录；"
+            "确认后只点击指定的下一页按钮并保存 CSV 与采集说明。"
+        ),
+        epilog=(
+            "示例：browser-pilot table-export https://example.com/orders "
+            "--table-selector '#orders' --next-selector '#next-page' "
+            "--max-pages 20 --out orders.csv\n"
+            "登录后可用 --profile 指定共用的 Chromium 配置目录。"
+        ),
     )
     table_export.add_argument(
         "url", metavar="网页地址", help="包含 HTML 表格的网页地址"
@@ -158,7 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     table_export.add_argument(
         "--next-selector", "--next", dest="next_selector",
-        metavar="CSS选择器", help="明确的下一页按钮 CSS 选择器",
+        metavar="CSS选择器", help="明确标注为“下一页”的链接或按钮 CSS 选择器",
     )
     table_export.add_argument(
         "--max-pages", "--pages", dest="max_pages", type=_positive_int, default=1,
@@ -794,6 +805,7 @@ def main() -> int:
             print(
                 f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
             )
+            print("来源网址：" + "、".join(result["source_urls"]))
             print(f"CSV 文件：{result['output']}")
             print(f"采集说明：{result['summary']}")
             print(f"停止原因：{result['stop_reason']}")
@@ -827,6 +839,7 @@ def main() -> int:
             print(
                 f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
             )
+            print("来源网址：" + "、".join(result["source_urls"]))
             print(f"CSV 文件：{result['output']}")
             print(f"采集说明：{result['summary']}")
             print(f"停止原因：{result['stop_reason']}")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import functools
 import http.server
+import os
 import subprocess
 import tempfile
 import threading
@@ -126,6 +127,12 @@ def run_export(
     expect_success: bool = True,
     timeout_seconds: int = 60,
 ) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    # uv otherwise creates/uses .venv in the checkout; keep test environments
+    # in the factory's temporary directory as required by this workspace.
+    environment["UV_PROJECT_ENVIRONMENT"] = str(
+        Path(tempfile.gettempdir()) / "venv"
+    )
     try:
         result = subprocess.run(
             [
@@ -156,6 +163,7 @@ def run_export(
             capture_output=True,
             text=True,
             encoding="utf-8",
+            env=environment,
             timeout=timeout_seconds,
         )
     except subprocess.TimeoutExpired as exc:
@@ -373,7 +381,7 @@ def main() -> int:
                 profile_path=output_dir / "profile-submit",
                 max_pages=2,
                 expect_success=False,
-                timeout_seconds=20,
+                timeout_seconds=60,
             )
             if blocked_result.returncode == 0 or "表单提交控件" not in blocked_result.stderr:
                 raise AssertionError(

@@ -54,3 +54,79 @@ def test_table_export_parses_cells_from_a_real_browser_page() -> None:
         }
     ]
     assert summary["pages_visited"] == 1
+
+
+def test_table_export_follows_next_page_until_disabled_without_repeating_rows() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                """<!doctype html><meta charset="utf-8">
+                <table id="orders">
+                  <thead><tr><th>名称</th><th>备注</th></tr></thead>
+                  <tbody><tr><td>第 1 页</td><td>首批</td></tr></tbody>
+                </table>
+                <button id="next" type="button" aria-label="下一页">下一页</button>
+                <script>
+                  const pages = [
+                    [['第 1 页', '首批']],
+                    [['第 2 页', '含有 "引号"']],
+                    [['第 3 页', '第三页']]
+                  ];
+                  let current = 0;
+                  const button = document.querySelector('#next');
+                  button.addEventListener('click', () => {
+                    if (current >= pages.length - 1) return;
+                    current += 1;
+                    document.querySelector('tbody').innerHTML = pages[current]
+                      .map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`)
+                      .join('');
+                    if (current === pages.length - 1) {
+                      button.disabled = true;
+                      button.setAttribute('aria-disabled', 'true');
+                    }
+                  });
+                </script>"""
+            )
+
+            first_page_rows, first_page_summary = extract_table(
+                page, "#orders", next_selector="#next", max_pages=1
+            )
+            assert [row["名称"] for row in first_page_rows] == ["第 1 页"]
+            assert first_page_summary["pages_visited"] == 1
+            assert "最大页数限制" in first_page_summary["stop_reason"]
+
+            rows, summary = extract_table(
+                page, "#orders", next_selector="#next", max_pages=5
+            )
+        finally:
+            browser.close()
+
+    assert [row["名称"] for row in rows] == ["第 1 页", "第 2 页", "第 3 页"]
+    assert rows[1]["备注"] == '含有 "引号"'
+    assert summary["pages_visited"] == 3
+    assert summary["rows_extracted"] == 3
+    assert "下一页按钮不可用" in summary["stop_reason"]
+
+
+def test_table_export_makes_colliding_duplicate_headers_unique() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                """<!doctype html><meta charset="utf-8">
+                <table id="orders">
+                  <thead><tr><th>名称</th><th>名称</th><th>名称 (2)</th></tr></thead>
+                  <tbody><tr><td>甲</td><td>乙</td><td>丙</td></tr></tbody>
+                </table>"""
+            )
+            rows, summary = extract_table(page, "#orders")
+        finally:
+            browser.close()
+
+    headers = summary["headers"]
+    assert headers == ["名称", "名称 (2)", "名称 (2) (2)"]
+    assert len(headers) == len(set(headers))
+    assert rows == [{headers[0]: "甲", headers[1]: "乙", headers[2]: "丙"}]

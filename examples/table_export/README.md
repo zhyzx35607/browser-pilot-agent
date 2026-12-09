@@ -18,6 +18,14 @@ uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
 
 完成后，CSV 应包含 7 条记录和原有四列，另附“来源页”列；同目录还会生成 `orders.summary.md`，列出实际采集的 3 页、7 行记录和停止原因。可以检查 CSV 中的引号、逗号、换行及空分类是否完整保留。将 `--max-pages` 改为 `1` 可验证只导出第一页的两条记录。
 
+也可以单独运行单页检查，确认页数上限包含起始页，摘要会说明已达到一页上限：
+
+```sh
+uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
+  --table-selector "#orders" --next-selector "#next-page" \
+  --max-pages 1 --out results/table-export/first-page.csv
+```
+
 也可以一次运行完整的真实浏览器烟测：
 
 ```sh

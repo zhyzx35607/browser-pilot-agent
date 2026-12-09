@@ -295,11 +295,20 @@ def _read_table_script() -> str:
         }
         return parts.length ? parts.join(' / ') : `第 ${column + 1} 列`;
       });
-      const usedNames = new Map();
+      const usedNames = new Set();
       const uniqueHeaders = headers.map(name => {
-        const count = (usedNames.get(name) || 0) + 1;
-        usedNames.set(name, count);
-        return count === 1 ? name : `${name} (${count})`;
+        if (!usedNames.has(name)) {
+          usedNames.add(name);
+          return name;
+        }
+        let suffix = 2;
+        let uniqueName = `${name} (${suffix})`;
+        while (usedNames.has(uniqueName)) {
+          suffix++;
+          uniqueName = `${name} (${suffix})`;
+        }
+        usedNames.add(uniqueName);
+        return uniqueName;
       });
       const bodyIndexes = allRows.map((row, index) => index).filter(index => {
         const row = allRows[index];
