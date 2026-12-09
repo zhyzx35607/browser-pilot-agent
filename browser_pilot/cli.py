@@ -327,7 +327,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     check_links = commands.add_parser(
-        "check-links", help="检查网页中的链接并生成 HTML 与 CSV 修复清单"
+        "check-links",
+        help="检查指定网页中的链接并生成 HTML 与 CSV 修复清单",
+        description=(
+            "使用持久化 Chromium 会话读取指定网页渲染后的链接，检查链接状态和同页锚点。"
+            "仅检查明确提供的来源页面，不递归扩展为全站爬取。"
+        ),
+        epilog=(
+            "示例：browser-pilot check-links https://example.com/guide "
+            "--profile ~/.local/share/browser-pilot/chromium-profile --launch\n"
+            "也可用 --urls-file urls.txt 从 UTF-8 文本文件读取来源页面。"
+        ),
     )
     check_links.add_argument(
         "urls", nargs="*", metavar="网址", help="要检查的网页地址，可提供多个"

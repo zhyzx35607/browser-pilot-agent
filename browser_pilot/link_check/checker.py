@@ -15,7 +15,7 @@ LinkRow = dict[str, str]
 
 def extract_links(page: Page) -> list[dict[str, str]]:
     """Return visible/rendered anchor metadata with URLs resolved by the browser."""
-    return page.locator("a[href]").evaluate_all(
+    return page.locator("a[href]:visible").evaluate_all(
         """anchors => anchors.map(anchor => ({
           href: anchor.href,
           text: (anchor.innerText || anchor.getAttribute('aria-label') ||

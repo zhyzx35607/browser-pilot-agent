@@ -1,4 +1,4 @@
-# Browser Pilot
+# Browser Pilot 浏览器任务助手
 
 Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务，支持复用本机 Chromium 登录会话。它适合采集本人有权访问的网页内容、填写表单、下载附件和检查页面变化。
 
@@ -49,6 +49,13 @@ uv run browser-pilot check-links --urls-file urls.txt \
 ```
 
 检查报告会在输出目录生成 `report.html` 和 `report.csv`。HTML 报告保留来源页面、链接文字、页面中的原始地址、解析后的目标及最终跳转目标，并提供可点击的来源和目标链接；CSV 清单包含相同字段，方便筛选和分派修复。结果区分“确认失效”“需要登录”“请求受限”“网络不可达”和“正常”；同页锚点会检查目标是否存在，错误锚点会列为确认失效。
+
+需要检查需登录的页面时，先在共享配置中完成登录，再使用同一个 `--profile` 检查；也可以用 `BROWSER_PILOT_PROFILE` 指定共享配置目录。`--headed` 会显示 Chromium 窗口，`--launch` 会在检查结束后打开 HTML 报告：
+
+```sh
+uv run browser-pilot check-links https://example.com/account \
+  --profile ./browser-profile --headed --launch --out results/account-links
+```
 
 运行仓库附带的原创本地示例站点，其中包括正常链接、相对地址、重定向、404 页面和错误锚点：
 
