@@ -359,7 +359,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="每个链接请求的最长等待时间（默认：10000）",
     )
     check_links.add_argument(
-        "--headed", action="store_true", help="显示 Chromium 窗口，可先登录受限网页"
+        "--headed", action="store_true", help="显示 Chromium 检查窗口，沿用已保存的登录状态"
     )
     check_links.add_argument(
         "--launch", action="store_true", help="完成后在浏览器中打开 HTML 报告"
@@ -795,6 +795,12 @@ def main() -> int:
                 headed=args.headed,
                 profile=args.profile,
                 timeout_ms=args.timeout,
+                on_progress=lambda message: print(
+                    message
+                    if message.startswith("正在读取来源页面：")
+                    else f"正在检查目标：{message}",
+                    flush=True,
+                ),
             )
             print(f"检查完成：来源页面 {result['source_pages']} 个，链接 {result['links_checked']} 条。")
             print(f"需处理链接：{result['issues']} 条")

@@ -69,7 +69,7 @@ def _render_html(
     ) or "未发现链接"
     body = "\n".join(_render_row(row) for row in rows)
     visited = "\n".join(
-        f'<li><a href="{escape(url, quote=True)}">{escape(url)}</a></li>'
+        f"<li>{_link(url, url) if _is_web_url(url) else escape(url)}</li>"
         for url in source_urls
     ) or "<li>没有成功打开来源页面</li>"
     return f"""<!doctype html>
@@ -98,7 +98,7 @@ def _render_html(
 <body>
   <h1>网页链接检查报告</h1>
   <p>检查了 {len(source_urls)} 个指定来源页面，共发现 {len(rows)} 条链接记录；问题项 {total_issue} 条。扫描范围仅限输入页面，不会递归扩展。</p>
-  <p>“确认失效”表示 HTTP 错误响应或目标锚点不存在；“需要登录”对应 HTTP 401/407；“请求受限”对应 HTTP 403/429；“网络不可达”表示请求失败或超时。网络错误可能是暂时状况，修复前请复核目标。</p>
+  <p>“确认失效”表示非身份验证或访问限制类 HTTP 4xx/5xx 响应，或目标锚点不存在；“需要登录”对应 HTTP 401/407；“请求受限”对应 HTTP 403/429；“网络不可达”表示请求失败或超时；“未检查”表示非网页地址或无法解析的地址。网络错误可能是暂时状况，修复前请复核目标。</p>
   <section class="summary"><strong>结果统计</strong><p>{summary}</p><a href="{escape(csv_name, quote=True)}">下载 CSV 清单</a></section>
   <section class="sources"><strong>来源页面</strong><ul>{visited}</ul></section>
   <div class="table-wrap"><table>
@@ -114,8 +114,14 @@ def _render_row(row: dict[str, str]) -> str:
     final = row["final_url"]
     target_link = _link(target, "打开目标") if _is_web_url(target) else escape(target)
     if final and final != target:
-        target_link += f'<br><span>跳转至：</span> {_link(final, final)}'
-    source_link = _link(row["source_url"], row["source_url"])
+        final_link = _link(final, final) if _is_web_url(final) else escape(final)
+        target_link += f'<br><span>跳转至：</span> {final_link}'
+    source_url = row["source_url"]
+    source_link = (
+        _link(source_url, source_url)
+        if _is_web_url(source_url)
+        else escape(source_url)
+    )
     status = row["status"]
     return "<tr>" + "".join(
         [
@@ -136,4 +142,7 @@ def _link(url: str, label: str) -> str:
 
 
 def _is_web_url(url: str) -> bool:
-    return urlsplit(url).scheme.casefold() in {"http", "https"}
+    try:
+        return urlsplit(url).scheme.casefold() in {"http", "https"}
+    except ValueError:
+        return False

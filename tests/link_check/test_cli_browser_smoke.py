@@ -21,6 +21,7 @@ class LinkCheckHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/":
             body = f"""<!doctype html><a href="/ok">有效页面</a>
+<a href="ok#section">相对地址与锚点</a>
 <a href="/missing">404 页面</a><a href="/login">登录页面</a>
 <a href="/proxy-auth">代理身份验证页面</a>
 <a href="/forbidden">受限页面</a><a href="/rate-limit">限流页面</a>
@@ -35,7 +36,7 @@ document.querySelector('#rendered-links').append(link);
 </script>""".encode()
             status, headers = 200, {"Content-Type": "text/html; charset=utf-8"}
         elif path == "/ok":
-            status, headers, body = 200, {}, b"ok"
+            status, headers, body = 200, {}, b'<main id="section">ok</main>'
         elif path == "/missing":
             status, headers, body = 404, {}, b"missing"
         elif path == "/login":
@@ -128,6 +129,7 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
 
     expected = {
         "/ok": "正常",
+        "ok#section": "正常",
         "/missing": "确认失效",
         "/login": "需要登录",
         "/proxy-auth": "需要登录",
@@ -141,8 +143,23 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
         "/redirect#new": "正常",
     }
     assert {href: rows[href]["status"] for href in expected} == expected
-    assert rows["/redirect#new"]["final_url"] == f"http://127.0.0.1:{server.server_port}/landing#new"
+    assert rows["ok#section"]["source_url"] == origin
+    assert rows["ok#section"]["link_text"] == "相对地址与锚点"
+    assert rows["ok#section"]["target_url"] == origin + "ok#section"
+    assert rows["ok#section"]["kind"] == "锚点"
+    assert rows["/missing"]["source_url"] == origin
+    assert rows["/missing"]["target_url"] == origin + "missing"
+    assert rows["/redirect#new"]["source_url"] == origin
+    assert rows["/redirect#new"]["target_url"] == origin + "redirect#new"
+    assert rows["/redirect#new"]["link_text"] == "跳转锚点"
+    redirected_final = rows["/redirect#new"]["final_url"]
+    assert redirected_final == f"http://127.0.0.1:{server.server_port}/landing#new"
     assert rows["#home"]["kind"] == "锚点"
     assert rows["#missing"]["kind"] == "错误锚点"
     assert rows["/requires-session"]["link_text"] == "脚本渲染的登录后页面"
     assert f'<a href="http://127.0.0.1:{server.server_port}/missing">打开目标</a>' in html
+    assert f'<a href="{origin}redirect#new">打开目标</a>' in html
+    assert f'<a href="{redirected_final}">{redirected_final}</a>' in html
+    assert f'<a href="{origin}">{origin}</a>' in html
+    assert "相对地址与锚点" in html
+    assert "ok#section" in html

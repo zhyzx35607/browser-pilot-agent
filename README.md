@@ -26,7 +26,7 @@ uv run playwright install chromium
 
 ## 检查网页失效链接
 
-`check-links` 只扫描明确提供的来源页面，不会递归发现并检查整个网站。命令使用真实 Chromium 读取页面渲染后的链接，并沿用 Browser Pilot 的持久化浏览器会话；需要登录时，可先使用 `--headed` 在同一个 `--profile` 中登录，再运行检查。
+`check-links` 只扫描明确提供的来源页面，不会递归发现并检查整个网站。命令使用真实 Chromium 读取页面渲染后的链接，并沿用 Browser Pilot 的持久化浏览器会话。需要登录时，先在浏览器中完成登录并保存到持久化配置，再通过同一个 `--profile` 运行检查。
 
 可以在命令行直接指定一个或多个来源页面：
 
@@ -48,16 +48,16 @@ uv run browser-pilot check-links --urls-file urls.txt \
   --out results/link-check
 ```
 
-检查报告会在输出目录生成 `report.html` 和 `report.csv`。HTML 报告保留来源页面、链接文字、页面中的原始地址、解析后的目标及最终跳转目标，并提供可点击的来源和目标链接；CSV 清单包含相同字段，方便筛选和分派修复。结果区分“确认失效”“需要登录”“请求受限”“网络不可达”和“正常”；同页锚点会检查目标是否存在，错误锚点会列为确认失效。报告会说明状态判定依据，并提示复核网络错误后再修复。
+检查报告会在输出目录生成 `report.html` 和 `report.csv`。HTML 报告保留来源页面、链接文字、页面中的原始地址、解析后的目标及最终跳转目标，并提供可点击的来源和目标链接；CSV 清单包含相同字段，方便筛选和分派修复。结果区分“正常”“确认失效”“需要登录”“请求受限”“网络不可达”和“未检查”。“确认失效”表示非身份验证或访问限制类 HTTP 4xx/5xx 响应，或目标锚点不存在；HTTP 401/407 表示“需要登录”，HTTP 403/429 表示“请求受限”。报告会提示复核网络错误后再修复。
 
-需要检查需登录的页面时，先在共享配置中完成登录，再使用同一个 `--profile` 检查；也可以用 `BROWSER_PILOT_PROFILE` 指定共享配置目录。`--headed` 会显示 Chromium 窗口，`--launch` 会在检查结束后打开 HTML 报告：
+需要检查需登录的页面时，先在浏览器中登录并保存会话，再使用同一个 `--profile` 检查；也可以用 `BROWSER_PILOT_PROFILE` 指定共享配置目录。`--headed` 只显示检查窗口，不会暂停等待手动登录；`--launch` 会在检查结束后打开 HTML 报告：
 
 ```sh
 uv run browser-pilot check-links https://example.com/account \
   --profile ./browser-profile --headed --launch --out results/account-links
 ```
 
-运行仓库附带的原创本地示例站点，其中包括正常链接、相对地址、JavaScript 动态生成的链接、重定向、404 页面和错误锚点：
+运行仓库附带的原创本地示例站点，其中包括正常链接、相对地址、JavaScript 动态生成的链接、重定向、404 页面、有效同页锚点和错误锚点：
 
 ```sh
 python3 examples/link_check/server.py

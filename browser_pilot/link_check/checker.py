@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote, urldefrag, urlsplit
 
@@ -44,7 +44,6 @@ def scan_page(
     rows: list[LinkRow] = []
     for link in links:
         target = link["href"].strip()
-        scheme = urlsplit(target).scheme.casefold()
         row = {
             "source_url": source,
             "link_text": link["text"],
@@ -56,6 +55,13 @@ def scan_page(
             "kind": "链接",
             "detail": "",
         }
+        try:
+            scheme = urlsplit(target).scheme.casefold()
+            base_target, fragment = urldefrag(target)
+        except ValueError:
+            row.update(status="未检查", detail="链接地址格式无效")
+            rows.append(row)
+            continue
         if scheme in {"mailto", "tel", "javascript", "data", "blob"}:
             row.update(status="未检查", detail="非网页地址")
             rows.append(row)
@@ -64,8 +70,6 @@ def scan_page(
             row.update(status="未检查", detail="不支持的地址类型")
             rows.append(row)
             continue
-
-        base_target, fragment = urldefrag(target)
         source_base, _ = urldefrag(source)
         if fragment and _same_page(base_target or source_base, source_base):
             row["kind"] = "锚点"
