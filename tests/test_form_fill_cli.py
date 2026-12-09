@@ -148,12 +148,12 @@ def test_form_fill_batch_cli_previews_then_submits_each_csv_row(tmp_path: Path) 
             "submitted",
         ]
         assert all("提交成功：" in row["feedback"] for row in report["rows"])
-        assert [row["feedback"] for row in report["rows"]] == [
+        assert [row["feedback"].splitlines()[0] for row in report["rows"]] == [
             "提交成功：林晓雨，需求已记录",
             "提交成功：周明，需求已记录",
             "提交成功：陈安，需求已记录",
         ]
-        assert "第 3 行：submitted" in executed.stdout
+        assert "第 3 行：已提交（submitted）" in executed.stdout
         assert server.submission_count == 3
         assert server.submissions == [
             {

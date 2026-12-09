@@ -772,7 +772,11 @@ def main() -> int:
                 return 0
 
             def print_batch_row(row: dict[str, object]) -> None:
-                print(f"第 {row['row']} 行：{row['status']}", end="")
+                status = str(row["status"])
+                status_text = "已提交" if status == "submitted" else "失败"
+                print(
+                    f"第 {row['row']} 行：{status_text}（{status}）", end=""
+                )
                 if row.get("feedback"):
                     print(f"，网页反馈：{row['feedback']}", end="")
                 if row.get("error"):

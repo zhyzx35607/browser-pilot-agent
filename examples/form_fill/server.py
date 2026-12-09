@@ -1,4 +1,4 @@
-"""Serve the local form-fill review example and count actual submissions."""
+"""运行本地表单填写示例站并记录实际提交。"""
 
 from __future__ import annotations
 
@@ -32,9 +32,9 @@ class FormHandler(BaseHTTPRequestHandler):
             if "form-fill-demo-session=authenticated" not in self.headers.get("Cookie", ""):
                 self.send_response(403)
                 self.end_headers()
-                self.wfile.write(b"Open /session/start once to establish the demo session.\n")
+                self.wfile.write("请先访问 /session/start 建立示例登录状态。\n".encode("utf-8"))
                 return
-            status = "Authenticated demo session reused from this browser profile."
+            status = "已复用此浏览器配置中的示例登录状态。"
             page = FORM.replace("%%SESSION_STATUS%%", status)
             page = page.replace("%%SUBMISSION_COUNT%%", str(self.server.submission_count))
             self._send_html(page)
@@ -97,8 +97,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     server = FormServer((args.host, args.port), FormHandler)
-    print(f"Form-fill example listening on http://{args.host}:{args.port}")
-    print("Press Ctrl-C to stop the server.")
+    print(f"表单填写示例已启动：http://{args.host}:{args.port}")
+    print("按 Ctrl-C 停止服务。")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

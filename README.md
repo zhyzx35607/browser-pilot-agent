@@ -13,7 +13,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
 - 保存桌面与手机视觉基线，改版后生成含滑动对比和差异高亮的离线报告。
-- 提供表单填写、附件下载、页面监控和截图对比命令。
+- 提供 JSON/CSV 表单填写；批量填写支持列映射、提交前预览和逐行结果报告，另有附件下载、页面监控和截图对比命令。
 
 ## 安装与快速运行
 
@@ -363,7 +363,7 @@ uv run browser-pilot form-fill https://example.com/request \
 
 ### 按 CSV 批量填写网页表单
 
-`form-fill-batch` 按 CSV 的每行数据依次填写并提交网页表单。可用映射 JSON 将 CSV 列名对应到网页字段的标签、`name`、`id` 或发现字段时生成的 `key`。省略映射时会按 CSV 列名匹配网页字段。先运行预览命令查看每行将填写的值和字段匹配情况，确认后再添加 `--execute` 执行提交：
+`form-fill-batch` 按 CSV 的每行数据依次填写并提交网页表单。映射 JSON 将 CSV 列名对应到网页字段的可见标签、`name`、`id` 或发现字段时生成的 `key`；省略映射时会按 CSV 列名匹配网页字段。下拉框和单选框的值可使用页面选项值或可见文字。默认只读取 CSV 并显示逐行预览，不会启动浏览器或提交。检查预览后添加 `--execute`，才会使用现有的持久化 Playwright 会话执行提交：
 
 ```sh
 uv run browser-pilot form-fill-batch https://example.com/request \
@@ -373,7 +373,7 @@ uv run browser-pilot form-fill-batch https://example.com/request \
   --csv requests.csv --mapping field-mapping.json --out results --execute
 ```
 
-执行后，终端逐行显示提交状态和网页反馈，`results/form-fill-report.json` 保存每行状态、提交值、字段匹配及反馈或错误，便于检查和补交失败记录。运行需要登录的页面时，通过相同的持久化配置目录复用已登录的 Chromium 会话；`--headed` 可显示浏览器窗口，`--profile` 可指定配置目录，省略时沿用 `BROWSER_PILOT_PROFILE`：
+执行后，终端逐行显示提交状态和网页反馈，`results/form-fill-report.json` 保存每行状态、CSV 值、字段匹配及反馈或错误，便于筛选失败记录后单独补交。运行需要登录的页面时，通过相同的持久化配置目录复用已登录的 Chromium 会话；`--headed` 可显示浏览器窗口，`--profile` 可指定配置目录，省略时沿用 `BROWSER_PILOT_PROFILE`：
 
 ```sh
 uv run browser-pilot form-fill-batch https://example.com/request \
@@ -387,14 +387,23 @@ uv run browser-pilot form-fill-batch https://example.com/request \
 python3 examples/form_fill/server.py
 ```
 
+在另一个终端使用持久化浏览器配置访问 `/session/start`，建立示例登录状态：
+
+```sh
+uv run browser-pilot inspect-form http://127.0.0.1:8765/session/start \
+  --output /tmp/form-fields.json --profile ./browser-profile
+```
+
 ```sh
 uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
   --csv examples/form_fill/sample.csv \
-  --mapping examples/form_fill/mapping.json --out results/form-fill
+  --mapping examples/form_fill/mapping.json \
+  --profile ./browser-profile --out results/form-fill
 
 uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
   --csv examples/form_fill/sample.csv \
-  --mapping examples/form_fill/mapping.json --execute --out results/form-fill
+  --mapping examples/form_fill/mapping.json \
+  --profile ./browser-profile --execute --out results/form-fill
 ```
 
 本地示例的服务端会记录每条提交并显示网页反馈，完整操作与检查方法见 [`examples/form_fill/README.md`](examples/form_fill/README.md)。

@@ -17,26 +17,26 @@
   <main>
     <h1>项目需求</h1>
     <p id="session-status" class="status">%%SESSION_STATUS%%</p>
-    <p>已记录提交次数：<strong id="submission-count">%%SUBMISSION_COUNT%%</strong></p>
+    <p>当前进程已记录 <strong id="submission-count">%%SUBMISSION_COUNT%%</strong> 条提交。</p>
     <form action="/submit" method="post">
-      <label>Full name <input name="full_name" type="text" autocomplete="name" required></label>
-      <label>Email <input name="email" type="email" autocomplete="email" required></label>
-      <label>Project type
+      <label>姓名 <input name="full_name" type="text" autocomplete="name" required></label>
+      <label>邮箱 <input name="email" type="email" autocomplete="email" required></label>
+      <label>项目类型
         <select name="project_type" required>
           <option value="">选择项目类型</option>
-          <option value="research">Research</option>
-          <option value="operations">Operations</option>
-          <option value="other">Other</option>
+          <option value="research">调研</option>
+          <option value="operations">运营</option>
+          <option value="other">其他</option>
         </select>
       </label>
       <fieldset>
-        <legend>Priority</legend>
-        <label><input name="priority" type="radio" value="standard" required> Standard</label>
-        <label><input name="priority" type="radio" value="high"> High</label>
-        <label><input name="priority" type="radio" value="urgent"> Urgent</label>
+        <legend>优先级</legend>
+        <label><input name="priority" type="radio" value="standard" required> 普通</label>
+        <label><input name="priority" type="radio" value="high"> 高</label>
+        <label><input name="priority" type="radio" value="urgent"> 紧急</label>
       </fieldset>
-      <label><input name="updates" type="checkbox" value="yes"> Send me progress updates</label>
-      <label>Details <textarea name="details" rows="4" required></textarea></label>
+      <label><input name="updates" type="checkbox" value="yes"> 接收进度通知</label>
+      <label>需求说明 <textarea name="details" rows="4" required></textarea></label>
       <button type="submit">提交需求</button>
     </form>
   </main>

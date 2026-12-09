@@ -18,12 +18,12 @@ DATA_PATH = PROJECT_ROOT / "examples" / "form_fill" / "sample.json"
 BATCH_CSV_PATH = PROJECT_ROOT / "examples" / "form_fill" / "sample.csv"
 BATCH_MAPPING_PATH = PROJECT_ROOT / "examples" / "form_fill" / "mapping.json"
 EXPECTED_FIELDS = {
-    "Full name",
-    "Email",
-    "Project type",
-    "Priority",
-    "Send me progress updates",
-    "Details",
+    "姓名",
+    "邮箱",
+    "项目类型",
+    "优先级",
+    "接收进度通知",
+    "需求说明",
 }
 
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -98,7 +98,7 @@ def main() -> None:
             template = json.loads(values_path.read_text(encoding="utf-8"))
             if set(template) != EXPECTED_FIELDS:
                 raise RuntimeError(f"inspect-form found unexpected fields: {template}")
-            if "Project type (select)" not in inspect_output:
+            if "项目类型 (select)" not in inspect_output:
                 raise RuntimeError(
                     f"inspect-form did not list the select field:\n{inspect_output}"
                 )
@@ -123,10 +123,10 @@ def main() -> None:
                 input_text="\n",
             )
             expected_output = (
-                "Taylor Example",
-                "taylor@example.test",
-                "Research",
-                "High",
+                "示例用户",
+                "demo@example.test",
+                "调研",
+                "高",
                 "True",
                 "Form was not submitted.",
             )
@@ -180,9 +180,12 @@ def main() -> None:
             ]
             if [row["status"] for row in report["rows"]] != ["submitted"] * 3:
                 raise RuntimeError(f"Batch report contains unsuccessful rows: {report}")
-            if [row["feedback"] for row in report["rows"]] != expected_feedback:
+            feedback_headers = [
+                row["feedback"].splitlines()[0] for row in report["rows"]
+            ]
+            if feedback_headers != expected_feedback:
                 raise RuntimeError(f"Batch report did not capture page feedback: {report}")
-            if "第 3 行：submitted" not in batch_output:
+            if "第 3 行：已提交（submitted）" not in batch_output:
                 raise RuntimeError(f"form-fill-batch output omitted row results:\n{batch_output}")
             with urlopen(f"{base_url}/submissions.json", timeout=5) as response:
                 actual_submissions = json.load(response)["submissions"]
@@ -222,10 +225,10 @@ def main() -> None:
                 writer = csv.writer(target)
                 writer.writerow(headers)
                 writer.writerow(
-                    ["邮箱缺失", "", "Research", "Standard", "no", "必填邮箱缺失"]
+                    ["邮箱缺失", "", "调研", "普通", "no", "必填邮箱缺失"]
                 )
                 writer.writerow(
-                    ["后续成功记录", "later@example.test", "Research", "High", "yes", "失败行后的有效记录"]
+                    ["后续成功记录", "later@example.test", "调研", "高", "yes", "失败行后的有效记录"]
                 )
 
             recovery_artifacts = output_dir / "recovery-artifacts"
@@ -260,9 +263,12 @@ def main() -> None:
                 raise RuntimeError(f"Failure recovery did not continue to the next row: {recovery_report}")
             if "网页表单校验失败" not in recovery_rows[0].get("error", ""):
                 raise RuntimeError(f"Missing required email was not reported: {recovery_report}")
-            if recovery_rows[1]["feedback"] != "提交成功：后续成功记录，需求已记录":
+            if (
+                recovery_rows[1]["feedback"].splitlines()[0]
+                != "提交成功：后续成功记录，需求已记录"
+            ):
                 raise RuntimeError(f"The later row did not capture its page feedback: {recovery_report}")
-            if "第 3 行：submitted" not in recovery_output:
+            if "第 3 行：已提交（submitted）" not in recovery_output:
                 raise RuntimeError(f"CLI omitted the later successful row:\n{recovery_output}")
 
             with urlopen(f"{base_url}/submissions.json", timeout=5) as response:

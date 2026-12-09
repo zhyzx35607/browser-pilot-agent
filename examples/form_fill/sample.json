@@ -1,8 +1,8 @@
 {
-  "Full name": "Taylor Example",
-  "Email": "taylor@example.test",
-  "Project type": "Research",
-  "Priority": "High",
-  "Send me progress updates": true,
-  "Details": "A repeatable form filled from a small data file."
+  "姓名": "示例用户",
+  "邮箱": "demo@example.test",
+  "项目类型": "调研",
+  "优先级": "高",
+  "接收进度通知": true,
+  "需求说明": "通过小型数据文件重复填写的示例需求。"
 }

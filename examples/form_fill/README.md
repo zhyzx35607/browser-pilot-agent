@@ -16,15 +16,15 @@ uv run playwright install chromium
 python3 examples/form_fill/server.py
 ```
 
-首次运行时通过 `/session/start` 建立示例登录状态，并保存到持久化浏览器配置。后续预览和提交都使用同一个配置目录：
+首次运行时通过 `/session/start` 建立示例登录状态，并保存到持久化浏览器配置；提交时需复用此配置目录：
 
 ```sh
-form_profile="${TMPDIR:-/tmp}/browser-pilot-form-fill-profile"
+form_profile="results/form-fill-profile"
 uv run browser-pilot inspect-form http://127.0.0.1:8765/session/start \
-  --output "${TMPDIR:-/tmp}/form-fields.json" --profile "$form_profile"
+  --output results/form-fields.json --profile "$form_profile"
 ```
 
-`sample.csv` 提供三条示例数据。`mapping.json` 将 CSV 标题映射到页面上的字段名，映射值也可以使用字段 ID 或可见字段标签。先只预览映射后的值，不会打开浏览器或提交：
+`sample.csv` 提供三条示例数据，项目类型和优先级使用表单上显示的中文选项文字，通知列用 `yes` 或 `no` 表示是否勾选。`mapping.json` 将 CSV 标题映射到页面字段的 `name`；映射值也可以使用字段 ID 或可见字段标签。先只预览映射后的值，不会打开浏览器或提交：
 
 ```sh
 uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
@@ -42,7 +42,7 @@ uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
   --profile "$form_profile" --execute --out results/form-fill-batch
 ```
 
-逐行报告写入 `results/form-fill-batch/form-fill-report.json`。
+逐行报告写入 `results/form-fill-batch/form-fill-report.json`，其中保留原始 CSV 值、字段匹配、网页反馈和失败原因。整理失败行时，将报告中的原始值复制到新的 CSV 后可以再次运行相同命令补交。
 
 核对服务端实际收到的三条记录：
 
