@@ -93,6 +93,13 @@ def scan_page(
                         wait_until="domcontentloaded",
                         timeout=timeout_ms,
                     )
+                    if response is None:
+                        # A fragment-only navigation to a document already loaded
+                        # in this page has no HTTP response; reload to verify it.
+                        response = anchor_page.reload(
+                            wait_until="domcontentloaded",
+                            timeout=timeout_ms,
+                        )
                     status_code = response.status if response is not None else 0
                     final_url = anchor_page.url
                     ids_and_names = anchor_page.evaluate(

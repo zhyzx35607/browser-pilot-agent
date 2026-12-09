@@ -44,6 +44,9 @@ def test_report_keeps_source_link_text_targets_and_csv_values(tmp_path: Path) ->
     assert f'<a href="{target}">打开目标</a>' in html
     assert f'<a href="{final}">{final}</a>' in html
     assert "确认失效" in html and "错误锚点, 继续查看" in html
+    assert "HTTP 401/407" in html
+    assert "HTTP 403/429" in html
+    assert "修复前请复核目标" in html
 
     with result["csv"].open(encoding="utf-8-sig", newline="") as file:
         csv_rows = list(csv.DictReader(file))

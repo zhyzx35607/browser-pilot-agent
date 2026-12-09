@@ -98,6 +98,7 @@ def _render_html(
 <body>
   <h1>网页链接检查报告</h1>
   <p>检查了 {len(source_urls)} 个指定来源页面，共发现 {len(rows)} 条链接记录；问题项 {total_issue} 条。扫描范围仅限输入页面，不会递归扩展。</p>
+  <p>“确认失效”表示 HTTP 错误响应或目标锚点不存在；“需要登录”对应 HTTP 401/407；“请求受限”对应 HTTP 403/429；“网络不可达”表示请求失败或超时。网络错误可能是暂时状况，修复前请复核目标。</p>
   <section class="summary"><strong>结果统计</strong><p>{summary}</p><a href="{escape(csv_name, quote=True)}">下载 CSV 清单</a></section>
   <section class="sources"><strong>来源页面</strong><ul>{visited}</ul></section>
   <div class="table-wrap"><table>

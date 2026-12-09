@@ -330,7 +330,7 @@ def build_parser() -> argparse.ArgumentParser:
         "check-links",
         help="检查指定网页中的链接并生成 HTML 与 CSV 修复清单",
         description=(
-            "使用持久化 Chromium 会话读取指定网页渲染后的链接，检查链接状态和同页锚点。"
+            "使用持久化 Chromium 会话读取指定网页渲染后的链接，检查失效、登录要求、访问限制、网络不可达及页面锚点。"
             "仅检查明确提供的来源页面，不递归扩展为全站爬取。"
         ),
         epilog=(
@@ -352,7 +352,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check_links.add_argument(
         "--profile", type=Path, metavar="目录",
-        help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
+        help="复用持久化 Chromium 登录配置目录；也可设置 BROWSER_PILOT_PROFILE",
     )
     check_links.add_argument(
         "--timeout", type=_positive_int, default=10_000, metavar="毫秒",

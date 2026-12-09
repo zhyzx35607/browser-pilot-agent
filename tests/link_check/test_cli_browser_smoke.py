@@ -9,6 +9,10 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
 
+from playwright.sync_api import sync_playwright
+
+from browser_pilot.browser_session import open_browser_session, save_browser_session
+
 
 class LinkCheckHandler(BaseHTTPRequestHandler):
     unavailable_url = ""
@@ -23,7 +27,12 @@ class LinkCheckHandler(BaseHTTPRequestHandler):
 <a href="{self.unavailable_url}">不可达页面</a>
 <a href="mailto:help@example.test">邮件</a>
 <a href="#home">同页有效锚点</a><a href="#missing">同页错误锚点</a>
-<a href="/redirect#new">跳转锚点</a><main id="home">首页</main>""".encode()
+<a href="/redirect#new">跳转锚点</a><main id="home">首页</main>
+<div id="rendered-links"></div><script>
+const link = document.createElement('a');
+link.href = '/requires-session'; link.textContent = '脚本渲染的登录后页面';
+document.querySelector('#rendered-links').append(link);
+</script>""".encode()
             status, headers = 200, {"Content-Type": "text/html; charset=utf-8"}
         elif path == "/ok":
             status, headers, body = 200, {}, b"ok"
@@ -41,6 +50,11 @@ class LinkCheckHandler(BaseHTTPRequestHandler):
             status, headers, body = 302, {"Location": "/landing#new"}, b""
         elif path == "/landing":
             status, headers, body = 200, {"Content-Type": "text/html"}, b'<main id="new">target</main>'
+        elif path == "/requires-session":
+            if self.headers.get("Cookie") == "session=ready":
+                status, headers, body = 200, {}, b"authenticated"
+            else:
+                status, headers, body = 401, {}, b"login required"
         else:
             status, headers, body = 404, {}, b"not found"
 
@@ -71,6 +85,14 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
     output = tmp_path / "report"
     profile = tmp_path / "profile"
     try:
+        with sync_playwright() as playwright:
+            context = open_browser_session(playwright, profile=profile)
+            context.add_cookies(
+                [{"name": "session", "value": "ready", "url": origin}]
+            )
+            save_browser_session(context, profile=profile)
+            context.close()
+
         result = subprocess.run(
             [
                 sys.executable,
@@ -111,6 +133,7 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
         "/proxy-auth": "需要登录",
         "/forbidden": "请求受限",
         "/rate-limit": "请求受限",
+        "/requires-session": "正常",
         LinkCheckHandler.unavailable_url: "网络不可达",
         "mailto:help@example.test": "未检查",
         "#home": "正常",
@@ -121,4 +144,5 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
     assert rows["/redirect#new"]["final_url"] == f"http://127.0.0.1:{server.server_port}/landing#new"
     assert rows["#home"]["kind"] == "锚点"
     assert rows["#missing"]["kind"] == "错误锚点"
+    assert rows["/requires-session"]["link_text"] == "脚本渲染的登录后页面"
     assert f'<a href="http://127.0.0.1:{server.server_port}/missing">打开目标</a>' in html

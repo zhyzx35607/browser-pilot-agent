@@ -13,7 +13,10 @@ class RedirectFragmentHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path == "/":
-            status, headers, body = 200, {}, b'<a href="/redirect#old">Redirected anchor</a>'
+            status, headers, body = 200, {}, (
+                b'<a href="/redirect#old">Redirected anchor</a>'
+                b'<a href="/guide#missing">Broken anchor on same target page</a>'
+            )
         elif path == "/redirect":
             status, headers, body = 302, {"Location": "/guide#new"}, b""
         elif path == "/guide":
@@ -49,9 +52,14 @@ def test_redirected_fragment_is_checked_and_reported_from_final_url(tmp_path: Pa
         thread.join()
 
     with result["csv"].open(encoding="utf-8-sig", newline="") as report:
-        row = next(csv.DictReader(report))
-    assert row["target_url"] == f"{origin}/redirect#old"
-    assert row["final_url"] == f"{origin}/guide#new"
-    assert row["status"] == "正常"
-    assert row["kind"] == "锚点"
-    assert row["detail"] == "目标页面锚点存在；已跳转至 " + row["final_url"]
+        rows = list(csv.DictReader(report))
+    redirected, broken = rows
+    assert redirected["target_url"] == f"{origin}/redirect#old"
+    assert redirected["final_url"] == f"{origin}/guide#new"
+    assert redirected["status"] == "正常"
+    assert redirected["kind"] == "锚点"
+    assert redirected["detail"] == "目标页面锚点存在；已跳转至 " + redirected["final_url"]
+    assert broken["target_url"] == f"{origin}/guide#missing"
+    assert broken["status"] == "确认失效"
+    assert broken["kind"] == "错误锚点"
+    assert broken["detail"] == "最终目标页面中不存在锚点 #missing"
