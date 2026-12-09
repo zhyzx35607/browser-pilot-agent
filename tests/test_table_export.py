@@ -1,6 +1,7 @@
+from playwright.sync_api import sync_playwright
+
 from browser_pilot.cli import build_parser
 from browser_pilot.table_export.extractor import extract_table
-from playwright.sync_api import sync_playwright
 
 
 def test_table_export_arguments_cover_url_selectors_and_page_limit() -> None:
