@@ -190,6 +190,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="复用持久化 Chromium 登录配置目录；也可设置 BROWSER_PILOT_PROFILE",
     )
     page_export.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="网页加载时限（默认：30000）",
+    )
+    page_export.add_argument(
         "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
     )
 
@@ -794,9 +798,12 @@ def main() -> int:
             result = run_page_export(
                 args.url,
                 args.out,
+                timeout=args.timeout,
                 profile=args.profile,
                 headed=args.headed,
             )
+            print(f"页面标题：{result['title']}")
+            print(f"来源网址：{result['url']}")
             print(f"PDF 阅读稿：{result['output']}")
             return 0
         elif args.command == "tables":

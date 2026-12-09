@@ -38,20 +38,7 @@ def serve_directory(directory: Path) -> Iterator[str]:
     shutil.which("pdftotext") is None, reason="需要 pdftotext 检查 PDF 文本"
 )
 def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
-    web_root = tmp_path / "site"
-    web_root.mkdir()
-    paragraphs = "\n".join(
-        f'<p style="margin: 0 0 100px">第 {index} 段：用于检查整页打印的示例正文。</p>'
-        for index in range(1, 31)
-    )
-    (web_root / "article.html").write_text(
-        "<!doctype html><html><head><meta charset='utf-8'>"
-        "<title>示例文章：网页阅读稿</title></head><body>"
-        "<h1>示例文章：网页阅读稿</h1>"
-        f"<main>{paragraphs}<p>页面末尾标记：整页内容已导出。</p></main>"
-        "</body></html>",
-        encoding="utf-8",
-    )
+    web_root = PROJECT_ROOT / "examples" / "page_export"
     output_path = tmp_path / "exports" / "网页阅读稿.pdf"
 
     with serve_directory(web_root) as url:
@@ -76,6 +63,8 @@ def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
         )
 
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert "页面标题：示例文章：网页阅读稿" in result.stdout
+    assert f"来源网址：{url}" in result.stdout
     assert output_path.read_bytes().startswith(b"%PDF-")
     assert f"PDF 阅读稿：{output_path.resolve()}" in result.stdout
     extracted = subprocess.run(
@@ -87,5 +76,4 @@ def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
     ).stdout
     assert "示例文章：网页阅读稿" in extracted
     assert url in extracted
-    assert "第 30 段：用于检查整页打印的示例正文。" in extracted
-    assert "页面末尾标记：整页内容已导出。" in extracted
+    assert "第二十段：页面末尾标记：整页内容已导出。" in extracted

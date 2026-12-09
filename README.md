@@ -42,6 +42,14 @@ uv run browser-pilot page-export https://example.com/account \
 
 不指定 `--out` 时，文件保存为当前目录下的 `网页阅读稿.pdf`。运行 `uv run browser-pilot page-export --help` 可查看简体中文参数说明。
 
+可用仓库附带的本地文章页实跑 CLI，并检查 PDF 中的标题、来源网址、页面末尾正文和输出位置：
+
+```sh
+uv run pytest -q tests/test_page_export_cli.py
+```
+
+烟测会在临时目录生成 PDF 并在结束后清理；运行前需安装项目 Chromium 浏览器和 Poppler 的 `pdftotext` 命令。
+
 ## 检查网页失效链接
 
 `check-links` 只扫描明确提供的来源页面，不会递归发现并检查整个网站。命令使用真实 Chromium 读取页面渲染后的链接，并沿用 Browser Pilot 的持久化浏览器会话。需要登录时，先在浏览器中完成登录并保存到持久化配置，再通过同一个 `--profile` 运行检查。
