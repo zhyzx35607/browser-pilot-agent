@@ -129,7 +129,7 @@ def extract_table(
                 arg={
                     "selector": selector,
                     "previousText": signature,
-                    "stabilityMs": 400,
+                    "stabilityMs": 1_000,
                 },
                 timeout=5_000,
             )

@@ -75,7 +75,7 @@ class QuietRequestHandler(http.server.SimpleHTTPRequestHandler):
                         '<td>延迟加载后的完整记录。</td><td>SIM-003</td></tr>';
                       document.querySelector('#next-page').addEventListener('click', () => {
                         body.innerHTML = '<tr><td colspan="4">正在加载</td></tr>';
-                        setTimeout(() => { body.innerHTML = nextRows; }, 350);
+                        setTimeout(() => { body.innerHTML = nextRows; }, 700);
                       });
                     </script></body>""",
                 )
