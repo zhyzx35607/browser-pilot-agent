@@ -259,7 +259,7 @@ uv run browser-pilot read-pack https://example.com/article \
 
 ## 导出分页表格
 
-将有权访问的网页地址、HTML 表格选择器、明确的下一页按钮选择器和最大页数传给 `table-export`。命令先显示表头与首批记录预览，按 Enter 确认后开始翻页，输入 n 可取消。
+将有权访问的网页地址、HTML 表格选择器、明确的下一页按钮选择器和最大页数传给 `table-export`。命令先显示表头与首批记录预览，按 Enter 确认后开始翻页，输入 n 可取消。它复用 Browser Pilot 的 Playwright 持久化会话；需要登录时可传入 `--profile` 或设置 `BROWSER_PILOT_PROFILE`。
 
 命令只读取所选的 HTML `<table>`，并且只点击明确指定的下一页控件，不会自动遍历链接或触发提交等操作。本地三页示例站的完整运行步骤见 [`examples/table_export/README.md`](examples/table_export/README.md)。
 
@@ -279,7 +279,7 @@ uv run browser-pilot table-export https://example.com/orders \
 
 `--max-pages` 包含起始页，默认只采集当前页。多页采集必须提供 `--next-selector`。采集在达到页数上限、下一页按钮不可用或表格内容重复时停止。如果后续页表头与第一页不一致，命令会报错。CSV 保留表格列的原有顺序，并正确处理中文、空单元格、逗号、引号和单元格内换行，末尾追加“来源页”列。输出文件旁会生成同名 `.summary.md` 摘要，记录实际页数、行数、每页来源网址及行数和停止原因。输出文件须使用 `.csv` 扩展名。
 
-在一个终端启动仓库附带的三页中文示例站：
+在一个终端启动仓库附带的三页中文示例站（表格共 7 条记录，含中文、引号、换行和空单元格）：
 
 ```sh
 python3 examples/table_export/server.py
@@ -293,7 +293,7 @@ uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
   --max-pages 10 --out orders.csv
 ```
 
-确认提示出现后按 Enter 开始采集。示例站共三页，正常结果为 7 条记录；`orders.csv` 保存表格和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
+确认提示出现后按 Enter 开始采集。正常结果为 7 条记录；`orders.csv` 保存表格和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
 
 默认最多采集一页。如需登录后访问页面，可先用 `--headed` 打开浏览器完成登录，并使用相同的持久化配置目录；用 `--profile` 指定目录，或设置 `BROWSER_PILOT_PROFILE` 环境变量：
 
