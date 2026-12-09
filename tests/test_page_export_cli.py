@@ -20,6 +20,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if (
+            self.path.split("?", 1)[0] == "/article.html"
+            and "reading-session=ready" not in self.headers.get("Cookie", "")
+        ):
+            self.send_error(403, "需要已保存的浏览器会话")
+            return
+        super().do_GET()
+
     def log_message(self, format: str, *args: object) -> None:
         pass
 

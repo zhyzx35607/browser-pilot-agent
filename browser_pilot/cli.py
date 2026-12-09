@@ -178,7 +178,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     page_export = commands.add_parser(
-        "page-export", help="将网页保存为包含标题和来源网址的整页 PDF 阅读稿"
+        "page-export",
+        help="将网页保存为包含标题和来源网址的整页 PDF 阅读稿",
+        epilog=(
+            "示例：browser-pilot page-export https://example.com/article "
+            "--out results/article.pdf\n"
+            "需要登录的页面可添加 --profile 指定共享的 Chromium 配置目录。"
+        ),
     )
     page_export.add_argument("url", metavar="网页地址", help="要导出为 PDF 的网页地址")
     page_export.add_argument(
