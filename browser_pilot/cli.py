@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shlex
 import shutil
 import sys
@@ -65,6 +66,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--submit",
         action="store_true",
         help="保存检查截图后提交表单",
+    )
+
+    form_fill_batch = commands.add_parser(
+        "form-fill-batch", help="预览 CSV 数据并逐条填写、提交网页表单"
+    )
+    form_fill_batch.add_argument("url", help="包含表单的网页地址")
+    form_fill_batch.add_argument(
+        "--csv", type=Path, required=True, help="包含多条记录的 CSV 文件"
+    )
+    form_fill_batch.add_argument(
+        "--mapping", type=Path, help="CSV 列到网页字段的 JSON 映射文件"
+    )
+    form_fill_batch.add_argument(
+        "--execute", action="store_true", help="预览后启动浏览器并逐条填写、提交"
+    )
+    form_fill_batch.add_argument(
+        "--out", type=Path, default=Path("results"), help="行级结果报告输出目录"
+    )
+    form_fill_batch.add_argument(
+        "--profile", type=Path, help="持久化 Chromium 用户配置目录"
+    )
+    form_fill_batch.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口"
     )
 
     inspect_form = commands.add_parser(
@@ -691,6 +715,44 @@ def main() -> int:
             else:
                 print("Form was not submitted.")
             return 0
+        elif args.command == "form-fill-batch":
+            from .form_fill.command import preview_form_fill_csv, run_form_fill_csv
+
+            mapping = _load_form_mapping(args.mapping)
+            preview = preview_form_fill_csv(args.csv, mapping=mapping)
+            print(f"数据预览：共 {preview['row_count']} 行")
+            for source, destination in preview["mapping"].items():
+                print(f"  {source} → {destination}")
+            for row in preview["rows"]:
+                values = ", ".join(
+                    f"{field}={value!r}"
+                    for field, value in row["mapped_values"].items()
+                )
+                print(f"第 {row['row']} 行：{values}")
+
+            if not args.execute:
+                print("仅完成预览，未提交。确认内容后添加 --execute 执行。")
+                return 0
+
+            def print_batch_row(row: dict[str, object]) -> None:
+                print(f"第 {row['row']} 行：{row['status']}", end="")
+                if row.get("feedback"):
+                    print(f"，网页反馈：{row['feedback']}", end="")
+                if row.get("error"):
+                    print(f"，错误：{row['error']}", end="")
+                print(flush=True)
+
+            result = run_form_fill_csv(
+                args.url,
+                args.csv,
+                out=args.out,
+                mapping=mapping,
+                headed=args.headed,
+                profile=args.profile,
+                on_row=print_batch_row,
+            )
+            print(f"行级结果报告：{result['report']}")
+            return 1 if any(row["status"] == "failed" for row in result["rows"]) else 0
         elif args.command == "table-export":
             from .table_export.command import run_table_export
 
@@ -1151,6 +1213,24 @@ def _run_page_comparison(args: argparse.Namespace) -> int:
         else:
             print(f"No desktop browser is available; open {report} to view the report.")
     return 0
+
+
+def _load_form_mapping(path: Path | None) -> dict[str, str] | None:
+    if path is None:
+        return None
+    try:
+        mapping = json.loads(path.expanduser().read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"字段映射不是有效的 JSON：{exc}") from exc
+    if not isinstance(mapping, dict) or any(
+        not isinstance(source, str)
+        or not isinstance(target, str)
+        or not source.strip()
+        or not target.strip()
+        for source, target in mapping.items()
+    ):
+        raise ValueError("字段映射必须是非空字符串组成的 JSON 对象")
+    return mapping
 
 
 def _local_recipe_url(recipe_path: Path) -> str | None:

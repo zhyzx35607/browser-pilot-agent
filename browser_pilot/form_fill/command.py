@@ -38,6 +38,265 @@ def load_record(path: str | Path) -> dict[str, Any]:
     raise ValueError("Form data file must end in .json or .csv")
 
 
+def preview_form_fill_csv(
+    csv_path: str | Path, mapping: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Preview every CSV row and its corresponding form field values."""
+    headers, rows = _load_csv_rows(csv_path)
+    resolved_mapping = _resolve_csv_mapping(headers, mapping)
+    preview_rows = [
+        {
+            "row": row_number,
+            "values": values,
+            "mapped_values": {
+                resolved_mapping[column]: values[column] for column in headers
+            },
+        }
+        for row_number, values in rows
+    ]
+    return {
+        "headers": headers,
+        "mapping": resolved_mapping,
+        "rows": preview_rows,
+        "row_count": len(preview_rows),
+    }
+
+
+def run_form_fill_csv(
+    url: str,
+    csv_path: str | Path,
+    out: str | Path = "results",
+    *,
+    mapping: dict[str, str] | None = None,
+    headed: bool = False,
+    profile: str | Path | None = None,
+    on_row: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Submit CSV rows one at a time in the shared persistent browser session."""
+    headers, source_rows = _load_csv_rows(csv_path)
+    resolved_mapping = _resolve_csv_mapping(headers, mapping)
+    output_dir = Path(out).expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path = output_dir / "form-fill-report.json"
+    result: dict[str, Any] = {
+        "url": url,
+        "csv": str(Path(csv_path).expanduser().resolve()),
+        "mapping": resolved_mapping,
+        "rows": [],
+        "report": str(report_path),
+    }
+
+    _write_batch_report(report_path, result)
+    with sync_playwright() as playwright:
+        context = open_browser_session(playwright, headed=headed, profile=profile)
+        try:
+            page = context.new_page()
+            for row_number, values in source_rows:
+                row_result = {
+                    "row": row_number,
+                    "status": "failed",
+                    "values": values,
+                    "matched": {},
+                    "feedback": "",
+                }
+                try:
+                    row_result.update(
+                        _submit_csv_row(page, url, headers, resolved_mapping, values)
+                    )
+                    row_result["status"] = "submitted"
+                except Exception as exc:  # noqa: BLE001 - record this row and continue
+                    row_result["error"] = str(exc)
+                result["rows"].append(row_result)
+                _write_batch_report(report_path, result)
+                if on_row is not None:
+                    on_row(row_result.copy())
+        finally:
+            try:
+                save_browser_session(context, profile=profile)
+            finally:
+                context.close()
+
+    result["submitted_count"] = sum(
+        row["status"] == "submitted" for row in result["rows"]
+    )
+    result["failed_count"] = sum(
+        row["status"] == "failed" for row in result["rows"]
+    )
+    _write_batch_report(report_path, result)
+    return result
+
+
+def _load_csv_rows(csv_path: str | Path) -> tuple[list[str], list[tuple[int, dict[str, str]]]]:
+    path = Path(csv_path).expanduser()
+    if path.suffix.lower() != ".csv":
+        raise ValueError("批量表单数据文件必须是 .csv")
+    source = path.open(encoding="utf-8-sig", newline="")
+    with source:
+        reader = csv.reader(source)
+        try:
+            raw_headers = next(reader)
+        except StopIteration as exc:
+            raise ValueError("CSV 必须包含表头和至少一条数据") from exc
+        headers = [header.strip() for header in raw_headers]
+        if not headers or any(not header for header in headers):
+            raise ValueError("CSV 表头不能为空")
+        if len(set(headers)) != len(headers):
+            raise ValueError("CSV 表头不能重复")
+
+        rows: list[tuple[int, dict[str, str]]] = []
+        for raw_values in reader:
+            if not raw_values or all(not value.strip() for value in raw_values):
+                continue
+            row_number = reader.line_num
+            if len(raw_values) != len(headers):
+                raise ValueError(
+                    f"CSV 第 {row_number} 行有 {len(raw_values)} 个值，"
+                    f"表头有 {len(headers)} 列"
+                )
+            rows.append((row_number, dict(zip(headers, raw_values))))
+    if not rows:
+        raise ValueError("CSV 必须包含至少一条数据")
+    return headers, rows
+
+
+def _resolve_csv_mapping(
+    headers: list[str], mapping: dict[str, str] | None
+) -> dict[str, str]:
+    requested = mapping or {}
+    if not isinstance(requested, dict):
+        raise TypeError("字段映射必须是 CSV 列名到网页字段的 JSON 对象")
+    unknown_columns = set(requested) - set(headers)
+    if unknown_columns:
+        raise ValueError("字段映射引用了不存在的 CSV 列: " + ", ".join(sorted(unknown_columns)))
+    resolved: dict[str, str] = {}
+    for header in headers:
+        target = requested.get(header, header)
+        if not isinstance(target, str) or not target.strip():
+            raise ValueError(f"CSV 列 {header!r} 的网页字段映射不能为空")
+        resolved[header] = target.strip()
+    return resolved
+
+
+def _write_batch_report(path: Path, result: dict[str, Any]) -> None:
+    path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _submit_csv_row(
+    page: Any,
+    url: str,
+    headers: list[str],
+    mapping: dict[str, str],
+    values: dict[str, str],
+) -> dict[str, Any]:
+    page.goto(url, wait_until="domcontentloaded")
+    fields = _discover_fields(page)
+    planned: list[tuple[str, dict[str, Any], str]] = []
+    assigned: set[str] = set()
+    matched: dict[str, str] = {}
+    for header in headers:
+        target = mapping[header]
+        candidates = _find_target_fields(fields, target)
+        if not candidates:
+            raise ValueError(f"网页中找不到映射字段 {target!r}（CSV 列 {header!r}）")
+        if len(candidates) > 1:
+            raise ValueError(f"网页字段 {target!r} 对应多个控件")
+        field = candidates[0]
+        if field["key"] in assigned:
+            raise ValueError(f"多个 CSV 列映射到了同一个网页字段 {field['key']!r}")
+        assigned.add(field["key"])
+        planned.append((header, field, values[header]))
+        matched[header] = field["key"]
+
+    form_indexes = {
+        control_metadata["form_index"]
+        for _, field, _ in planned
+        for _, control_metadata in field["controls"][:1]
+    }
+    if len(form_indexes) != 1 or next(iter(form_indexes)) < 0:
+        raise ValueError("映射字段必须属于同一个 HTML 表单")
+    form = page.locator("form").nth(next(iter(form_indexes)))
+
+    for _, field, value in planned:
+        _fill_discovered_field(field, value)
+
+    invalid_count = form.locator(":invalid").count()
+    if invalid_count:
+        raise ValueError(f"网页表单校验失败，有 {invalid_count} 个无效字段")
+
+    previous_body_text = page.locator("body").inner_text()
+    navigation_completed = True
+    try:
+        with page.expect_navigation(wait_until="domcontentloaded", timeout=2_000):
+            form.evaluate("form => form.requestSubmit()")
+    except PlaywrightTimeoutError:
+        # JavaScript forms often accept the submit event without navigating.
+        navigation_completed = False
+    if not navigation_completed:
+        try:
+            page.wait_for_function(
+                "previous => (document.body?.innerText || '').trim() !== previous",
+                arg=previous_body_text.strip(),
+                timeout=2_000,
+            )
+        except PlaywrightTimeoutError:
+            pass
+    return {"matched": matched, "feedback": _visible_feedback(page)}
+
+
+def _find_target_fields(fields: list[dict[str, Any]], target: str) -> list[dict[str, Any]]:
+    normalized = _normalize(target)
+    aliases = [
+        field
+        for field in fields
+        if normalized
+        in {
+            _normalize(field["key"]),
+            _normalize(field["name"]),
+            _normalize(field["id"]),
+            _normalize(field["label"]),
+        }
+    ]
+    if aliases:
+        return _unique_fields(aliases)
+
+    matches: list[dict[str, Any]] = []
+    for field in fields:
+        for control, _ in field["controls"]:
+            try:
+                if control.evaluate("(element, selector) => element.matches(selector)", target):
+                    matches.append(field)
+                    break
+            except PlaywrightError:
+                return []
+    return _unique_fields(matches)
+
+
+def _visible_feedback(page: Any) -> str:
+    messages: list[str] = []
+    for selector in (
+        "#submission-feedback",
+        "[role='alert']",
+        "[role='status']",
+        "[aria-live]",
+        ".alert",
+        ".message",
+    ):
+        for node in page.locator(selector).all():
+            if not node.is_visible():
+                continue
+            text = node.inner_text().strip()
+            if text and text not in messages:
+                messages.append(text)
+    if messages:
+        return "\n".join(messages)[:1200]
+    try:
+        return page.locator("body").inner_text().strip()[:1200]
+    except PlaywrightError:
+        return ""
+
+
 def run_form_fill(
     data_path: str | Path,
     url: str,

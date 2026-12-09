@@ -1,8 +1,8 @@
-# Fill and review a web form
+# CSV 批量填写表单示例
 
-This local example demonstrates labeled text fields, a select, a checkbox, a radio group, and a text area. Its small server establishes an authenticated demo cookie at `/session/start` and reports the number of real form submissions at `/status.json`.
+这个本地示例演示 CSV 列映射、提交前预览、逐行提交和网页反馈记录。表单服务器提供 `/status.json` 提交计数，以及 `/submissions.json` 实际收到的表单数据，可用于核对浏览器提交结果。
 
-Install Browser Pilot and Chromium from the repository root.
+在仓库根目录安装依赖并安装 Chromium：
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
@@ -10,35 +10,45 @@ uv sync
 uv run playwright install chromium
 ```
 
-Start the local form server in one terminal.
+启动原创本地表单：
 
 ```sh
 python3 examples/form_fill/server.py
 ```
 
-In another terminal, choose one persistent profile path and use it for both commands. The inspect command visits the demo session-start URL, saves its cookie in that profile, lists visible fields, and writes an editable template.
+首次运行时通过 `/session/start` 建立示例登录状态，并保存到持久化浏览器配置。后续预览和提交都使用同一个配置目录：
 
 ```sh
 form_profile="${TMPDIR:-/tmp}/browser-pilot-form-fill-profile"
 uv run browser-pilot inspect-form http://127.0.0.1:8765/session/start \
-  --output "${TMPDIR:-/tmp}/form-values.json" --profile "$form_profile" --headed
+  --output "${TMPDIR:-/tmp}/form-fields.json" --profile "$form_profile"
 ```
 
-Open the generated JSON to edit the values, or use the ready-to-fill values in `examples/form_fill/sample.json`. The template uses visible labels as keys. Review any unmatched or ambiguous label choices before continuing.
-
-Fill the example and keep the headed browser open for review.
+`sample.csv` 提供三条示例数据。`mapping.json` 将 CSV 标题映射到页面上的字段名，映射值也可以使用字段 ID 或可见字段标签。先只预览映射后的值，不会打开浏览器或提交：
 
 ```sh
-uv run browser-pilot fill-form http://127.0.0.1:8765/ \
-  --values examples/form_fill/sample.json --review --profile "$form_profile"
+uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
+  --csv examples/form_fill/sample.csv \
+  --mapping examples/form_fill/mapping.json \
+  --profile "$form_profile" --out results/form-fill-batch
 ```
 
-The page should show that the authenticated demo session was reused and that the submission count is `0`. Review the values in Chromium, then press Enter in the terminal to close it. The command never clicks the form's **Send request** button. Check the server counter from another terminal.
+确认预览内容后，添加 `--execute`，浏览器会逐行填写并提交。每行结果会记录状态和网页反馈，提交失败的行也会保留在报告中：
+
+```sh
+uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
+  --csv examples/form_fill/sample.csv \
+  --mapping examples/form_fill/mapping.json \
+  --profile "$form_profile" --execute --out results/form-fill-batch
+```
+
+逐行报告写入 `results/form-fill-batch/form-fill-report.json`。
+
+核对服务端实际收到的三条记录：
 
 ```sh
 curl -s http://127.0.0.1:8765/status.json
+curl -s http://127.0.0.1:8765/submissions.json
 ```
 
-It returns `{"submission_count": 0}` until a person submits the form. The counter lives in the server process and resets when the server stops.
-
-For a site that already has a signed-in session, use the same persistent Chromium profile for inspection and filling. Set `BROWSER_PILOT_PROFILE` to that profile path, or pass the same `--profile` value to both commands. Browser Pilot reuses cookies and storage in that profile across commands. Keep credentials out of values JSON files.
+`sample.json` 仍可用于单条记录的 `fill-form` 人工检查流程。批量命令沿用 Browser Pilot 的持久化 Chromium 配置，可通过 `--profile` 指定配置目录，也可设置 `BROWSER_PILOT_PROFILE`。只对自己有权访问并提交数据的网页运行命令。

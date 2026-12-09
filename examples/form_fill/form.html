@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Form-fill review example</title>
+  <title>表单填写示例</title>
   <style>
     body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 42rem; padding: 0 1rem; }
     label { display: block; margin: 1rem 0; }
@@ -15,15 +15,15 @@
 </head>
 <body>
   <main>
-    <h1>Project request</h1>
+    <h1>项目需求</h1>
     <p id="session-status" class="status">%%SESSION_STATUS%%</p>
-    <p>Successful form submissions recorded by this server: <strong id="submission-count">%%SUBMISSION_COUNT%%</strong></p>
+    <p>已记录提交次数：<strong id="submission-count">%%SUBMISSION_COUNT%%</strong></p>
     <form action="/submit" method="post">
       <label>Full name <input name="full_name" type="text" autocomplete="name" required></label>
       <label>Email <input name="email" type="email" autocomplete="email" required></label>
       <label>Project type
         <select name="project_type" required>
-          <option value="">Choose a project type</option>
+          <option value="">选择项目类型</option>
           <option value="research">Research</option>
           <option value="operations">Operations</option>
           <option value="other">Other</option>
@@ -37,7 +37,7 @@
       </fieldset>
       <label><input name="updates" type="checkbox" value="yes"> Send me progress updates</label>
       <label>Details <textarea name="details" rows="4" required></textarea></label>
-      <button type="submit">Send request</button>
+      <button type="submit">提交需求</button>
     </form>
   </main>
 </body>

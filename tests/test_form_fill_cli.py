@@ -1,8 +1,12 @@
 import json
+import os
 import subprocess
+import threading
 from pathlib import Path
+from urllib.request import urlopen
 
 from browser_pilot.cli import build_parser
+from examples.form_fill.server import FormHandler, FormServer
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,3 +81,108 @@ def test_form_fill_cli_shows_matches_and_saves_review_screenshot(tmp_path: Path)
     screenshots = list(output_dir.glob("*.png"))
     assert len(screenshots) == 1
     assert screenshots[0].read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_form_fill_batch_cli_previews_then_submits_each_csv_row(tmp_path: Path) -> None:
+    server = FormServer(("127.0.0.1", 0), FormHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    form_url = f"{base_url}/session/start"
+    csv_path = PROJECT_ROOT / "examples" / "form_fill" / "sample.csv"
+    mapping_path = PROJECT_ROOT / "examples" / "form_fill" / "mapping.json"
+    profile = tmp_path / "profile"
+    output_dir = tmp_path / "batch-results"
+    command = [
+        "uv",
+        "run",
+        "browser-pilot",
+        "form-fill-batch",
+        form_url,
+        "--csv",
+        str(csv_path),
+        "--mapping",
+        str(mapping_path),
+        "--profile",
+        str(profile),
+        "--out",
+        str(output_dir),
+    ]
+    environment = os.environ.copy()
+    environment.setdefault(
+        "UV_PROJECT_ENVIRONMENT",
+        str(Path(os.environ.get("TMPDIR", "/tmp")) / "venv"),
+    )
+    try:
+        preview = subprocess.run(
+            command,
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=120,
+            env=environment,
+        )
+        assert "数据预览：共 3 行" in preview.stdout
+        assert "姓名='林晓雨'" in preview.stdout
+        assert "仅完成预览，未提交" in preview.stdout
+        assert not (output_dir / "form-fill-report.json").exists()
+        assert server.submission_count == 0
+
+        executed = subprocess.run(
+            [*command, "--execute"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=120,
+            env=environment,
+        )
+
+        report = json.loads(
+            (output_dir / "form-fill-report.json").read_text(encoding="utf-8")
+        )
+        assert [row["status"] for row in report["rows"]] == [
+            "submitted",
+            "submitted",
+            "submitted",
+        ]
+        assert all("提交成功：" in row["feedback"] for row in report["rows"])
+        assert [row["feedback"] for row in report["rows"]] == [
+            "提交成功：林晓雨，需求已记录",
+            "提交成功：周明，需求已记录",
+            "提交成功：陈安，需求已记录",
+        ]
+        assert "第 3 行：submitted" in executed.stdout
+        assert server.submission_count == 3
+        assert server.submissions == [
+            {
+                "full_name": "林晓雨",
+                "email": "xiaoyu@example.test",
+                "project_type": "research",
+                "priority": "high",
+                "updates": "yes",
+                "details": "整理现有调研资料并生成摘要",
+            },
+            {
+                "full_name": "周明",
+                "email": "ming@example.test",
+                "project_type": "operations",
+                "priority": "standard",
+                "details": "梳理每周运营数据和交接流程",
+            },
+            {
+                "full_name": "陈安",
+                "email": "an@example.test",
+                "project_type": "other",
+                "priority": "urgent",
+                "updates": "yes",
+                "details": "制作供团队评审的交互原型",
+            },
+        ]
+        with urlopen(f"{base_url}/status.json", timeout=5) as response:
+            assert json.load(response) == {"submission_count": 3}
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

@@ -1,0 +1,8 @@
+{
+  "姓名": "full_name",
+  "邮箱": "email",
+  "项目类型": "project_type",
+  "优先级": "priority",
+  "进度通知": "updates",
+  "需求": "details"
+}

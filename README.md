@@ -327,6 +327,44 @@ uv run browser-pilot form-fill https://example.com/request \
   --data request.json --out results --headed
 ```
 
+### 按 CSV 批量填写网页表单
+
+`form-fill-batch` 按 CSV 的每行数据依次填写并提交网页表单。可用映射 JSON 将 CSV 列名对应到网页字段的标签、`name`、`id` 或发现字段时生成的 `key`。省略映射时会按 CSV 列名匹配网页字段。先运行预览命令查看每行将填写的值和字段匹配情况，确认后再添加 `--execute` 执行提交：
+
+```sh
+uv run browser-pilot form-fill-batch https://example.com/request \
+  --csv requests.csv --mapping field-mapping.json --out results
+
+uv run browser-pilot form-fill-batch https://example.com/request \
+  --csv requests.csv --mapping field-mapping.json --out results --execute
+```
+
+执行后，终端逐行显示提交状态和网页反馈，`results/form-fill-report.json` 保存每行状态、提交值、字段匹配及反馈或错误，便于检查和补交失败记录。运行需要登录的页面时，通过相同的持久化配置目录复用已登录的 Chromium 会话；`--headed` 可显示浏览器窗口，`--profile` 可指定配置目录，省略时沿用 `BROWSER_PILOT_PROFILE`：
+
+```sh
+uv run browser-pilot form-fill-batch https://example.com/request \
+  --csv requests.csv --mapping field-mapping.json --execute \
+  --profile ./browser-profile --headed --out results
+```
+
+仓库附带本地原创表单和 CSV，可在一个终端启动示例站，再用真实 CLI 先预览、后提交并核对行级结果：
+
+```sh
+python3 examples/form_fill/server.py
+```
+
+```sh
+uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
+  --csv examples/form_fill/sample.csv \
+  --mapping examples/form_fill/mapping.json --out results/form-fill
+
+uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
+  --csv examples/form_fill/sample.csv \
+  --mapping examples/form_fill/mapping.json --execute --out results/form-fill
+```
+
+本地示例的服务端会记录每条提交并显示网页反馈，完整操作与检查方法见 [`examples/form_fill/README.md`](examples/form_fill/README.md)。
+
 `download-links` 可预览并下载页面附件。`watch` 保存页面区域的文本基线并检查后续变化。`compare-pages` 生成两张页面截图的离线对比报告。各命令的参数说明可通过 `uv run browser-pilot --help` 和 `uv run browser-pilot 命令 --help` 查看。
 
 ## 开发与验证
@@ -340,4 +378,4 @@ uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_table_export.py
 ```
 
-GitHub Actions 运行测试、配方检查以及真实 Chromium 浏览器烟测。
+GitHub Actions 会运行测试、配方检查以及真实 Chromium 浏览器烟测。
