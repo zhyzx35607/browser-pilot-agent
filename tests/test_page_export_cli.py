@@ -9,8 +9,12 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
+from playwright.sync_api import sync_playwright
+
+from browser_pilot.browser_session import open_browser_session, save_browser_session
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,8 +44,20 @@ def serve_directory(directory: Path) -> Iterator[str]:
 def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
     web_root = PROJECT_ROOT / "examples" / "page_export"
     output_path = tmp_path / "exports" / "网页阅读稿.pdf"
+    profile_path = tmp_path / "profile"
 
     with serve_directory(web_root) as url:
+        origin = urlsplit(url)._replace(path="", query="", fragment="").geturl()
+        with sync_playwright() as playwright:
+            context = open_browser_session(playwright, profile=profile_path)
+            try:
+                context.add_cookies(
+                    [{"name": "reading-session", "value": "ready", "url": origin}]
+                )
+                save_browser_session(context, profile=profile_path)
+            finally:
+                context.close()
+
         result = subprocess.run(
             [
                 sys.executable,
@@ -52,7 +68,7 @@ def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
                 "--out",
                 str(output_path),
                 "--profile",
-                str(tmp_path / "profile"),
+                str(profile_path),
             ],
             cwd=PROJECT_ROOT,
             capture_output=True,
