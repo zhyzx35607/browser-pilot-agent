@@ -5,6 +5,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 ## 功能亮点
 
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
+- 使用现有 Chromium 登录会话将网页完整打印为 PDF 阅读稿，附带页面标题和来源网址，便于阅读与分享。
 - 通过 `table-export` 预览网页表格，再将分页结果导出为 CSV。
 - 保留表格列顺序、中文、多行单元格和空单元格，并正确转义逗号和引号。CSV 追加每行的来源页，采集摘要列出来源网址。
 - 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
@@ -23,6 +24,23 @@ export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run playwright install chromium
 ```
+
+## 将网页保存为 PDF 阅读稿
+
+`page-export` 使用 Browser Pilot 现有的 Playwright 持久化 Chromium 会话打开网页，并打印完整页面。PDF 会附上页面标题和来源网址，适合阅读与分享；命令会在终端显示生成文件的完整路径。
+
+```sh
+uv run browser-pilot page-export https://example.com/ --out results/article.pdf
+```
+
+需要登录的网页可先用同一浏览器配置完成登录，再导出。通过 `--profile` 指定配置目录，或设置 `BROWSER_PILOT_PROFILE` 复用共享配置；`--headed` 可显示 Chromium 窗口：
+
+```sh
+uv run browser-pilot page-export https://example.com/account \
+  --profile ./browser-profile --headed --out results/account.pdf
+```
+
+不指定 `--out` 时，文件保存为当前目录下的 `网页阅读稿.pdf`。运行 `uv run browser-pilot page-export --help` 可查看简体中文参数说明。
 
 ## 检查网页失效链接
 

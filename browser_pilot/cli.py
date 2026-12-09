@@ -177,6 +177,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--headless", action="store_true", help="选择和导出期间隐藏 Chromium 窗口"
     )
 
+    page_export = commands.add_parser(
+        "page-export", help="将网页保存为包含标题和来源网址的整页 PDF 阅读稿"
+    )
+    page_export.add_argument("url", metavar="网页地址", help="要导出为 PDF 的网页地址")
+    page_export.add_argument(
+        "--out", type=Path, default=Path("网页阅读稿.pdf"), metavar="PDF路径",
+        help="PDF 文件输出路径（默认：网页阅读稿.pdf）",
+    )
+    page_export.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录；也可设置 BROWSER_PILOT_PROFILE",
+    )
+    page_export.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
+    )
+
     tables = commands.add_parser(
         "tables", help="table-export 的兼容别名"
     )
@@ -771,6 +787,17 @@ def main() -> int:
             print(f"CSV 文件：{result['output']}")
             print(f"采集说明：{result['summary']}")
             print(f"停止原因：{result['stop_reason']}")
+            return 0
+        elif args.command == "page-export":
+            from .page_export.command import run_page_export
+
+            result = run_page_export(
+                args.url,
+                args.out,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            print(f"PDF 阅读稿：{result['output']}")
             return 0
         elif args.command == "tables":
             from .table_export.command import run_table_export
