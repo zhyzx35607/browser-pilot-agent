@@ -9,8 +9,12 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
+from playwright.sync_api import sync_playwright
+
+from browser_pilot.browser_session import open_browser_session, save_browser_session
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,13 +52,30 @@ def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<title>示例文章：网页阅读稿</title></head><body>"
         "<h1>示例文章：网页阅读稿</h1>"
+        "<p id='session-state'></p><script>"
+        "document.querySelector('#session-state').textContent = "
+        "document.cookie.includes('reading-session=ready') "
+        "? '现有 Playwright 会话已复用。' : '缺少 Playwright 会话。';"
+        "</script>"
         f"<main>{paragraphs}<p>页面末尾标记：整页内容已导出。</p></main>"
         "</body></html>",
         encoding="utf-8",
     )
     output_path = tmp_path / "exports" / "网页阅读稿.pdf"
+    profile_path = tmp_path / "profile"
 
     with serve_directory(web_root) as url:
+        origin = urlsplit(url)._replace(path="", query="", fragment="").geturl()
+        with sync_playwright() as playwright:
+            context = open_browser_session(playwright, profile=profile_path)
+            try:
+                context.add_cookies(
+                    [{"name": "reading-session", "value": "ready", "url": origin}]
+                )
+                save_browser_session(context, profile=profile_path)
+            finally:
+                context.close()
+
         result = subprocess.run(
             [
                 sys.executable,
@@ -65,7 +86,7 @@ def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
                 "--out",
                 str(output_path),
                 "--profile",
-                str(tmp_path / "profile"),
+                str(profile_path),
             ],
             cwd=PROJECT_ROOT,
             capture_output=True,
@@ -87,5 +108,7 @@ def test_page_export_cli_saves_a_readable_full_page_pdf(tmp_path: Path) -> None:
     ).stdout
     assert "示例文章：网页阅读稿" in extracted
     assert url in extracted
+    assert "现有 Playwright 会话已复用。" in extracted
     assert "第 30 段：用于检查整页打印的示例正文。" in extracted
     assert "页面末尾标记：整页内容已导出。" in extracted
+    assert extracted.count("\f") > 1
