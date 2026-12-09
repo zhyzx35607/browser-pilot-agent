@@ -36,7 +36,11 @@ document.querySelector('#rendered-links').append(link);
 </script>""".encode()
             status, headers = 200, {"Content-Type": "text/html; charset=utf-8"}
         elif path == "/ok":
-            status, headers, body = 200, {}, b'<main id="section">ok</main>'
+            status, headers, body = (
+                200,
+                {"Content-Type": "text/html; charset=utf-8"},
+                b'<main id="section">ok</main>',
+            )
         elif path == "/missing":
             status, headers, body = 404, {}, b"missing"
         elif path == "/login":

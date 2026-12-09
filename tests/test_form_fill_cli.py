@@ -124,7 +124,7 @@ def test_form_fill_batch_cli_previews_then_submits_each_csv_row(tmp_path: Path) 
             env=environment,
         )
         assert "数据预览：共 3 行" in preview.stdout
-        assert "姓名='林晓雨'" in preview.stdout
+        assert "full_name='林晓雨'" in preview.stdout
         assert "仅完成预览，未提交" in preview.stdout
         assert not (output_dir / "form-fill-report.json").exists()
         assert server.submission_count == 0
