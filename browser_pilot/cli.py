@@ -371,6 +371,57 @@ def build_parser() -> argparse.ArgumentParser:
     watch_remove = watch_commands.add_parser("remove", help="删除已保存的网页监控项")
     watch_remove.add_argument("name", help="已保存的监控项名称")
 
+    bookmarks = commands.add_parser(
+        "bookmark", help="收藏并重新打开浏览器会话中的网页"
+    )
+    bookmark_commands = bookmarks.add_subparsers(
+        dest="bookmark_command", required=True
+    )
+
+    bookmark_save = bookmark_commands.add_parser(
+        "save", help="收藏浏览器当前页面，可先指定起始地址"
+    )
+    bookmark_save.add_argument(
+        "--url", metavar="网页地址", help="先打开此地址；省略时可在浏览器中自行导航"
+    )
+    bookmark_save.add_argument("--note", metavar="备注", help="可选中文备注")
+    bookmark_save.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="持久化 Chromium 配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    bookmark_save.add_argument(
+        "--headless", action="store_true", help="隐藏浏览器并立即收藏（需提供 --url）"
+    )
+
+    bookmark_list = bookmark_commands.add_parser(
+        "list", help="列出当前浏览器配置中的网页收藏"
+    )
+    bookmark_list.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="持久化 Chromium 配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
+    bookmark_delete = bookmark_commands.add_parser(
+        "delete", help="删除指定网页收藏"
+    )
+    bookmark_delete.add_argument("id", metavar="书签编号", help="收藏列表中的书签编号")
+    bookmark_delete.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="持久化 Chromium 配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
+    bookmark_open = bookmark_commands.add_parser(
+        "open", help="在持久化 Chromium 会话中重新打开收藏页面"
+    )
+    bookmark_open.add_argument("id", metavar="书签编号", help="要重新打开的书签编号")
+    bookmark_open.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="持久化 Chromium 配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    bookmark_open.add_argument(
+        "--headless", action="store_true", help="隐藏浏览器并在页面加载后返回"
+    )
+
     download_links = commands.add_parser(
         "download-links", help="预览并下载网页中的文件链接"
     )
@@ -537,6 +588,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = build_parser().parse_args()
     try:
+        if args.command == "bookmark":
+            return _run_session_bookmark(args)
         if args.command == "run":
             result = run_recipe(args.recipe, url=args.url, out=args.out, headed=args.headed)
         elif args.command == "extract":
@@ -977,6 +1030,79 @@ def main() -> int:
     ) as exc:
         print(f"browser-pilot 错误：{exc}", file=sys.stderr)
         return 2
+
+
+def _run_session_bookmark(args: argparse.Namespace) -> int:
+    from playwright.sync_api import sync_playwright
+
+    from .browser_session import open_browser_session, save_browser_session
+    from .session_bookmarks import (
+        bookmark_page,
+        delete_bookmark,
+        get_bookmark,
+        list_bookmarks,
+    )
+
+    command = args.bookmark_command
+    profile = args.profile
+    if command == "list":
+        bookmarks = list_bookmarks(profile=profile)
+        if not bookmarks:
+            print("当前浏览器配置中没有网页收藏。")
+            return 0
+        for bookmark in bookmarks:
+            note = f" | 备注：{bookmark.note}" if bookmark.note else ""
+            print(
+                f"书签编号：{bookmark.id} | {bookmark.title or '（无标题）'}"
+                f" | {bookmark.url}{note}"
+            )
+        return 0
+
+    if command == "delete":
+        bookmark = delete_bookmark(args.id, profile=profile)
+        print(f"已删除网页收藏：{bookmark.id} | {bookmark.title or bookmark.url}")
+        return 0
+
+    if command == "save" and args.headless and not args.url:
+        raise ValueError("隐藏浏览器收藏时必须提供 --url")
+
+    bookmark = get_bookmark(args.id, profile=profile) if command == "open" else None
+    headed = not args.headless
+    with sync_playwright() as playwright:
+        context = open_browser_session(playwright, profile=profile, headed=headed)
+        try:
+            page = context.pages[0] if context.pages else context.new_page()
+            if command == "save":
+                if args.url:
+                    page.goto(args.url, wait_until="domcontentloaded")
+                if headed:
+                    print("请在 Chromium 中导航到要收藏的页面，然后回到此终端按 Enter 保存。", flush=True)
+                    try:
+                        input()
+                    except EOFError:
+                        raise ValueError("未收到确认输入，已取消页面收藏") from None
+                saved = bookmark_page(page, args.note, profile=profile)
+                save_browser_session(context, profile=profile)
+                print(f"书签编号：{saved.id}")
+                print(f"页面标题：{saved.title or '（无标题）'}")
+                print(f"页面网址：{saved.url}")
+                if saved.note:
+                    print(f"备注：{saved.note}")
+            else:
+                assert bookmark is not None
+                page.goto(bookmark.url, wait_until="domcontentloaded")
+                print(f"页面标题：{page.title() or bookmark.title or '（无标题）'}")
+                print(f"页面网址：{page.url}")
+                if headed:
+                    print("页面已在 Chromium 中打开；操作完成后回到此终端按 Enter 结束。", flush=True)
+                    try:
+                        input()
+                    except EOFError:
+                        pass
+                save_browser_session(context, profile=profile)
+        finally:
+            context.close()
+    return 0
 
 
 def _run_page_watch(args: argparse.Namespace) -> int:

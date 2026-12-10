@@ -64,6 +64,39 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 
 烟测会在临时目录生成 PDF 并在结束后清理；运行前需安装项目 Chromium 浏览器和 Poppler 的 `pdftotext` 命令。
 
+## 收藏浏览器会话中的页面
+
+`bookmark` 在持久化 Chromium 配置中保存页面地址、标题和可选备注。运行 `save` 后会打开真实浏览器；可以在页面中继续点击、导航或登录，停留到要收藏的页面后按 Enter 保存。省略 `--url` 时可从空白页开始导航，提供 `--url` 时则先打开指定页面。列表、删除和重新打开操作都需要使用相同的浏览器配置目录（`--profile` 或 `BROWSER_PILOT_PROFILE`），因此可以跨 CLI 调用继续使用同一批收藏。
+
+先启动仓库附带的本地链接示例站点：
+
+```sh
+python3 examples/link_check/server.py
+```
+
+在另一个终端准备并复用一个配置目录，先收藏首页，再收藏说明页：
+
+```sh
+bookmark_profile="./browser-profile"
+uv run browser-pilot bookmark save \
+  --url http://127.0.0.1:8765/ --note "链接示例首页" \
+  --profile "$bookmark_profile"
+uv run browser-pilot bookmark save \
+  --url http://127.0.0.1:8765/pages/guide.html --note "链接检查说明" \
+  --profile "$bookmark_profile"
+```
+
+浏览器会显示页面供继续操作；每次到达要保存的页面后，在运行该命令的终端按 Enter 完成收藏。随后查看列表，并将要操作的收藏 ID 原样复制到 `bookmark_id`：
+
+```sh
+uv run browser-pilot bookmark list --profile "$bookmark_profile"
+bookmark_id="从收藏列表复制的实际 ID"
+uv run browser-pilot bookmark open "$bookmark_id" --profile "$bookmark_profile"
+uv run browser-pilot bookmark delete "$bookmark_id" --profile "$bookmark_profile"
+```
+
+`open` 会在真实 Chromium 中导航到收藏地址，并保持浏览器打开以便接着操作；完成后在终端按 Enter 结束。自动化时可对带 `--url` 的 `save` 命令或 `open` 命令使用 `--headless`，此时不会显示浏览器，也不能在页面中手动导航。收藏数据保存在对应配置目录的 `session-bookmarks.json` 中；需要在多个命令间共享收藏时，请始终使用相同的 `--profile`，或统一设置 `BROWSER_PILOT_PROFILE`。
+
 ## 检查网页失效链接
 
 `check-links` 只扫描明确提供的来源页面，不会递归发现并检查整个网站。命令使用真实 Chromium 读取页面渲染后的链接，并沿用 Browser Pilot 的持久化浏览器会话。需要登录时，先在浏览器中完成登录并保存到持久化配置，再通过同一个 `--profile` 运行检查。
