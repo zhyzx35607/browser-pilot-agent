@@ -409,6 +409,39 @@ def build_parser() -> argparse.ArgumentParser:
         "--launch", action="store_true", help="在浏览器中打开生成的对比报告"
     )
 
+    annotated_capture = commands.add_parser(
+        "annotated-capture",
+        help="截取网页并添加框选、箭头和文字标注",
+        description=(
+            "在现有 Chromium 会话中截取网页，在真实浏览器编辑页添加标注，"
+            "保存带标注的 PNG 并保留原始截图。"
+        ),
+    )
+    annotated_capture.add_argument("url", nargs="?", help="要截取的网页地址；重新编辑时省略")
+    annotated_capture.add_argument(
+        "--edit", type=Path, metavar="原图PNG", help="直接打开已有原始截图继续编辑"
+    )
+    annotated_capture.add_argument(
+        "--out", type=Path, required=True, metavar="标注PNG", help="标注图片保存路径"
+    )
+    annotated_capture.add_argument(
+        "--original", type=Path, metavar="原图PNG", help="指定原始截图保存路径"
+    )
+    annotated_capture.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    annotated_capture.add_argument(
+        "--first-screen", action="store_true", help="只截取网页首屏（默认截取整页）"
+    )
+    annotated_capture.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="网页加载和截图时限（默认：30000）",
+    )
+    annotated_capture.add_argument(
+        "--headless", action="store_true", help="隐藏 Chromium 窗口（适合自动化烟测）"
+    )
+
     visual_baseline = commands.add_parser(
         "visual-baseline", help="为网页保存手机和桌面视觉基线"
     )
@@ -864,6 +897,33 @@ def main() -> int:
                     opened = False
                 if not opened:
                     print(f"无法自动打开报告，请用浏览器打开：{report}")
+            return 0
+        elif args.command == "annotated-capture":
+            from .annotated_capture.command import run_annotated_capture
+
+            if bool(args.url) == bool(args.edit):
+                raise ValueError("请提供网页地址，或单独使用 --edit 指定已有原图")
+            if args.edit and args.original:
+                raise ValueError("使用 --edit 时不需要 --original；编辑来源本身就是原图")
+            output = args.out.expanduser().resolve()
+            original = (
+                args.edit.expanduser().resolve()
+                if args.edit
+                else args.original.expanduser().resolve()
+                if args.original
+                else output.with_name(f"{output.stem}-原图.png")
+            )
+            result = run_annotated_capture(
+                args.url,
+                output_path=output,
+                original_path=original,
+                profile=args.profile,
+                full_page=not args.first_screen,
+                timeout=args.timeout,
+                headed=not args.headless,
+            )
+            print(f"原始截图：{result['original']}")
+            print(f"标注图片：{result['annotated']}")
             return 0
         elif args.command == "compare-pages":
             return _run_page_comparison(args)

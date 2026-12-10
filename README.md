@@ -312,6 +312,38 @@ uv run python scripts/smoke_screenshot_compare.py
 
 烟测结果保存在 `results/screenshot-compare-smoke/`。运行 `uv run browser-pilot screenshot-compare --help` 可查看子命令参数。该命令对比截图像素，显示可见差异，不会判断变化的语义。
 
+## 截取网页并标注重点区域
+
+`annotated-capture` 使用 Playwright 打开网页并截取画面，随后在标注编辑页中用框选、箭头和文字说明标出重点。页面会保持打开，直到点击“保存标注图”；保存后会得到带标注的 PNG，同时保留原始截图，方便之后继续编辑。
+
+```sh
+uv run browser-pilot annotated-capture https://example.com \
+  --out results/issue.png
+```
+
+默认会将原始截图保存为标注图同目录下的 `issue-原图.png`。可通过 `--original` 指定原图路径；如需复用已登录的 Chromium 会话，使用相同的 `--profile` 配置目录：
+
+```sh
+uv run browser-pilot annotated-capture https://example.com/account \
+  --out results/account-issue.png \
+  --original results/account-original.png \
+  --profile ./browser-profile
+```
+
+之后可直接重新打开原图继续标注，并将更新后的标注图保存到另一个路径：
+
+```sh
+uv run browser-pilot annotated-capture \
+  --edit results/account-original.png \
+  --out results/account-issue-updated.png
+```
+
+运行本地示例页面并通过真实 Playwright 浏览器完成截图、标注和 PNG 保存烟测：
+
+```sh
+uv run python scripts/smoke_annotated_capture.py
+```
+
 ## 保存网页视觉基线并比较改版
 
 先用 `visual-baseline` 保存网址及桌面、手机全页截图，再在页面更新后对同一基线运行 `visual-compare`。比较命令沿用基线里的视口和全页/首屏设置，生成可离线打开的 `report.html`，包含前后截图滑动对比、红色差异高亮、变化像素比例，以及图片尺寸变化提示。报告和 PNG 原图保存在输出目录中。
