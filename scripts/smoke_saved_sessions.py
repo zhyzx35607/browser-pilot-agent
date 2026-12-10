@@ -24,7 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SESSION_NAME = "smoke-login"
 
 
-def handler_for(cookie_value: str, login_completed: threading.Event):
+def handler_for(
+    cookie_value: str,
+    login_completed: threading.Event,
+    load_completed: threading.Event,
+):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, _format: str, *args: object) -> None:
             pass
@@ -60,7 +64,7 @@ def handler_for(cookie_value: str, login_completed: threading.Event):
             if self.path == "/welcome":
                 self._respond(200, "<title>Session Smoke Welcome</title><p>Signed in</p>")
                 return
-            if self.path == "/protected":
+            if self.path.startswith("/protected"):
                 try:
                     cookies = SimpleCookie(self.headers.get("Cookie", ""))
                 except Exception:
@@ -69,6 +73,8 @@ def handler_for(cookie_value: str, login_completed: threading.Event):
                 if auth_cookie is None or auth_cookie.value != cookie_value:
                     self._respond(401, "<p id='status'>Anonymous</p>")
                     return
+                if self.path == "/protected?via=cli-load":
+                    load_completed.set()
                 self._respond(
                     200,
                     "<title>Protected Page</title><p id='status'>Authenticated</p>",
@@ -200,6 +206,54 @@ def save_after_manual_login(
     return "".join(captured)
 
 
+def load_saved_session(
+    *,
+    url: str,
+    profile: Path,
+    env: dict[str, str],
+    cookie_value: str,
+    load_completed: threading.Event,
+) -> None:
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "browser_pilot.cli",
+            "session",
+            "load",
+            SESSION_NAME,
+            "--url",
+            url,
+            "--profile",
+            str(profile),
+        ],
+        cwd=ROOT,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        if not load_completed.wait(timeout=30):
+            raise RuntimeError("session load did not restore the authenticated cookie")
+        assert process.stdin is not None
+        process.stdin.write("\n")
+        process.stdin.flush()
+        output, _ = process.communicate(timeout=45)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+
+    if process.returncode:
+        raise RuntimeError(f"session load failed:\n{output}")
+    if cookie_value in output:
+        raise RuntimeError("session load output exposed the temporary smoke cookie")
+    if "已在 Chromium 中加载会话" not in output:
+        raise RuntimeError("session load did not report that the session opened")
+
+
 def listed_timestamp(output: str) -> datetime:
     match = re.search(rf"^{re.escape(SESSION_NAME)} \| (.+)$", output, re.MULTILINE)
     if not match:
@@ -215,8 +269,10 @@ def main() -> int:
         raise RuntimeError("run this real-browser smoke under xvfb-run")
     cookie_value = secrets.token_urlsafe(24)
     login_completed = threading.Event()
+    load_completed = threading.Event()
     server = ThreadingHTTPServer(
-        ("127.0.0.1", 0), handler_for(cookie_value, login_completed)
+        ("127.0.0.1", 0),
+        handler_for(cookie_value, login_completed, load_completed),
     )
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
@@ -281,6 +337,14 @@ def main() -> int:
                 cookie_value=cookie_value,
             )
 
+            load_saved_session(
+                url=f"{base_url}/protected?via=cli-load",
+                profile=profile,
+                env=env,
+                cookie_value=cookie_value,
+                load_completed=load_completed,
+            )
+
             run_cli(
                 ["session", "delete", SESSION_NAME, "--profile", str(profile)],
                 env=env,
@@ -297,6 +361,7 @@ def main() -> int:
             print(f"PASS headed manual login and session save: {SESSION_NAME}")
             print(f"PASS session list update time: {saved_at.isoformat()} (UTC)")
             print("PASS headless recipe restored the HttpOnly login cookie")
+            print("PASS session load command restored the HttpOnly login cookie")
             print("PASS session delete removed the state and left the list empty")
             print("PASS temporary cookie value was absent from all CLI output")
     finally:
