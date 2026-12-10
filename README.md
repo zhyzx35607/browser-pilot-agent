@@ -33,7 +33,7 @@ uv run python scripts/smoke_table_export.py
 
 烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出分页表格”。
 
-批量表单填写可通过下面的本地 Chromium 功能测试验证。测试先检查 CSV 预览，再提交每行数据，并核对网页反馈、行级 JSON 报告和服务端收到的记录：
+一键验收 CSV 批量表单填写：测试会启动本地原创表单站点，通过真实 CLI 先预览 CSV，再用 Chromium 逐行提交，并核对网页反馈、行级 JSON 报告和服务端收到的记录：
 
 ```sh
 uv run --extra dev pytest -q tests/test_form_fill_cli.py

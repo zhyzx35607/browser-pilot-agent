@@ -169,11 +169,21 @@ def _resolve_csv_mapping(
     if unknown_columns:
         raise ValueError("字段映射引用了不存在的 CSV 列: " + ", ".join(sorted(unknown_columns)))
     resolved: dict[str, str] = {}
+    destination_sources: dict[str, tuple[str, str]] = {}
     for header in headers:
         target = requested.get(header, header)
         if not isinstance(target, str) or not target.strip():
             raise ValueError(f"CSV 列 {header!r} 的网页字段映射不能为空")
-        resolved[header] = target.strip()
+        target = target.strip()
+        normalized_target = _normalize(target)
+        if normalized_target in destination_sources:
+            previous_target, previous_header = destination_sources[normalized_target]
+            raise ValueError(
+                f"CSV 列 {previous_header!r} 和 {header!r} "
+                f"映射到了同一个网页字段 {previous_target!r}"
+            )
+        destination_sources[normalized_target] = (target, header)
+        resolved[header] = target
     return resolved
 
 
@@ -251,6 +261,15 @@ def _submit_csv_row(
             "status": "failed",
             "error": f"网页提交返回 HTTP {navigation_response.status}",
         }
+    if navigation_response is None:
+        current_body_text = page.locator("body").inner_text().strip()
+        if current_body_text == previous_body_text.strip():
+            return {
+                "matched": matched,
+                "feedback": feedback,
+                "status": "failed",
+                "error": "网页未导航且没有可见变化，无法确认提交结果",
+            }
     return {"matched": matched, "feedback": feedback, "status": "submitted"}
 
 

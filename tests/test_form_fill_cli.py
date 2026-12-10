@@ -5,10 +5,23 @@ import threading
 from pathlib import Path
 from urllib.request import urlopen
 
+import pytest
+
 from browser_pilot.cli import build_parser
+from browser_pilot.form_fill import preview_form_fill_csv
 from examples.form_fill.server import FormHandler, FormServer
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_form_fill_preview_rejects_duplicate_destination_fields(tmp_path: Path) -> None:
+    csv_path = tmp_path / "records.csv"
+    csv_path.write_text("姓名,别名\n林晓雨,晓雨\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="映射到了同一个网页字段"):
+        preview_form_fill_csv(
+            csv_path, {"姓名": "full_name", "别名": " Full_Name "}
+        )
 
 
 def test_form_fill_cli_options() -> None:
@@ -256,3 +269,56 @@ def test_form_fill_batch_cli_reports_failed_row_and_continues(tmp_path: Path) ->
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_form_fill_batch_cli_does_not_claim_silent_submit_succeeded(
+    tmp_path: Path,
+) -> None:
+    form_path = tmp_path / "silent-form.html"
+    form_path.write_text(
+        '<!doctype html><form onsubmit="event.preventDefault()">'
+        '<label for="name">姓名</label><input id="name" name="name"></form>',
+        encoding="utf-8",
+    )
+    csv_path = tmp_path / "records.csv"
+    csv_path.write_text("姓名\n林晓雨\n", encoding="utf-8")
+    mapping_path = tmp_path / "mapping.json"
+    mapping_path.write_text(json.dumps({"姓名": "name"}), encoding="utf-8")
+    output_dir = tmp_path / "results"
+    profile = tmp_path / "profile"
+    environment = os.environ.copy()
+    environment.setdefault(
+        "UV_PROJECT_ENVIRONMENT",
+        str(Path(os.environ.get("TMPDIR", "/tmp")) / "venv"),
+    )
+
+    result = subprocess.run(
+        [
+            "uv",
+            "run",
+            "browser-pilot",
+            "form-fill-batch",
+            form_path.as_uri(),
+            "--csv",
+            str(csv_path),
+            "--mapping",
+            str(mapping_path),
+            "--profile",
+            str(profile),
+            "--out",
+            str(output_dir),
+            "--execute",
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=environment,
+    )
+
+    report = json.loads(
+        (output_dir / "form-fill-report.json").read_text(encoding="utf-8")
+    )
+    assert result.returncode == 1
+    assert report["rows"][0]["status"] == "failed"
+    assert "无法确认提交结果" in report["rows"][0]["error"]
