@@ -5,7 +5,6 @@ from threading import Thread
 
 from browser_pilot.form_fill import run_reviewable_form_fill
 
-
 PAGE = """<!doctype html>
 <html><body><form action="/submit" method="post">
   <label>Full name <input type="text" name="full_name"></label>

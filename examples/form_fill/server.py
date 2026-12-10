@@ -9,7 +9,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-
 FORM = Path(__file__).with_name("form.html").read_text(encoding="utf-8")
 
 
@@ -32,7 +31,9 @@ class FormHandler(BaseHTTPRequestHandler):
             if "form-fill-demo-session=authenticated" not in self.headers.get("Cookie", ""):
                 self.send_response(403)
                 self.end_headers()
-                self.wfile.write("请先访问 /session/start 建立示例登录状态。\n".encode("utf-8"))
+                self.wfile.write(
+                    "请先访问 /session/start 建立示例登录状态。\n".encode()
+                )
                 return
             status = "已复用此浏览器配置中的示例登录状态。"
             page = FORM.replace("%%SESSION_STATUS%%", status)

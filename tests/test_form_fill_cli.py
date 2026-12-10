@@ -310,6 +310,7 @@ def test_form_fill_batch_cli_does_not_claim_silent_submit_succeeded(
             "--execute",
         ],
         cwd=PROJECT_ROOT,
+        check=False,
         capture_output=True,
         text=True,
         timeout=120,
