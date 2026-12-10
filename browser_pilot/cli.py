@@ -283,6 +283,66 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", type=Path, default=Path("recipe.yaml"), help="任务文件输出路径"
     )
 
+    recipe_manager = commands.add_parser(
+        "recipe", help="录制、查看、执行或删除命名任务配方"
+    )
+    recipe_commands = recipe_manager.add_subparsers(
+        dest="recipe_command", required=True
+    )
+    recipe_record = recipe_commands.add_parser(
+        "record", help="录制网页操作并保存为命名配方"
+    )
+    recipe_record.add_argument("name", metavar="名称", help="配方名称")
+    recipe_record.add_argument("url", metavar="起始网址", help="录制的起始网页地址")
+    recipe_record.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="配方保存目录所用的浏览器配置，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    recipe_record.add_argument(
+        "--headless", action="store_true", help="隐藏浏览器（适合自动化录制）"
+    )
+    recipe_record.add_argument(
+        "--stop-after", type=_positive_float, metavar="秒",
+        help="到时自动结束录制并保存，适合脚本化验证",
+    )
+
+    recipe_commands.add_parser("list", help="列出已保存的命名配方").add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="配方所在的浏览器配置目录",
+    )
+
+    recipe_show = recipe_commands.add_parser("show", help="查看命名配方的步骤")
+    recipe_show.add_argument("name", metavar="名称", help="配方名称")
+    recipe_show.add_argument(
+        "--profile", type=Path, metavar="配置目录", help="配方所在的浏览器配置目录"
+    )
+
+    recipe_delete = recipe_commands.add_parser("delete", help="删除命名配方")
+    recipe_delete.add_argument("name", metavar="名称", help="配方名称")
+    recipe_delete.add_argument(
+        "--profile", type=Path, metavar="配置目录", help="配方所在的浏览器配置目录"
+    )
+
+    recipe_run = recipe_commands.add_parser("run", help="执行命名配方")
+    recipe_run.add_argument("name", metavar="名称", help="配方名称")
+    recipe_run.add_argument("--url", metavar="网页地址", help="覆盖配方首次导航地址")
+    recipe_run.add_argument(
+        "--session", metavar="名称", help="加载指定的已保存登录会话"
+    )
+    recipe_run.add_argument(
+        "--param", action="append", default=[], metavar="键=值",
+        help="替换配方中的 {{param:键}}，可重复指定",
+    )
+    recipe_run.add_argument(
+        "--out", type=Path, default=Path("results"), metavar="目录",
+        help="执行结果目录（默认：results）",
+    )
+    recipe_run.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
+    recipe_run.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="配方和浏览器会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
     compare = commands.add_parser(
         "compare-pages", help="对比网页截图并生成离线视觉报告"
     )
@@ -699,6 +759,8 @@ def main() -> int:
             return _run_session_bookmark(args)
         if args.command == "session":
             return _run_saved_session(args)
+        if args.command == "recipe":
+            return _run_named_recipe_command(args)
         if args.command == "run":
             result = run_recipe(
                 args.recipe,
@@ -1186,6 +1248,85 @@ def main() -> int:
         return 2
 
 
+def _run_named_recipe_command(args: argparse.Namespace) -> int:
+    from .recipe_recorder import RecipeStore, run_named_recipe
+
+    store = RecipeStore(args.profile)
+    if args.recipe_command == "list":
+        recipes = store.list()
+        if not recipes:
+            print("当前浏览器配置中没有已保存的任务配方。")
+            return 0
+        for recipe in recipes:
+            print(
+                f"{recipe.name} | {recipe.step_count} 步 | "
+                f"更新于 {recipe.updated_at.astimezone().strftime('%Y-%m-%d %H:%M:%S')}"
+            )
+        return 0
+
+    if args.recipe_command == "record":
+        from .recorder.session import capture_session
+
+        path = store.path_for(args.name)
+        captured = capture_session(
+            args.url,
+            path,
+            headed=not args.headless,
+            stop_after=args.stop_after,
+            recipe_name=args.name,
+        )
+        recipe = store.get(args.name)
+        saved = store.save(args.name, recipe)
+        print(f"已保存任务配方：{saved.name}（{saved.step_count} 步）")
+        print(f"配方文件：{saved.path}")
+        for index, action in enumerate(captured["actions"], start=1):
+            print(f"{index}. {action['description']}")
+        return 0
+
+    if args.recipe_command == "show":
+        recipe = store.get(args.name)
+        print(f"任务配方：{recipe.get('name', args.name)}")
+        print(json.dumps(recipe["steps"], ensure_ascii=False, indent=2))
+        return 0
+
+    if args.recipe_command == "delete":
+        removed = store.delete(args.name)
+        print(f"已删除任务配方：{removed.name}")
+        return 0
+
+    if args.recipe_command == "run":
+        params = _parse_recipe_params(args.param)
+        result = run_named_recipe(
+            args.name,
+            profile=args.profile,
+            url=args.url,
+            params=params,
+            out=args.out,
+            headed=args.headed,
+            session=args.session,
+        )
+        print(f"任务配方已完成：{result['recipe']}")
+        for step in result.get("step_results", []):
+            print(f"{step['step']}. {step['result']}")
+        if result.get("extracted"):
+            print("提取结果：")
+            print(json.dumps(result["extracted"], ensure_ascii=False, indent=2))
+        print(f"执行报告：{result['report']}")
+        return 0
+
+    raise ValueError(f"未知配方命令：{args.recipe_command}")
+
+
+def _parse_recipe_params(values: list[str]) -> dict[str, str]:
+    params: dict[str, str] = {}
+    for value in values:
+        name, separator, content = value.partition("=")
+        if not separator or not name.strip():
+            raise ValueError(f"参数格式须为 键=值：{value}")
+        params[name.strip()] = content
+    return params
+
+
 def _run_saved_session(args: argparse.Namespace) -> int:
     from playwright.sync_api import sync_playwright
 
@@ -1507,6 +1648,16 @@ def _positive_int(value: str) -> int:
         raise argparse.ArgumentTypeError("请输入正整数") from exc
     if parsed < 1:
         raise argparse.ArgumentTypeError("数值须为正整数")
+    return parsed
+
+
+def _positive_float(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("请输入正数") from exc
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError("数值须为正数")
     return parsed
 
 

@@ -1,4 +1,4 @@
-"""Serve a local form for trying the Browser Pilot recorder."""
+"""启动用于试用 Browser Pilot 配方录制的本地表单。"""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from urllib.parse import parse_qs
 
 
 PAGE = """<!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Browser Pilot recorder fixture</title>
+  <title>Browser Pilot 配方录制示例</title>
   <style>
     body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 42rem; padding: 0 1rem; }
     label { display: block; margin: 1rem 0; }
@@ -25,19 +25,19 @@ PAGE = """<!doctype html>
 </head>
 <body>
   <main>
-    <h1>Project request</h1>
+    <h1>项目申请</h1>
     <form action="/submit" method="post">
-      <label>Name <input name="name" autocomplete="name" required></label>
-      <label>Email <input name="email" type="email" autocomplete="email" required></label>
-      <label>Category
+      <label>姓名 <input name="name" autocomplete="name" required></label>
+      <label>邮箱 <input name="email" type="email" autocomplete="email" required></label>
+      <label>类别
         <select name="category" required>
-          <option value="">Choose a category</option>
-          <option value="research">Research</option>
-          <option value="support">Support</option>
+          <option value="">请选择类别</option>
+          <option value="research">研究</option>
+          <option value="support">支持</option>
         </select>
       </label>
-      <label>Details <textarea name="details" rows="4" required></textarea></label>
-      <button type="submit">Send request</button>
+      <label>详情 <textarea name="details" rows="4" required></textarea></label>
+      <button type="submit">提交申请</button>
     </form>
   </main>
 </body>
@@ -72,10 +72,10 @@ def make_handler(receipt_path: Path) -> type[BaseHTTPRequestHandler]:
             value = html.escape(submission.get("details", ""))
             category = html.escape(submission.get("category", ""))
             body = (
-                "<!doctype html><html lang='en'><meta charset='utf-8'>"
-                "<title>Request received</title><main>"
-                "<h1 id='confirmation'>Request received</h1>"
-                f"<p>Category: <span id='submitted-category'>{category}</span></p>"
+                "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
+                "<title>申请已收到</title><main>"
+                "<h1 id='confirmation'>申请已收到</h1>"
+                f"<p>类别：<span id='submitted-category'>{category}</span></p>"
                 f"<p id='submitted-value'>{value}</p>"
                 "</main></html>"
             ).encode("utf-8")
@@ -92,24 +92,24 @@ def make_handler(receipt_path: Path) -> type[BaseHTTPRequestHandler]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Serve the Browser Pilot recorder form fixture")
-    parser.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8765, help="port (default: 8765, use 0 for an available port)")
+    parser = argparse.ArgumentParser(description="启动 Browser Pilot 配方录制示例表单站点")
+    parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认：127.0.0.1）")
+    parser.add_argument("--port", type=int, default=8765, help="端口（默认：8765，使用 0 可自动分配）")
     parser.add_argument(
         "--out",
         type=Path,
         default=Path("results/recorder-fixture/submission.json"),
-        help="where the accepted form values are written",
+        help="表单字段的保存路径",
     )
     args = parser.parse_args()
     receipt_path = args.out.resolve()
     server = ThreadingHTTPServer((args.host, args.port), make_handler(receipt_path))
-    print(f"Fixture ready at http://{args.host}:{server.server_port}/")
-    print(f"Submitted values will be saved to {receipt_path}")
+    print(f"示例站已启动：http://{args.host}:{server.server_port}/")
+    print(f"表单字段将保存到：{receipt_path}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("Stopping fixture server")
+        print("正在停止示例站")
     finally:
         server.server_close()
 

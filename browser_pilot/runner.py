@@ -59,6 +59,7 @@ def run_recipe(
     output_file: str | Path | None = None,
     session: str | None = None,
     profile: str | Path | None = None,
+    params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
     recipe = load_recipe(recipe_path)
@@ -105,7 +106,8 @@ def run_recipe(
             try:
                 page = context.new_page()
                 for index, step in enumerate(recipe["steps"], start=1):
-                    action, config = next(iter(step.items()))
+                    action, raw_config = next(iter(step.items()))
+                    config = _substitute_params(raw_config, params or {}, index)
                     if action == "navigate":
                         original_target = str(config.get("url", ""))
                         target = original_target
@@ -252,6 +254,17 @@ def run_recipe(
         "extracted": extracted,
         "extraction_stats": extraction_stats,
         "extraction_counts": extraction_counts,
+        "steps": step_reports,
+        "step_results": [
+            {
+                "step": index,
+                "action": next(iter(step)),
+                "result": report.removeprefix(f"{index}. "),
+            }
+            for index, (step, report) in enumerate(
+                zip(recipe["steps"], step_reports), start=1
+            )
+        ],
         "screenshot": str(final_screenshot) if final_screenshot is not None else None,
         "artifacts": [str(output_dir / artifact) for artifact in artifacts],
         "report": str(report_path),
@@ -597,3 +610,29 @@ def _substitute_url(target: str, url: str | None) -> str:
     if url is None:
         return target
     return target.replace("{{url}}", url)
+
+
+_PARAMETER = re.compile(r"\{\{param:([^\W\d][\w.-]*)\}\}")
+
+
+def _substitute_params(value: Any, params: dict[str, Any], index: int) -> Any:
+    """Replace ``{{param:name}}`` in recipe values, preserving non-string types."""
+    if isinstance(value, dict):
+        return {
+            key: _substitute_params(item, params, index)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_substitute_params(item, params, index) for item in value]
+    if not isinstance(value, str):
+        return value
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in params:
+            raise RecipeError(
+                f"Step {index} requires parameter {name!r}; pass it with --param {name}=value"
+            )
+        return str(params[name])
+
+    return _PARAMETER.sub(replace, value)

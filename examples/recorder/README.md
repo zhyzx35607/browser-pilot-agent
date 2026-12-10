@@ -1,8 +1,8 @@
-# Record and replay a form
+# 录制并重放网页表单
 
-This local fixture accepts a project request and writes the submitted fields to `results/recorder-fixture/submission.json`. It uses only Python's standard library and binds to localhost.
+这个本地示例站接收项目申请表单，并把收到的字段保存到 `results/recorder-fixture/submission.json`。服务只用 Python 标准库并绑定到本机回环地址。
 
-Install Browser Pilot and Chromium if needed.
+先安装 Browser Pilot 和 Chromium（已安装可跳过）：
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
@@ -10,37 +10,44 @@ uv sync
 uv run playwright install chromium
 ```
 
-Start the fixture in one terminal.
+在一个终端启动示例站：
 
 ```sh
-python3 examples/recorder/server.py --out examples/recorder/results/submission.json
+python3 examples/recorder/server.py
 ```
 
-In another terminal, start a headed recording session at the printed local URL and save the recipe as `examples/recorder/form.yaml`.
+在另一个终端用统一的浏览器配置目录录制配方。录制会启动可见 Chromium，并在网页旁打开步骤面板：
 
 ```sh
-uv run browser-pilot record http://127.0.0.1:8765 --output examples/recorder/form.yaml
+export BROWSER_PILOT_PROFILE="./browser-profile"
+uv run browser-pilot recipe record 表单申请 http://127.0.0.1:8765/
 ```
 
-In Chromium, enter `Morgan Example` as the name, `morgan@example.test` as the email, choose **Research**, enter `A recipe recorded from a real browser session.` in Details, then click **Send request**. Finish the recording with the key shown by the recorder. Review the captured steps in the terminal summary, then open the YAML and add the following actions after the recorded submit click. These export the confirmation screenshot and the submitted text value when the recipe is replayed.
+在网页中填写姓名、邮箱、类别和详情，然后点击“提交申请”。确认页显示提交内容后，将鼠标悬停在内容上并按 `Ctrl+Shift+E`，把文本提取步骤加入配方。步骤面板中的各项配置可直接编辑，也可删除不需要的步骤。要让运行时接收新值，将对应输入步骤的 `value` 改为参数表达式；例如姓名改为 `{{param:姓名}}`，详情改为 `{{param:详情}}`。保存后关闭浏览器。
 
-```yaml
-  - wait-for:
-      selector: "#confirmation"
-  - screenshot:
-      name: submitted-form
-      full_page: true
-  - extract:
-      name: submitted-value
-      selector: "#submitted-value"
-      fields:
-        value: text
-```
-
-Replay the editable recipe.
+查看已保存配方和步骤：
 
 ```sh
-uv run browser-pilot run examples/recorder/form.yaml --out examples/recorder/results
+uv run browser-pilot recipe list
+uv run browser-pilot recipe show 表单申请
 ```
 
-Check `examples/recorder/results/submission.json` for the values received by the fixture. It should contain the recorded name, email, category, and details. The replay folder contains `submitted-form.png`, `submitted-value.json`, and a run report. Edit `form.yaml` before replay to change selectors, values, waits, screenshots, or extraction fields.
+使用另一组字段重新运行，并覆盖起始网址。`--param` 可以重复指定：
+
+```sh
+uv run browser-pilot recipe run 表单申请 \
+  --url http://127.0.0.1:8765/ \
+  --param 姓名="林青" \
+  --param 邮箱=lin@example.test \
+  --param 类别=research \
+  --param 详情="由已保存配方重复提交的申请。" \
+  --out examples/recorder/results
+```
+
+终端会显示每一步的执行结果，输出目录会保存运行报告；示例站的 `results/recorder-fixture/submission.json` 则记录服务器实际收到的字段。检查完可删除配方：
+
+```sh
+uv run browser-pilot recipe delete 表单申请
+```
+
+命名配方保存在浏览器配置目录的 `recipes/` 子目录中。也可在每条 `recipe` 命令上使用 `--profile ./browser-profile` 指定相同目录。旧式可编辑 YAML 录制仍可使用 `browser-pilot record URL --output recipe.yaml`，并通过 `browser-pilot run recipe.yaml` 执行。

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import sync_playwright
 
 from .serialization import serialize_recipe
+from .studio import EDITOR_SCRIPT, edited_steps
 
 _CAPTURE_SCRIPT = r"""
 (() => {
@@ -102,12 +104,17 @@ _CAPTURE_SCRIPT = r"""
     });
   }
 
+  const isStudioEvent = event => event.composedPath().some(target =>
+    target instanceof Element && target.hasAttribute("data-browser-pilot-studio")
+  );
+
   document.addEventListener("click", event => {
-    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (isStudioEvent(event) || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     send("click", targetFor(event));
   }, true);
 
   document.addEventListener("change", event => {
+    if (isStudioEvent(event)) return;
     const element = targetFor(event);
     if (!element) return;
     if (element instanceof HTMLSelectElement) {
@@ -126,9 +133,10 @@ _CAPTURE_SCRIPT = r"""
   }, true);
 
   document.addEventListener("keydown", event => {
+    if (isStudioEvent(event)) return;
     if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
     const key = event.key.toLowerCase();
-    if (!["s", "w", "a"].includes(key)) return;
+    if (!["s", "w", "a", "e"].includes(key)) return;
     event.preventDefault();
     event.stopPropagation();
     if (key === "s") {
@@ -141,6 +149,8 @@ _CAPTURE_SCRIPT = r"""
     if (!active) return;
     if (key === "w") {
       send("wait-for", active, { state: "visible" });
+    } else if (key === "e") {
+      send("extract", active);
     } else {
       const text = (active.innerText || active.value || "").trim().replace(/\s+/g, " ").slice(0, 300);
       send("assert", active, text ? { text } : { visible: true });
@@ -171,15 +181,19 @@ def capture_session(
     url: str,
     output_path: str | Path,
     headed: bool = True,
+    stop_after: float | None = None,
+    recipe_name: str | None = None,
 ) -> dict[str, Any]:
     """Open a headed browser, record interactions, and save the recipe on close.
 
-    Ctrl+Shift+S captures a screenshot, Ctrl+Shift+W records a visible-element
-    wait, and Ctrl+Shift+A records a text or visibility assertion.
+    The in-page editor shows and saves recorded steps. Ctrl+Shift+S captures a
+    screenshot, Ctrl+Shift+W records a visible-element wait, Ctrl+Shift+A
+    records an assertion, and Ctrl+Shift+E extracts text from the active or
+    hovered element. ``stop_after`` is useful for scripted smoke recordings.
     """
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    recipe_name = path.stem
+    recipe_name = recipe_name or path.stem
     steps: list[dict[str, Any]] = []
     screenshots: list[str] = []
     screenshot_number = 0
@@ -187,6 +201,17 @@ def capture_session(
     def append(action: str, config: dict[str, Any], description: str) -> None:
         config["description"] = description
         steps.append({action: config})
+        render_steps()
+
+    def render_steps() -> None:
+        try:
+            page.evaluate(
+                "steps => window.__browserPilotRenderSteps?.(steps)", steps
+            )
+        except Exception:
+            # Full navigations briefly replace the document; DOMContentLoaded
+            # below renders the current steps in the newly injected editor.
+            pass
 
     def append_navigation(target: str) -> None:
         if steps:
@@ -196,8 +221,27 @@ def capture_session(
         append(
             "navigate",
             {"url": target, "wait_until": "domcontentloaded"},
-            f"Navigate to {target}",
+            f"打开页面：{target}",
         )
+
+    def save_recipe() -> None:
+        temporary_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary_file:
+                temporary_path = Path(temporary_file.name)
+                temporary_file.write(serialize_recipe(recipe_name, steps))
+            temporary_path.chmod(0o600)
+            temporary_path.replace(path)
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     def on_record(source: dict[str, Any], event: dict[str, Any]) -> None:
         nonlocal screenshot_number
@@ -211,9 +255,10 @@ def capture_session(
             name = f"{recipe_name}-recorded-{screenshot_number:03d}.png"
             screenshot_path = path.parent / name
             page.screenshot(path=str(screenshot_path), full_page=True)
+            screenshot_path.chmod(0o600)
             screenshots.append(str(screenshot_path))
-            append("screenshot", {"name": name, "full_page": True}, "Capture a full-page screenshot")
-            print(f"Captured {screenshot_path}")
+            append("screenshot", {"name": name, "full_page": True}, "截取整页截图")
+            print(f"已截取整页截图：{screenshot_path}")
             return
 
         if event_type == "navigate":
@@ -228,48 +273,74 @@ def capture_session(
         if isinstance(candidates, list) and candidates:
             config["selector_candidates"] = [str(candidate) for candidate in candidates[:4]]
         if event_type == "click":
-            append("click", config, f"Click {label!r}")
+            append("click", config, f"点击“{label}”")
         elif event_type == "fill":
             config["value"] = event.get("value", "")
-            append("fill", config, f"Fill {label!r}")
+            append("fill", config, f"填写“{label}”")
         elif event_type == "select":
             config["value"] = event.get("value", "")
-            append("select", config, f"Select an option in {label!r}")
+            append("select", config, f"选择“{label}”")
+        elif event_type == "extract":
+            config["name"] = f"text-{len(steps) + 1}"
+            config["fields"] = {"text": "text"}
+            append("extract", config, f"提取“{label}”文本")
         elif event_type == "wait-for":
             config["state"] = str(event.get("state") or "visible")
-            append("wait-for", config, f"Wait for {label!r} to be visible")
+            append("wait-for", config, f"等待“{label}”显示")
         elif event_type == "assert":
             if event.get("text"):
                 config["text"] = str(event["text"])
-                append("assert", config, f"Assert text on {label!r}")
+                append("assert", config, f"验证“{label}”包含指定文本")
             else:
                 config["visible"] = bool(event.get("visible", True))
-                append("assert", config, f"Assert {label!r} is visible")
+                append("assert", config, f"验证“{label}”已显示")
+
+    def on_edit(source: dict[str, Any], raw_steps: str) -> None:
+        steps[:] = edited_steps(raw_steps)
+
+    def on_save(source: dict[str, Any], raw_steps: str) -> dict[str, str]:
+        try:
+            steps[:] = edited_steps(raw_steps)
+            save_recipe()
+            return {"saved": str(path)}
+        except (TypeError, ValueError) as exc:
+            return {"error": str(exc)}
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not headed)
         page = browser.new_page()
         page.expose_binding("__browserPilotRecord", on_record)
+        page.expose_binding("__browserPilotEdit", on_edit)
+        page.expose_binding("__browserPilotSave", on_save)
         page.add_init_script(_CAPTURE_SCRIPT)
+        page.add_init_script(EDITOR_SCRIPT)
         page.goto(url, wait_until="domcontentloaded")
         append_navigation(page.url)
+
+        def on_domcontentloaded() -> None:
+            render_steps()
+
+        page.on("domcontentloaded", on_domcontentloaded)
         page.on(
             "framenavigated",
             lambda frame: append_navigation(frame.url) if frame == page.main_frame else None,
         )
 
-        print(f"Recording at {page.url}")
-        print("Use Ctrl+Shift+S for screenshot, Ctrl+Shift+W for wait, Ctrl+Shift+A for assertion.")
-        print("Close the browser window or press Ctrl+C to save the recipe.")
+        print(f"正在录制：{page.url}")
+        print("编辑面板可修改或删除步骤并保存；快捷键：Ctrl+Shift+E 提取文本，Ctrl+Shift+A 添加验证。")
+        print("关闭浏览器窗口或按 Ctrl+C 保存配方。")
+        import time
+
+        deadline = time.monotonic() + stop_after if stop_after is not None else None
         try:
-            while not page.is_closed():
-                page.wait_for_timeout(250)
+            while not page.is_closed() and (deadline is None or time.monotonic() < deadline):
+                page.wait_for_timeout(100 if deadline is None else min(100, max(1, int((deadline - time.monotonic()) * 1000))))
         except KeyboardInterrupt:
             pass
         finally:
             browser.close()
 
-    path.write_text(serialize_recipe(recipe_name, steps), encoding="utf-8")
+    save_recipe()
     return {
         "recipe": str(path),
         "actions": [
