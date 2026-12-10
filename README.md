@@ -397,32 +397,39 @@ uv run browser-pilot form-fill-batch https://example.com/request \
   --profile ./browser-profile --headed --out results
 ```
 
-仓库附带本地原创表单和 CSV，可在一个终端启动示例站，再用真实 CLI 先预览、后提交并核对行级结果：
+仓库附带原创本地表单和 CSV，可先预览三条映射记录，再用真实 CLI 逐条提交并核对行级报告。先在一个终端启动示例站：
 
 ```sh
 python3 examples/form_fill/server.py
 ```
 
-在另一个终端使用持久化浏览器配置访问 `/session/start`，建立示例登录状态：
+在另一个终端为示例登录状态准备持久化浏览器配置。`/session/start` 会设置本地示例 Cookie 并跳转到表单；后续预览和提交均使用同一个配置目录：
 
 ```sh
+form_profile="results/form-fill-profile"
 uv run browser-pilot inspect-form http://127.0.0.1:8765/session/start \
-  --output /tmp/form-fields.json --profile ./browser-profile
+  --output results/form-fields.json --profile "$form_profile"
 ```
+
+先运行预览命令。它只读取 CSV 并显示列映射和逐行填写值，不会打开浏览器、建立会话或提交数据：
 
 ```sh
 uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
   --csv examples/form_fill/sample.csv \
   --mapping examples/form_fill/mapping.json \
-  --profile ./browser-profile --out results/form-fill
+  --profile "$form_profile" --out results/form-fill
+```
 
+核对预览后，添加 `--execute` 才会调用 Chromium 提交每行数据：
+
+```sh
 uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
   --csv examples/form_fill/sample.csv \
   --mapping examples/form_fill/mapping.json \
-  --profile ./browser-profile --execute --out results/form-fill
+  --profile "$form_profile" --execute --out results/form-fill
 ```
 
-本地示例的服务端会记录每条提交并显示网页反馈，完整操作与检查方法见 [`examples/form_fill/README.md`](examples/form_fill/README.md)。
+终端会逐行显示提交状态和网页反馈；`results/form-fill/form-fill-report.json` 保存每行原始值、字段匹配、网页反馈及失败原因。失败行仍保留在报告中，可将其原始值整理到新的 CSV 后补交。示例服务端的 `/status.json` 和 `/submissions.json` 可核对实际收到的记录，完整步骤见 [`examples/form_fill/README.md`](examples/form_fill/README.md)。
 
 `download-links` 可预览并下载页面附件。`watch` 保存页面区域的文本基线并检查后续变化。`compare-pages` 生成两张页面截图的离线对比报告。各命令的参数说明可通过 `uv run browser-pilot --help` 和 `uv run browser-pilot 命令 --help` 查看。
 
