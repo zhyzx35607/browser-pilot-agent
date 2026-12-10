@@ -56,7 +56,7 @@ uv run browser-pilot page-export https://example.com/account \
 
 不指定 `--out` 时，文件保存为当前目录下的 `网页阅读稿.pdf`。运行 `uv run browser-pilot page-export --help` 可查看简体中文参数说明。
 
-可用仓库附带的本地文章页实跑 CLI，并检查 PDF 中的标题、来源网址、页面末尾正文和输出位置：
+这项烟测会启动本地示例文章站点，通过真实 CLI 打开网页并生成 PDF，再检查文件可读取、页面标题、来源网址、页面末尾正文和终端显示的输出位置：
 
 ```sh
 uv run --extra dev pytest -q tests/test_page_export_cli.py

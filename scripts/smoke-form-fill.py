@@ -98,7 +98,7 @@ def main() -> None:
             template = json.loads(values_path.read_text(encoding="utf-8"))
             if set(template) != EXPECTED_FIELDS:
                 raise RuntimeError(f"inspect-form found unexpected fields: {template}")
-            if "项目类型 (select)" not in inspect_output:
+            if "项目类型 (select-one)" not in inspect_output:
                 raise RuntimeError(
                     f"inspect-form did not list the select field:\n{inspect_output}"
                 )
