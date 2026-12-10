@@ -6,8 +6,8 @@ from __future__ import annotations
 import functools
 import os
 import re
-import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -25,13 +25,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 def cli_prefix() -> list[str]:
-    uv = shutil.which("uv")
-    if uv:
-        return [uv, "run", "--project", str(ROOT), "browser-pilot"]
-    cli = shutil.which("browser-pilot")
-    if cli:
-        return [cli]
-    raise RuntimeError("找不到 browser-pilot 和 uv，无法运行命令行冒烟验证")
+    return [sys.executable, "-m", "browser_pilot.cli"]
 
 
 def run_cli(prefix: list[str], args: list[str], env: dict[str, str]) -> str:
@@ -68,7 +62,6 @@ def main() -> int:
         tmpdir.mkdir()
         env = os.environ.copy()
         env["TMPDIR"] = str(tmpdir)
-        env["UV_PROJECT_ENVIRONMENT"] = str(tmpdir / "venv")
         profile = work / "chromium-profile"
 
         handler = functools.partial(QuietHandler, directory=str(EXAMPLE))
@@ -109,9 +102,19 @@ def main() -> int:
                 if url not in listing or note not in listing or bookmark not in listing:
                     raise RuntimeError(f"收藏列表缺少页面、备注或编号：\n{listing}")
 
+            selected_line = next(
+                (line for line in listing.splitlines() if urls[1] in line), None
+            )
+            selected_id = re.search(r"书签编号：([^\s]+)", selected_line or "")
+            if not selected_id or selected_id.group(1) != saved_ids[1]:
+                raise RuntimeError(f"无法从收藏列表选择第二页：\n{listing}")
+
             reopened = run_cli(
                 prefix,
-                ["bookmark", "open", saved_ids[1], "--profile", str(profile), "--headless"],
+                [
+                    "bookmark", "open", selected_id.group(1),
+                    "--profile", str(profile), "--headless",
+                ],
                 env,
             )
             expected_title = "会话收藏示例页二"

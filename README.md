@@ -97,6 +97,14 @@ uv run browser-pilot bookmark delete "$bookmark_id" --profile "$bookmark_profile
 
 `open` 会在真实 Chromium 中导航到收藏地址，并保持浏览器打开以便接着操作；完成后在终端按 Enter 结束。自动化时可对带 `--url` 的 `save` 命令或 `open` 命令使用 `--headless`，此时不会显示浏览器，也不能在页面中手动导航。收藏数据保存在对应配置目录的 `session-bookmarks.json` 中；需要在多个命令间共享收藏时，请始终使用相同的 `--profile`，或统一设置 `BROWSER_PILOT_PROFILE`。
 
+可用一条命令启动本地示例网页，并通过真实 Playwright Chromium 运行收藏、列表和重新打开流程：
+
+```sh
+uv run python scripts/smoke_session_bookmarks.py
+```
+
+脚本会收藏两个本地页面并填写中文备注，核对列表中的页面地址、备注和编号，再重新打开第二页并确认到达目标页面。
+
 ## 检查网页失效链接
 
 `check-links` 只扫描明确提供的来源页面，不会递归发现并检查整个网站。命令使用真实 Chromium 读取页面渲染后的链接，并沿用 Browser Pilot 的持久化浏览器会话。需要登录时，先在浏览器中完成登录并保存到持久化配置，再通过同一个 `--profile` 运行检查。
