@@ -48,6 +48,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
+    run.add_argument(
+        "--session", metavar="名称", help="加载指定的已保存登录会话"
+    )
+    run.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="指定已保存会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
 
     form_fill = commands.add_parser(
         "form-fill", help="根据一条 JSON 或 CSV 记录填写网页表单"
@@ -142,6 +149,13 @@ def build_parser() -> argparse.ArgumentParser:
     extract.add_argument("--url", help="覆盖任务中的首次导航地址")
     extract.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
+    )
+    extract.add_argument(
+        "--session", metavar="名称", help="加载指定的已保存登录会话"
+    )
+    extract.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="指定已保存会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
     )
 
     edit = commands.add_parser(
@@ -465,6 +479,54 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bookmark_open.add_argument(
         "--headless", action="store_true", help="隐藏浏览器并在页面加载后返回"
+    )
+
+    sessions = commands.add_parser(
+        "session", help="保存、查看、加载或删除命名浏览器登录会话"
+    )
+    session_commands = sessions.add_subparsers(
+        dest="session_command", required=True
+    )
+
+    session_save = session_commands.add_parser(
+        "save", help="打开浏览器手动登录并保存会话"
+    )
+    session_save.add_argument("name", metavar="名称", help="要保存的会话名称")
+    session_save.add_argument(
+        "--url", metavar="网页地址", help="打开指定网页；省略时可在浏览器中自行导航"
+    )
+    session_save.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="会话保存目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
+    session_list = session_commands.add_parser(
+        "list", help="列出已保存的会话及最后更新时间"
+    )
+    session_list.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
+    session_load = session_commands.add_parser(
+        "load", help="在浏览器中加载已保存的会话"
+    )
+    session_load.add_argument("name", metavar="名称", help="要加载的会话名称")
+    session_load.add_argument(
+        "--url", metavar="网页地址", help="加载会话后打开指定网页"
+    )
+    session_load.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
+    session_delete = session_commands.add_parser(
+        "delete", help="删除已保存的会话"
+    )
+    session_delete.add_argument("name", metavar="名称", help="要删除的会话名称")
+    session_delete.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
     )
 
     download_links = commands.add_parser(

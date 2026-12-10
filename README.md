@@ -12,6 +12,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
+- 将手工登录后的 Playwright Cookie 与本地存储保存为命名会话，查看更新时间，并在后续任务中恢复登录状态。
 - 保存桌面与手机视觉基线，改版后生成含滑动对比和差异高亮的离线报告。
 - 提供 JSON/CSV 表单填写；批量填写支持列映射、提交前预览和逐行结果报告，另有附件下载、页面监控，以及网页截图保存和差异对比命令。
 
@@ -63,6 +64,34 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 ```
 
 烟测会在临时目录生成 PDF 并在结束后清理；运行前需安装项目 Chromium 浏览器和 Poppler 的 `pdftotext` 命令。
+
+## 保存并复用已登录会话
+
+`session save` 会启动真实 Playwright Chromium。你可以在打开的浏览器中手工登录，完成后回到终端按 Enter，Browser Pilot 会将当前 Cookie 和本地存储保存为命名会话。之后可列出会话和最后更新时间、重新打开会话检查登录状态，或让 YAML 浏览任务直接加载该会话。
+
+以下示例使用独立浏览器配置目录。所有会话命令和后续任务都设置相同的 `BROWSER_PILOT_PROFILE`，以便找到同一份会话数据：
+
+```sh
+export BROWSER_PILOT_PROFILE="./browser-profile"
+
+# 打开登录页，在 Chromium 中完成登录后回到终端按 Enter 保存
+uv run browser-pilot session save 工作账号 --url https://example.com/login
+
+# 查看已有会话名称和最后更新时间
+uv run browser-pilot session list
+
+# 用已保存状态重新打开账户页，确认网站仍保持登录
+uv run browser-pilot session load 工作账号 --url https://example.com/account
+
+# 运行 YAML 浏览任务时恢复该会话
+uv run browser-pilot run recipes/account.yml --session 工作账号 \
+  --profile "$BROWSER_PILOT_PROFILE" --out results/account
+
+# 不再需要时删除会话
+uv run browser-pilot session delete 工作账号
+```
+
+也可以在 `session save`、`session list`、`session load`、`session delete` 和 `run` 命令上使用 `--profile` 指定配置目录。会话状态按 Playwright `storage_state` 格式保存在该配置目录的 `saved_sessions/` 子目录中。运行任务时使用相同的配置目录可加载该目录中的命名会话。
 
 ## 收藏浏览器会话中的页面
 
