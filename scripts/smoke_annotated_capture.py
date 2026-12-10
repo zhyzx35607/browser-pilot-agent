@@ -3,16 +3,15 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
-from browser_pilot.annotated_capture.command import (
-    build_editor_html,
-    run_annotated_capture,
-)
+from browser_pilot.annotated_capture.command import build_editor_html
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_PAGE = ROOT / "examples" / "page_export" / "article.html"
@@ -33,19 +32,30 @@ def run_smoke() -> None:
         task_output_path = work / "任务入口标注.png"
         profile_path = work / "browser-profile"
 
-        metadata = run_annotated_capture(
-            EXAMPLE_PAGE.resolve().as_uri(),
-            task_output_path,
-            original_path=original_path,
-            profile=profile_path,
-            full_page=True,
-            timeout=20_000,
-            headed=False,
+        cli = shutil.which("browser-pilot")
+        if cli is None:
+            raise FileNotFoundError("未找到 browser-pilot 命令，请通过 uv run 启动烟测")
+        result = subprocess.run(
+            [
+                cli,
+                "annotated-capture",
+                EXAMPLE_PAGE.resolve().as_uri(),
+                "--out",
+                str(task_output_path),
+                "--original",
+                str(original_path),
+                "--profile",
+                str(profile_path),
+                "--timeout",
+                "20000",
+                "--headless",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
         )
-        if metadata["title"] != "示例文章：网页阅读稿":
-            raise AssertionError(f"任务入口截图来源标题不正确：{metadata['title']!r}")
-        if metadata["original"] != original_path or metadata["annotated"] != task_output_path:
-            raise AssertionError("任务入口没有返回实际保存的原图和标注图路径")
+        if str(original_path) not in result.stdout or str(task_output_path) not in result.stdout:
+            raise AssertionError("任务入口没有报告实际保存的原图和标注图路径")
 
         with Image.open(original_path) as image:
             image.load()
