@@ -758,7 +758,7 @@ _DISCOVERY_METADATA = """element => {
   return {
     label: label.trim(), group_label: groupLabel,
     name: element.getAttribute('name') || '', id: element.id || '',
-    type: (element.getAttribute('type') || '').toLowerCase(),
+    type: element.type.toLowerCase(),
     value: element.value || '', tag: element.tagName.toLowerCase(),
     options, multiple: element.multiple === true,
     form_index: element.form ? Array.from(document.forms).indexOf(element.form) : -1
