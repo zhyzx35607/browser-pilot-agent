@@ -1,7 +1,8 @@
-"""Exercise inspect-form and reviewable fill-form against the local example."""
+"""Exercise form inspection, review, and CSV submission against a local form."""
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import shutil
@@ -9,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import csv
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -268,7 +268,7 @@ def main() -> None:
                 != "提交成功：后续成功记录，需求已记录"
             ):
                 raise RuntimeError(f"The later row did not capture its page feedback: {recovery_report}")
-            if "第 3 行：已提交（submitted）" not in recovery_output:
+            if "第 2 行：已提交（submitted）" not in recovery_output:
                 raise RuntimeError(f"CLI omitted the later successful row:\n{recovery_output}")
 
             with urlopen(f"{base_url}/submissions.json", timeout=5) as response:

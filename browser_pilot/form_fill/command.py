@@ -103,9 +103,9 @@ def run_form_fill_csv(
                     row_result.update(
                         _submit_csv_row(page, url, headers, resolved_mapping, values)
                     )
-                    row_result["status"] = "submitted"
                 except Exception as exc:  # noqa: BLE001 - record this row and continue
                     row_result["error"] = str(exc)
+                    row_result["feedback"] = _visible_feedback(page)
                 result["rows"].append(row_result)
                 _write_batch_report(report_path, result)
                 if on_row is not None:
@@ -147,7 +147,7 @@ def _load_csv_rows(csv_path: str | Path) -> tuple[list[str], list[tuple[int, dic
         for raw_values in reader:
             if not raw_values or all(not value.strip() for value in raw_values):
                 continue
-            row_number = reader.line_num
+            row_number = len(rows) + 1
             if len(raw_values) != len(headers):
                 raise ValueError(
                     f"CSV 第 {row_number} 行有 {len(raw_values)} 个值，"
@@ -226,14 +226,15 @@ def _submit_csv_row(
         raise ValueError(f"网页表单校验失败，有 {invalid_count} 个无效字段")
 
     previous_body_text = page.locator("body").inner_text()
-    navigation_completed = True
+    navigation_response = None
     try:
-        with page.expect_navigation(wait_until="domcontentloaded", timeout=2_000):
+        with page.expect_navigation(
+            wait_until="domcontentloaded", timeout=2_000
+        ) as navigation:
             form.evaluate("form => form.requestSubmit()")
+        navigation_response = navigation.value
     except PlaywrightTimeoutError:
         # JavaScript forms often accept the submit event without navigating.
-        navigation_completed = False
-    if not navigation_completed:
         try:
             page.wait_for_function(
                 "previous => (document.body?.innerText || '').trim() !== previous",
@@ -242,7 +243,15 @@ def _submit_csv_row(
             )
         except PlaywrightTimeoutError:
             pass
-    return {"matched": matched, "feedback": _visible_feedback(page)}
+    feedback = _visible_feedback(page)
+    if navigation_response is not None and navigation_response.status >= 400:
+        return {
+            "matched": matched,
+            "feedback": feedback,
+            "status": "failed",
+            "error": f"网页提交返回 HTTP {navigation_response.status}",
+        }
+    return {"matched": matched, "feedback": feedback, "status": "submitted"}
 
 
 def _find_target_fields(fields: list[dict[str, Any]], target: str) -> list[dict[str, Any]]:

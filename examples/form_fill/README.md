@@ -26,6 +26,8 @@ uv run browser-pilot inspect-form http://127.0.0.1:8765/session/start \
 
 `sample.csv` 提供三条示例数据，项目类型和优先级使用表单上显示的中文选项文字，通知列用 `yes` 或 `no` 表示是否勾选。`mapping.json` 将 CSV 标题映射到页面字段的 `name`；映射值也可以使用字段 ID 或可见字段标签。先只预览映射后的值，不会打开浏览器或提交：
 
+映射文件是 JSON 对象，键为 CSV 表头，值为网页字段。例如，`"姓名": "full_name"` 会把 CSV 的“姓名”列填入表单中 `name="full_name"` 的控件。若 CSV 表头已与网页字段名称一致，可省略 `--mapping`。
+
 ```sh
 uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
   --csv examples/form_fill/sample.csv \

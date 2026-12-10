@@ -69,7 +69,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     form_fill_batch = commands.add_parser(
-        "form-fill-batch", help="预览 CSV 数据并逐条填写、提交网页表单"
+        "form-fill-batch",
+        help="预览 CSV 数据并逐条填写、提交网页表单",
+        description=(
+            "先预览 CSV 的字段映射和每行数据。默认只预览，添加 --execute 后才会"
+            "启动持久化 Chromium 会话，逐行填写并提交表单。"
+        ),
+        epilog=(
+            "示例：browser-pilot form-fill-batch http://127.0.0.1:8000/form "
+            "--csv records.csv --mapping mapping.json --profile ./browser-profile "
+            "--out results --execute\n"
+            "映射 JSON 以 CSV 列名为键，以网页字段标签、名称、ID 或 CSS 选择器为值。"
+            "逐行结果（含网页反馈）默认写入 results/form-fill-report.json。"
+        ),
     )
     form_fill_batch.add_argument("url", help="包含表单的网页地址")
     form_fill_batch.add_argument(

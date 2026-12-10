@@ -33,6 +33,12 @@ uv run python scripts/smoke_table_export.py
 
 烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出分页表格”。
 
+批量表单填写可通过下面的本地 Chromium 功能测试验证。测试先检查 CSV 预览，再提交每行数据，并核对网页反馈、行级 JSON 报告和服务端收到的记录：
+
+```sh
+uv run --extra dev pytest -q tests/test_form_fill_cli.py
+```
+
 ## 将网页保存为 PDF 阅读稿
 
 `page-export` 使用 Browser Pilot 现有的 Playwright 持久化 Chromium 会话打开网页，并打印完整页面。PDF 会附上页面标题和来源网址，适合阅读与分享；命令会在终端显示生成文件的完整路径。
@@ -363,7 +369,17 @@ uv run browser-pilot form-fill https://example.com/request \
 
 ### 按 CSV 批量填写网页表单
 
-`form-fill-batch` 按 CSV 的每行数据依次填写并提交网页表单。映射 JSON 将 CSV 列名对应到网页字段的可见标签、`name`、`id` 或发现字段时生成的 `key`；省略映射时会按 CSV 列名匹配网页字段。下拉框和单选框的值可使用页面选项值或可见文字。默认只读取 CSV 并显示逐行预览，不会启动浏览器或提交。检查预览后添加 `--execute`，才会使用现有的持久化 Playwright 会话执行提交：
+`form-fill-batch` 按 CSV 的每行数据依次填写并提交网页表单。映射 JSON 将 CSV 列名对应到网页字段的可见标签、`name`、`id` 或发现字段时生成的 `key`。例如，`姓名` 列可映射到网页表单中的 `full_name`：
+
+```json
+{
+  "姓名": "full_name",
+  "邮箱": "email",
+  "需求": "details"
+}
+```
+
+省略映射时会按 CSV 列名匹配网页字段。下拉框和单选框的值可使用页面选项值或可见文字。默认只读取 CSV 并显示逐行预览，不会启动浏览器或提交。检查预览后添加 `--execute`，才会使用现有的持久化 Playwright 会话执行提交：
 
 ```sh
 uv run browser-pilot form-fill-batch https://example.com/request \
@@ -373,7 +389,7 @@ uv run browser-pilot form-fill-batch https://example.com/request \
   --csv requests.csv --mapping field-mapping.json --out results --execute
 ```
 
-执行后，终端逐行显示提交状态和网页反馈，`results/form-fill-report.json` 保存每行状态、CSV 值、字段匹配及反馈或错误，便于筛选失败记录后单独补交。运行需要登录的页面时，通过相同的持久化配置目录复用已登录的 Chromium 会话；`--headed` 可显示浏览器窗口，`--profile` 可指定配置目录，省略时沿用 `BROWSER_PILOT_PROFILE`：
+执行后，终端逐行显示提交状态和网页反馈，`results/form-fill-report.json` 保存每行状态、CSV 值、字段匹配及反馈或错误，便于筛选失败记录后单独补交。只要有一行失败，命令就以非零状态退出。运行需要登录的页面时，通过相同的持久化配置目录复用已登录的 Chromium 会话；`--headed` 可显示浏览器窗口，`--profile` 可指定配置目录，省略时沿用 `BROWSER_PILOT_PROFILE`：
 
 ```sh
 uv run browser-pilot form-fill-batch https://example.com/request \

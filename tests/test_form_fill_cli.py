@@ -186,3 +186,73 @@ def test_form_fill_batch_cli_previews_then_submits_each_csv_row(tmp_path: Path) 
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_form_fill_batch_cli_reports_failed_row_and_continues(tmp_path: Path) -> None:
+    server = FormServer(("127.0.0.1", 0), FormHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    csv_path = tmp_path / "records.csv"
+    csv_path.write_text(
+        "姓名,邮箱,项目类型,优先级,进度通知,需求\n"
+        "待修正,bad@example.test,未知项目,普通,no,失败行\n"
+        "可提交,ok@example.test,其他,紧急,yes,成功行\n",
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "batch-results"
+    command = [
+        "uv",
+        "run",
+        "browser-pilot",
+        "form-fill-batch",
+        f"{base_url}/session/start",
+        "--csv",
+        str(csv_path),
+        "--mapping",
+        str(PROJECT_ROOT / "examples" / "form_fill" / "mapping.json"),
+        "--profile",
+        str(tmp_path / "profile"),
+        "--out",
+        str(output_dir),
+        "--execute",
+    ]
+    environment = os.environ.copy()
+    environment.setdefault(
+        "UV_PROJECT_ENVIRONMENT",
+        str(Path(os.environ.get("TMPDIR", "/tmp")) / "venv"),
+    )
+    try:
+        result = subprocess.run(
+            command,
+            cwd=PROJECT_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+        )
+
+        report = json.loads(
+            (output_dir / "form-fill-report.json").read_text(encoding="utf-8")
+        )
+        assert result.returncode == 1
+        assert [row["status"] for row in report["rows"]] == ["failed", "submitted"]
+        assert "未知项目" in report["rows"][0]["error"]
+        assert "提交成功：可提交，需求已记录" in report["rows"][1]["feedback"]
+        assert server.submissions == [
+            {
+                "full_name": "可提交",
+                "email": "ok@example.test",
+                "project_type": "other",
+                "priority": "urgent",
+                "updates": "yes",
+                "details": "成功行",
+            }
+        ]
+        assert "第 1 行：失败（failed）" in result.stdout
+        assert "第 2 行：已提交（submitted）" in result.stdout
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
