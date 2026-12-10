@@ -57,6 +57,8 @@ def run_recipe(
     out: str | Path = "results",
     headed: bool = False,
     output_file: str | Path | None = None,
+    session: str | None = None,
+    profile: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
     recipe = load_recipe(recipe_path)
@@ -88,130 +90,142 @@ def run_recipe(
         if requested_format not in {"csv", "json"}:
             raise RecipeError("Extraction output file must end in .csv or .json")
 
+    from .saved_sessions import resolve_session
+
+    storage_state = resolve_session(session, profile=profile) if session else None
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not headed)
-        page = browser.new_page()
         try:
-            for index, step in enumerate(recipe["steps"], start=1):
-                action, config = next(iter(step.items()))
-                if action == "navigate":
-                    original_target = str(config.get("url", ""))
-                    target = original_target
-                    if not target:
-                        raise RecipeError(f"Step {index} navigate requires 'url'")
-                    target = _substitute_url(target, url)
-                    if url and first_navigation and "{{url}}" not in original_target:
-                        target = url
-                    page.goto(target, wait_until=str(config.get("wait_until", "load")))
-                    first_navigation = False
-                    current_url = page.url
-                    step_reports.append(f"{index}. Navigated to {current_url}")
-                elif action == "fill":
-                    selector = _required(config, "selector", index, action)
-                    if "value" not in config or config["value"] is None:
-                        raise RecipeError(f"Step {index} fill requires 'value'")
-                    value = config["value"]
-                    page.locator(str(selector)).fill(str(value))
-                    step_reports.append(f"{index}. Filled {selector}")
-                elif action == "select":
-                    selector = _required(config, "selector", index, action)
-                    if "value" not in config or config["value"] is None:
-                        raise RecipeError(f"Step {index} select requires 'value'")
-                    value = config["value"]
-                    option = (
-                        [str(item) for item in value]
-                        if isinstance(value, list)
-                        else str(value)
-                    )
-                    page.locator(str(selector)).select_option(option)
-                    step_reports.append(f"{index}. Selected {value} in {selector}")
-                elif action == "click":
-                    selector = _required(config, "selector", index, action)
-                    page.locator(str(selector)).click()
-                    step_reports.append(f"{index}. Clicked {selector}")
-                elif action == "wait-for":
-                    selector = _required(config, "selector", index, action)
-                    state = str(config.get("state", "visible"))
-                    timeout = int(config.get("timeout", 30_000))
-                    page.locator(str(selector)).wait_for(state=state, timeout=timeout)
-                    step_reports.append(f"{index}. Waited for {selector} ({state})")
-                elif action == "assert":
-                    description = _assert(page, config, index)
-                    step_reports.append(f"{index}. Asserted {description}")
-                elif action == "extract":
-                    rows = _extract(page, config, index)
-                    name = str(config.get("name") or f"extract-{index}")
-                    extracted[name] = rows
-                    formats = _formats(
-                        config.get("format", recipe.get("format", "json"))
-                    )
-                    for output_format in formats:
-                        path = output_dir / f"{_safe_name(name)}.{output_format}"
-                        _write_rows(path, rows, output_format)
-                        artifacts.append(path.name)
-                    step_reports.append(
-                        f"{index}. Extracted {len(rows)} rows as {', '.join(formats)}"
-                    )
-                elif action == "extract-table":
-                    name = str(config.get("name") or f"table-{index}")
-                    rows, stats = _extract_table(page, config, index)
-                    extracted[name] = rows
-                    extraction_stats[name] = stats
-                    extraction_counts[name] = {
-                        "extracted": stats["rows_extracted"],
-                        "skipped": stats["rows_skipped"],
-                    }
-
-                    formats = _formats(
-                        config.get("format", recipe.get("format", "csv"))
-                    )
-                    if requested_format is not None:
-                        formats = [requested_format]
-                    for output_format in formats:
-                        if requested_output is not None:
-                            path = requested_output
-                            path.parent.mkdir(parents=True, exist_ok=True)
-                        else:
+            context = (
+                browser.new_context(storage_state=str(storage_state))
+                if storage_state is not None
+                else browser.new_context()
+            )
+            try:
+                page = context.new_page()
+                for index, step in enumerate(recipe["steps"], start=1):
+                    action, config = next(iter(step.items()))
+                    if action == "navigate":
+                        original_target = str(config.get("url", ""))
+                        target = original_target
+                        if not target:
+                            raise RecipeError(f"Step {index} navigate requires 'url'")
+                        target = _substitute_url(target, url)
+                        if url and first_navigation and "{{url}}" not in original_target:
+                            target = url
+                        page.goto(target, wait_until=str(config.get("wait_until", "load")))
+                        first_navigation = False
+                        current_url = page.url
+                        step_reports.append(f"{index}. Navigated to {current_url}")
+                    elif action == "fill":
+                        selector = _required(config, "selector", index, action)
+                        if "value" not in config or config["value"] is None:
+                            raise RecipeError(f"Step {index} fill requires 'value'")
+                        value = config["value"]
+                        page.locator(str(selector)).fill(str(value))
+                        step_reports.append(f"{index}. Filled {selector}")
+                    elif action == "select":
+                        selector = _required(config, "selector", index, action)
+                        if "value" not in config or config["value"] is None:
+                            raise RecipeError(f"Step {index} select requires 'value'")
+                        value = config["value"]
+                        option = (
+                            [str(item) for item in value]
+                            if isinstance(value, list)
+                            else str(value)
+                        )
+                        page.locator(str(selector)).select_option(option)
+                        step_reports.append(f"{index}. Selected {value} in {selector}")
+                    elif action == "click":
+                        selector = _required(config, "selector", index, action)
+                        page.locator(str(selector)).click()
+                        step_reports.append(f"{index}. Clicked {selector}")
+                    elif action == "wait-for":
+                        selector = _required(config, "selector", index, action)
+                        state = str(config.get("state", "visible"))
+                        timeout = int(config.get("timeout", 30_000))
+                        page.locator(str(selector)).wait_for(state=state, timeout=timeout)
+                        step_reports.append(f"{index}. Waited for {selector} ({state})")
+                    elif action == "assert":
+                        description = _assert(page, config, index)
+                        step_reports.append(f"{index}. Asserted {description}")
+                    elif action == "extract":
+                        rows = _extract(page, config, index)
+                        name = str(config.get("name") or f"extract-{index}")
+                        extracted[name] = rows
+                        formats = _formats(
+                            config.get("format", recipe.get("format", "json"))
+                        )
+                        for output_format in formats:
                             path = output_dir / f"{_safe_name(name)}.{output_format}"
-                        _write_rows(
-                            path,
-                            rows,
-                            output_format,
-                            fieldnames=list(config["columns"]),
+                            _write_rows(path, rows, output_format)
+                            artifacts.append(path.name)
+                        step_reports.append(
+                            f"{index}. Extracted {len(rows)} rows as {', '.join(formats)}"
                         )
-                        artifacts.append(
-                            str(path) if requested_output is not None else path.name
-                        )
+                    elif action == "extract-table":
+                        name = str(config.get("name") or f"table-{index}")
+                        rows, stats = _extract_table(page, config, index)
+                        extracted[name] = rows
+                        extraction_stats[name] = stats
+                        extraction_counts[name] = {
+                            "extracted": stats["rows_extracted"],
+                            "skipped": stats["rows_skipped"],
+                        }
 
-                    if requested_output is not None:
-                        screenshot_path = requested_output.with_suffix(".png")
-                    else:
-                        screenshot_path = output_dir / f"{_safe_name(name)}-final.png"
-                    artifacts.append(
-                        str(screenshot_path)
-                        if requested_output is not None
-                        else screenshot_path.name
-                    )
-                    screenshots_to_capture.append(screenshot_path)
-                    final_screenshot = screenshot_path
-                    step_reports.append(
-                        f"{index}. Extracted {stats['rows_extracted']} rows from "
-                        f"{stats['pages_visited']} page(s), skipped {stats['rows_skipped']} empty rows"
-                    )
-                elif action == "screenshot":
-                    screenshot_name = str(config.get("name") or f"step-{index}.png")
-                    if not screenshot_name.lower().endswith(".png"):
-                        screenshot_name += ".png"
-                    path = output_dir / _safe_name(screenshot_name)
-                    page.screenshot(
-                        path=str(path), full_page=bool(config.get("full_page", True))
-                    )
-                    artifacts.append(path.name)
-                    step_reports.append(f"{index}. Saved screenshot {path.name}")
-            current_url = page.url
-            for screenshot_path in screenshots_to_capture:
-                screenshot_path.parent.mkdir(parents=True, exist_ok=True)
-                page.screenshot(path=str(screenshot_path), full_page=True)
+                        formats = _formats(
+                            config.get("format", recipe.get("format", "csv"))
+                        )
+                        if requested_format is not None:
+                            formats = [requested_format]
+                        for output_format in formats:
+                            if requested_output is not None:
+                                path = requested_output
+                                path.parent.mkdir(parents=True, exist_ok=True)
+                            else:
+                                path = output_dir / f"{_safe_name(name)}.{output_format}"
+                            _write_rows(
+                                path,
+                                rows,
+                                output_format,
+                                fieldnames=list(config["columns"]),
+                            )
+                            artifacts.append(
+                                str(path) if requested_output is not None else path.name
+                            )
+
+                        if requested_output is not None:
+                            screenshot_path = requested_output.with_suffix(".png")
+                        else:
+                            screenshot_path = output_dir / f"{_safe_name(name)}-final.png"
+                        artifacts.append(
+                            str(screenshot_path)
+                            if requested_output is not None
+                            else screenshot_path.name
+                        )
+                        screenshots_to_capture.append(screenshot_path)
+                        final_screenshot = screenshot_path
+                        step_reports.append(
+                            f"{index}. Extracted {stats['rows_extracted']} rows from "
+                            f"{stats['pages_visited']} page(s), skipped {stats['rows_skipped']} empty rows"
+                        )
+                    elif action == "screenshot":
+                        screenshot_name = str(config.get("name") or f"step-{index}.png")
+                        if not screenshot_name.lower().endswith(".png"):
+                            screenshot_name += ".png"
+                        path = output_dir / _safe_name(screenshot_name)
+                        page.screenshot(
+                            path=str(path), full_page=bool(config.get("full_page", True))
+                        )
+                        artifacts.append(path.name)
+                        step_reports.append(f"{index}. Saved screenshot {path.name}")
+                current_url = page.url
+                for screenshot_path in screenshots_to_capture:
+                    screenshot_path.parent.mkdir(parents=True, exist_ok=True)
+                    page.screenshot(path=str(screenshot_path), full_page=True)
+            finally:
+                context.close()
         finally:
             browser.close()
 

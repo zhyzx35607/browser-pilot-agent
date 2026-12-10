@@ -697,8 +697,17 @@ def main() -> int:
     try:
         if args.command == "bookmark":
             return _run_session_bookmark(args)
+        if args.command == "session":
+            return _run_saved_session(args)
         if args.command == "run":
-            result = run_recipe(args.recipe, url=args.url, out=args.out, headed=args.headed)
+            result = run_recipe(
+                args.recipe,
+                url=args.url,
+                out=args.out,
+                headed=args.headed,
+                session=args.session,
+                profile=args.profile,
+            )
         elif args.command == "extract":
             output_file = args.out.expanduser().resolve()
             result = run_recipe(
@@ -707,6 +716,8 @@ def main() -> int:
                 out=output_file.parent,
                 headed=args.headed,
                 output_file=output_file,
+                session=args.session,
+                profile=args.profile,
             )
         elif args.command == "edit":
             from .table_editor import create_table_recipe
@@ -1173,6 +1184,79 @@ def main() -> int:
     ) as exc:
         print(f"browser-pilot 错误：{exc}", file=sys.stderr)
         return 2
+
+
+def _run_saved_session(args: argparse.Namespace) -> int:
+    from playwright.sync_api import sync_playwright
+
+    from .saved_sessions import SessionStore
+
+    store = SessionStore(args.profile)
+    command = args.session_command
+    if command == "list":
+        sessions = store.list()
+        if not sessions:
+            print("当前浏览器配置中没有已保存的会话。")
+            return 0
+        for saved in sessions:
+            print(f"{saved.name} | {saved.updated_at.isoformat()}")
+        return 0
+
+    if command == "delete":
+        saved = store.delete(args.name)
+        print(f"已删除会话：{saved.name}")
+        return 0
+
+    if command == "save":
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=False)
+            try:
+                context = browser.new_context()
+                try:
+                    page = context.new_page()
+                    if args.url:
+                        page.goto(args.url, wait_until="domcontentloaded")
+                    print(
+                        "请在 Chromium 中完成登录，完成后回到此终端按 Enter 保存会话。",
+                        flush=True,
+                    )
+                    try:
+                        input()
+                    except EOFError:
+                        raise ValueError("未收到确认输入，已取消会话保存") from None
+                    saved = store.save(args.name, context.storage_state())
+                    print(f"已保存会话：{saved.name} | {saved.updated_at.isoformat()}")
+                finally:
+                    context.close()
+            finally:
+                browser.close()
+        return 0
+
+    if command == "load":
+        storage_state = store.resolve(args.name)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=False)
+            try:
+                context = browser.new_context(storage_state=str(storage_state))
+                try:
+                    page = context.new_page()
+                    if args.url:
+                        page.goto(args.url, wait_until="domcontentloaded")
+                    print(
+                        "已在 Chromium 中加载会话；检查完成后回到此终端按 Enter 结束。",
+                        flush=True,
+                    )
+                    try:
+                        input()
+                    except EOFError:
+                        pass
+                finally:
+                    context.close()
+            finally:
+                browser.close()
+        return 0
+
+    raise ValueError(f"未知会话命令：{command}")
 
 
 def _run_session_bookmark(args: argparse.Namespace) -> int:
