@@ -13,7 +13,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
 - 保存桌面与手机视觉基线，改版后生成含滑动对比和差异高亮的离线报告。
-- 提供 JSON/CSV 表单填写；批量填写支持列映射、提交前预览和逐行结果报告，另有附件下载、页面监控和截图对比命令。
+- 提供 JSON/CSV 表单填写；批量填写支持列映射、提交前预览和逐行结果报告，另有附件下载、页面监控，以及网页截图保存和差异对比命令。
 
 ## 安装与快速运行
 
@@ -232,6 +232,47 @@ uv run browser-pilot screenshots examples/screenshot_gallery/urls.txt \
 ```
 
 `uv run python scripts/smoke_screenshot_gallery.py --launch` 可在一次运行中启动示例站、使用真实 Chromium 完成截图与画廊验收。
+
+## 保存网页截图并比较变化
+
+`screenshot-compare save` 使用 Playwright 打开指定网页并保存 PNG；页面更新后，用相同视口和截图方式再保存一张，然后比较两张图片。命令复用 Browser Pilot 的持久化 Chromium 配置；需要登录时，两次截图使用同一个 `--profile`，也可设置 `BROWSER_PILOT_PROFILE`。`--headed` 显示浏览器窗口，`--first-screen` 只截首屏，省略时截取整页。
+
+在页面改动前后分别运行截图命令，使用相同的网址、视口和配置目录：
+
+```sh
+uv run browser-pilot screenshot-compare save \
+  https://example.com/account --profile ./browser-profile \
+  --out results/page-change/before.png
+# 网页更新后，再对同一网址截图
+uv run browser-pilot screenshot-compare save \
+  https://example.com/account --profile ./browser-profile \
+  --out results/page-change/after.png
+uv run browser-pilot screenshot-compare compare \
+  results/page-change/before.png results/page-change/after.png \
+  --out results/page-change/report --launch
+```
+
+比较结果目录会保存 `side-by-side.png`、以红色标出变化像素的 `diff.png`、可离线打开的 `report.html`，以及记录图片尺寸和变化像素数量的 `manifest.json`。报告并排展示两张原图及差异图；若想直接查看图片，可用任意图片查看器打开 PNG。默认视口为 `1280x800`，默认截取整页；要比较首屏时，两次截图都添加 `--first-screen`，要调整尺寸时两次都使用相同的 `--viewport 宽x高`。
+
+拍摄需要登录的网页时，先在目标配置中登录，并在两次截图时指定相同的配置目录：
+
+```sh
+uv run browser-pilot screenshot-compare save https://example.com/account \
+  --profile ./browser-profile --headed --out results/account-before.png
+uv run browser-pilot screenshot-compare save https://example.com/account \
+  --profile ./browser-profile --headed --out results/account-after.png
+uv run browser-pilot screenshot-compare compare \
+  results/account-before.png results/account-after.png \
+  --out results/account-change --launch
+```
+
+运行本地网页烟测可自动启动示例站，在完全相同的本地网址 `http://127.0.0.1:<端口>/compare-me` 上先后进行两次真实浏览。页面会在两次浏览之间切换为改版状态，再由 CLI 比较截图并确认差异图确实标出了变化：
+
+```sh
+uv run python scripts/smoke_screenshot_compare.py
+```
+
+烟测结果保存在 `results/screenshot-compare-smoke/`。运行 `uv run browser-pilot screenshot-compare --help` 可查看子命令参数。该命令对比截图像素，显示可见差异，不会判断变化的语义。
 
 ## 保存网页视觉基线并比较改版
 

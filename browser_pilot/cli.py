@@ -290,6 +290,51 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compare.add_argument("--launch", action="store_true", help="在浏览器中打开生成的报告")
 
+    screenshot_compare = commands.add_parser(
+        "screenshot-compare", help="保存网页截图并比较前后变化"
+    )
+    screenshot_compare_commands = screenshot_compare.add_subparsers(
+        dest="screenshot_compare_command", required=True
+    )
+    screenshot_save = screenshot_compare_commands.add_parser(
+        "save", help="在持久化浏览器会话中保存网页截图"
+    )
+    screenshot_save.add_argument("url", help="要截图的网页地址")
+    screenshot_save.add_argument(
+        "--out", type=Path, required=True, metavar="PNG路径", help="截图文件输出路径"
+    )
+    screenshot_save.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    screenshot_save.add_argument(
+        "--viewport", type=_parse_viewport, default=(1280, 800), metavar="宽x高",
+        help="浏览器视口尺寸（默认：1280x800）",
+    )
+    screenshot_save.add_argument(
+        "--first-screen", action="store_true", help="仅保存首屏（默认保存整个网页）"
+    )
+    screenshot_save.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="网页加载和截图时限（默认：30000）",
+    )
+    screenshot_save.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口并沿用登录状态"
+    )
+
+    screenshot_compare_run = screenshot_compare_commands.add_parser(
+        "compare", help="比较两张已保存截图并生成差异图"
+    )
+    screenshot_compare_run.add_argument("before", type=Path, metavar="前一张截图")
+    screenshot_compare_run.add_argument("after", type=Path, metavar="后一张截图")
+    screenshot_compare_run.add_argument(
+        "--out", type=Path, required=True, metavar="结果目录",
+        help="并排图、差异图和离线报告输出目录",
+    )
+    screenshot_compare_run.add_argument(
+        "--launch", action="store_true", help="在浏览器中打开生成的对比报告"
+    )
+
     visual_baseline = commands.add_parser(
         "visual-baseline", help="为网页保存手机和桌面视觉基线"
     )
@@ -641,6 +686,42 @@ def main() -> int:
             )
             report = Path(result["report"]).expanduser().resolve()
             print(f"视觉对比报告：{report}")
+            if args.launch:
+                try:
+                    opened = webbrowser.open(report.as_uri())
+                except webbrowser.Error:
+                    opened = False
+                if not opened:
+                    print(f"无法自动打开报告，请用浏览器打开：{report}")
+            return 0
+        elif args.command == "screenshot-compare":
+            from .screenshot_compare import capture_screenshot, compare_screenshots
+
+            if args.screenshot_compare_command == "save":
+                result = capture_screenshot(
+                    args.url,
+                    args.out,
+                    profile=args.profile,
+                    headed=args.headed,
+                    viewport=args.viewport,
+                    full_page=not args.first_screen,
+                    timeout=args.timeout,
+                )
+                print(f"网页截图已保存：{result['screenshot']}")
+                print(f"页面标题：{result['title'] or '（无标题）'}")
+                print(f"页面网址：{result['url']}")
+                print(f"截图尺寸：{result['dimensions'][0]}x{result['dimensions'][1]}")
+                return 0
+
+            result = compare_screenshots(args.before, args.after, args.out)
+            report = Path(result["report"]).expanduser().resolve()
+            print(
+                f"差异图：{Path(result['diff']).expanduser().resolve()}\n"
+                f"并排图：{Path(result['side_by_side']).expanduser().resolve()}\n"
+                f"对比报告：{report}\n"
+                f"变化像素：{result['changed_pixels']:,} / {result['total_pixels']:,} "
+                f"（{result['changed_percent']:.2f}%）"
+            )
             if args.launch:
                 try:
                     opened = webbrowser.open(report.as_uri())
