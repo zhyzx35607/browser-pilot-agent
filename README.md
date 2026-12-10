@@ -67,7 +67,7 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 
 ## 保存并复用已登录会话
 
-`session save` 会启动真实 Playwright Chromium。你可以在打开的浏览器中手工登录，完成后回到终端按 Enter，Browser Pilot 会将当前 Cookie 和本地存储保存为命名会话。之后可列出会话和最后更新时间、重新打开会话检查登录状态，或让 YAML 浏览任务直接加载该会话。
+`session save` 会启动真实 Playwright Chromium。你可以在打开的浏览器中手工登录，完成后回到终端按 Enter，Browser Pilot 会将 Playwright `storage_state` 中的 Cookie 和本地存储保存为命名会话。之后可列出会话和最后更新时间、重新打开会话检查登录状态，或让 YAML 浏览任务直接加载该会话。
 
 以下示例使用独立浏览器配置目录。所有会话命令和后续任务都设置相同的 `BROWSER_PILOT_PROFILE`，以便找到同一份会话数据：
 
@@ -85,13 +85,21 @@ uv run browser-pilot session load 工作账号 --url https://example.com/account
 
 # 运行 YAML 浏览任务时恢复该会话
 uv run browser-pilot run recipes/account.yml --session 工作账号 \
-  --profile "$BROWSER_PILOT_PROFILE" --out results/account
+  --out results/account
 
 # 不再需要时删除会话
 uv run browser-pilot session delete 工作账号
 ```
 
-也可以在 `session save`、`session list`、`session load`、`session delete` 和 `run` 命令上使用 `--profile` 指定配置目录。会话状态按 Playwright `storage_state` 格式保存在该配置目录的 `saved_sessions/` 子目录中。运行任务时使用相同的配置目录可加载该目录中的命名会话。
+也可以在 `session save`、`session list`、`session load`、`session delete` 和 `run` 命令上使用 `--profile` 指定配置目录。会话状态按 Playwright `storage_state` 格式保存在该配置目录的 `saved_sessions/` 子目录中。运行任务时使用相同的配置目录可加载该目录中的命名会话。列表显示的更新时间使用 UTC 时区。
+
+在支持图形界面的环境中，可运行本地真实浏览器烟测，验证手工完成示例登录、保存状态、关闭并通过 YAML 任务恢复 HttpOnly 登录 Cookie，以及列出和删除会话：
+
+```sh
+xvfb-run -a uv run python scripts/smoke_saved_sessions.py
+```
+
+该烟测需要 `xvfb-run` 和 `xdotool`，会在临时目录创建示例站点和浏览器配置，结束后自动清理。
 
 ## 收藏浏览器会话中的页面
 

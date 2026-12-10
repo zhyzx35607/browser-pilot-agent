@@ -16,7 +16,7 @@ jobs:
       - name: Install PDF text inspection utility
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y poppler-utils
+          sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
       - name: Test recipes and browser-pilot extract smoke
         run: |
           export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
@@ -24,6 +24,7 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
           uv sync --extra dev
           uv run playwright install --with-deps chromium
+          xvfb-run -a uv run python scripts/smoke_saved_sessions.py
           uv run python scripts/smoke_responsive_previews.py
           uv run python scripts/smoke_screenshot_gallery.py
           uv run python scripts/smoke_visual_compare.py

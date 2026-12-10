@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,16 +32,24 @@ class SessionStore:
         normalized_name = _validate_name(name)
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self._path(normalized_name)
-        temporary = path.with_suffix(".tmp")
+        temporary_path: Path | None = None
         try:
-            temporary.write_text(
-                json.dumps(storage_state, ensure_ascii=False, indent=2) + "\n",
+            with tempfile.NamedTemporaryFile(
+                mode="w",
                 encoding="utf-8",
-            )
-            temporary.chmod(0o600)
-            temporary.replace(path)
+                dir=self.directory,
+                prefix=".session-",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary_file:
+                temporary_path = Path(temporary_file.name)
+                json.dump(storage_state, temporary_file, ensure_ascii=False, indent=2)
+                temporary_file.write("\n")
+            temporary_path.chmod(0o600)
+            temporary_path.replace(path)
         finally:
-            temporary.unlink(missing_ok=True)
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
         return self._session(normalized_name, path)
 
     def list(self) -> list[SavedSession]:
