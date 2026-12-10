@@ -53,7 +53,7 @@ uv run browser-pilot page-export https://example.com/account \
 可用仓库附带的本地文章页实跑 CLI，并检查 PDF 中的标题、来源网址、页面末尾正文和输出位置：
 
 ```sh
-uv run pytest -q tests/test_page_export_cli.py
+uv run --extra dev pytest -q tests/test_page_export_cli.py
 ```
 
 烟测会在临时目录生成 PDF 并在结束后清理；运行前需安装项目 Chromium 浏览器和 Poppler 的 `pdftotext` 命令。
