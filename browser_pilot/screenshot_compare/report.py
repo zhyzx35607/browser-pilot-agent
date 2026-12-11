@@ -6,6 +6,8 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from .studio import render_comparison_picker
+
 
 def write_report(comparison: dict[str, Any], path: str | Path) -> Path:
     report_path = Path(path).expanduser().resolve()
@@ -19,6 +21,15 @@ def write_report(comparison: dict[str, Any], path: str | Path) -> Path:
     changed = int(comparison["changed_pixels"])
     total = int(comparison["total_pixels"])
     percent = changed * 100 / total if total else 0
+    bounds = comparison.get("changed_bounds")
+    if bounds is None:
+        changed_region = "没有检测到高亮像素。"
+    else:
+        left, top, right, bottom = (int(value) for value in bounds)
+        changed_region = (
+            "高亮像素包围范围："
+            f"x={left}，y={top}，宽={right - left}，高={bottom - top}。"
+        )
     before_width, before_height = comparison["before_dimensions"]
     after_width, after_height = comparison["after_dimensions"]
     document = f"""<!doctype html>
@@ -41,7 +52,8 @@ def write_report(comparison: dict[str, Any], path: str | Path) -> Path:
 <body>
   <h1>网页截图比较</h1>
   <p>红色标记表示截图中的可见像素变化；变化比例不代表变化的语义或严重程度。</p>
-  <p class="summary">前一次：{before_width} × {before_height}；后一次：{after_width} × {after_height}。<br>检测到 <strong>{changed:,}</strong> 个变化像素，共 {total:,} 个像素（{percent:.2f}%）。</p>
+  <p class="summary">前一次：{before_width} × {before_height}；后一次：{after_width} × {after_height}。<br>检测到 <strong>{changed:,}</strong> 个变化像素，共 {total:,} 个像素（{percent:.2f}%）。<br>{changed_region}</p>
+  {render_comparison_picker()}
   <figure><figcaption>并排查看</figcaption><img src="{images['side_by_side']}" alt="前后截图并排比较"></figure>
   <div class="pair">
     <figure><figcaption>前一次截图</figcaption><img src="{images['before']}" alt="前一次网页截图"></figure>

@@ -6,6 +6,8 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from ..screenshot_compare.studio import render_comparison_picker
+
 
 def write_gallery(pages: list[dict[str, Any]], path: str | Path) -> Path:
     report = Path(path).resolve()
@@ -43,6 +45,7 @@ def write_gallery(pages: list[dict[str, Any]], path: str | Path) -> Path:
 <body>
   <h1>网页截图画廊</h1>
   <p class="summary">{len(pages)} 个页面 · {successful} 张截图 · {failed} 次失败。点击截图查看原图。</p>
+  {render_comparison_picker()}
   {cards}
 </body>
 </html>

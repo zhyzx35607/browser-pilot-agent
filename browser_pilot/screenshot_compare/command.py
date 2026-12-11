@@ -114,14 +114,25 @@ def compare_screenshots(
         ImageChops.lighter(channels[0], channels[1]), channels[2]
     ).point(lambda value: 255 if value else 0)
     if before_image.size != after_image.size:
-        overlap_width = min(before_image.width, after_image.width)
-        overlap_height = min(before_image.height, after_image.height)
         draw = ImageDraw.Draw(changed_mask)
-        if width > overlap_width:
-            draw.rectangle((overlap_width, 0, width - 1, height - 1), fill=255)
-        if height > overlap_height:
-            draw.rectangle((0, overlap_height, width - 1, height - 1), fill=255)
+        row_boundaries = sorted({0, before_image.height, after_image.height, height})
+        for row_start, row_end in zip(row_boundaries, row_boundaries[1:]):
+            before_row_width = (
+                before_image.width if row_start < before_image.height else 0
+            )
+            after_row_width = after_image.width if row_start < after_image.height else 0
+            if before_row_width != after_row_width:
+                draw.rectangle(
+                    (
+                        min(before_row_width, after_row_width),
+                        row_start,
+                        max(before_row_width, after_row_width) - 1,
+                        row_end - 1,
+                    ),
+                    fill=255,
+                )
     changed_pixels = sum(changed_mask.histogram()[1:])
+    changed_bounds = changed_mask.getbbox()
 
     diff = before_canvas.convert("L").convert("RGB")
     red = Image.new("RGB", (width, height), (255, 0, 0))
@@ -149,6 +160,7 @@ def compare_screenshots(
         "before_dimensions": before_image.size,
         "after_dimensions": after_image.size,
         "changed_pixels": changed_pixels,
+        "changed_bounds": changed_bounds,
         "total_pixels": total_pixels,
         "changed_percent": changed_pixels * 100 / total_pixels if total_pixels else 0,
         "dimension_changed": before_image.size != after_image.size,
@@ -165,6 +177,7 @@ def compare_screenshots(
         "before_dimensions": list(before_image.size),
         "after_dimensions": list(after_image.size),
         "changed_pixels": changed_pixels,
+        "changed_bounds": list(changed_bounds) if changed_bounds else None,
         "total_pixels": total_pixels,
         "changed_percent": metrics["changed_percent"],
     }

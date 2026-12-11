@@ -90,6 +90,69 @@ def open_image_in_browser(image_path: Path) -> None:
         browser.close()
 
 
+def verify_picker_flow(
+    page,
+    report_path: Path,
+    before: Path,
+    after: Path,
+    download_path: Path,
+) -> None:
+    """Exercise the offline report's local image picker in Chromium."""
+    page.goto(report_path.resolve().as_uri(), wait_until="load")
+    before_input = page.locator('[data-testid="compare-before-file"]')
+    after_input = page.locator('[data-testid="compare-after-file"]')
+    generate = page.locator('[data-testid="compare-generate"]')
+    diff = page.locator('[data-testid="compare-diff"]')
+    download_link = page.locator('[data-testid="compare-download"]')
+    status = page.locator("#compare-status")
+
+    before_input.set_input_files(str(before))
+    if not generate.is_disabled():
+        raise RuntimeError("只选择一张图片时，生成按钮应保持禁用")
+    after_input.set_input_files(str(after))
+    if generate.is_disabled():
+        raise RuntimeError("选择两张图片后，生成按钮仍处于禁用状态")
+
+    generate.click()
+    page.wait_for_function(
+        "() => document.querySelector('#compare-status')"
+        ".textContent.includes('差异图已生成')"
+    )
+    page.wait_for_function(
+        "() => document.querySelector('[data-testid=compare-download]')"
+        ".href.startsWith('blob:')"
+    )
+    width = diff.evaluate("canvas => canvas.width")
+    height = diff.evaluate("canvas => canvas.height")
+    if width != 1280 or height < 400:
+        raise RuntimeError(f"页面差异预览尺寸异常：{width} × {height}")
+    pixel = diff.evaluate(
+        "canvas => [...canvas.getContext('2d').getImageData(640, 220, 1, 1).data]"
+    )
+    if pixel != [255, 0, 0, 255]:
+        raise RuntimeError(f"差异预览未以红色标记真实改版区域：{pixel}")
+    if not status.inner_text().startswith("差异图已生成"):
+        raise RuntimeError("比较页面没有报告差异图已生成")
+
+    with page.expect_download() as pending_download:
+        download_link.click()
+    pending_download.value.save_as(str(download_path))
+
+
+def verify_download(path: Path, expected_size: tuple[int, int]) -> None:
+    from PIL import Image
+
+    if not path.is_file():
+        raise RuntimeError(f"比较页面没有下载差异图：{path}")
+    with Image.open(path) as image:
+        if image.format != "PNG" or image.size != expected_size:
+            raise RuntimeError(
+                f"下载文件不是预期 PNG：格式 {image.format}，尺寸 {image.size}"
+            )
+        if image.convert("RGB").getpixel((640, 220)) != (255, 0, 0):
+            raise RuntimeError("下载的 PNG 没有标出真实改版区域")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -107,8 +170,13 @@ def main() -> int:
     before = output / "before.png"
     after = output / "after.png"
     comparison = output / "comparison"
+    gallery = output / "gallery"
+    urls_file = output / "gallery-urls.txt"
     before.unlink(missing_ok=True)
     after.unlink(missing_ok=True)
+    urls_file.unlink(missing_ok=True)
+    (output / "report-diff-download.png").unlink(missing_ok=True)
+    (output / "gallery-diff-download.png").unlink(missing_ok=True)
     for filename in ("diff.png", "side-by-side.png", "report.html", "manifest.json"):
         (comparison / filename).unlink(missing_ok=True)
 
@@ -132,6 +200,16 @@ def main() -> int:
             "--out", str(comparison),
         )
 
+        urls_file.write_text(url + "\n", encoding="utf-8")
+        run_cli(
+            "screenshots", str(urls_file), "--out", str(gallery),
+            "--desktop", "1280x800", "--mobile", "390x844",
+            "--timeout", "15000",
+        )
+        gallery_capture = gallery / "images" / "0001-desktop.png"
+        if not gallery_capture.is_file():
+            raise RuntimeError("截图画廊命令没有生成真实网页截图")
+
         from PIL import Image
 
         diff_path = comparison / "diff.png"
@@ -143,6 +221,7 @@ def main() -> int:
         if manifest["changed_pixels"] <= 0:
             raise RuntimeError("比较结果没有检测到页面像素变化")
         with Image.open(before) as before_image, Image.open(after) as after_image, Image.open(diff_path) as diff_image:
+            expected_size = before_image.size
             if before_image.width != 1280 or after_image.size != before_image.size:
                 raise RuntimeError(
                     f"前后截图尺寸异常：{before_image.size} -> {after_image.size}"
@@ -156,9 +235,30 @@ def main() -> int:
             if diff_image.convert("RGB").getpixel(sample) != (255, 0, 0):
                 raise RuntimeError("差异图没有在真实改版区域用红色标出变化")
         open_image_in_browser(diff_path)
+
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                context = browser.new_context(accept_downloads=True)
+                page = context.new_page()
+                report_download = output / "report-diff-download.png"
+                gallery_download = output / "gallery-diff-download.png"
+                verify_picker_flow(
+                    page, comparison / "report.html", before, after, report_download
+                )
+                verify_download(report_download, expected_size)
+                verify_picker_flow(
+                    page, gallery / "index.html", before, after, gallery_download
+                )
+                verify_download(gallery_download, expected_size)
+                context.close()
+            finally:
+                browser.close()
         print(
             f"本地网页截图比较烟测通过：检测到 {manifest['changed_pixels']:,} 个变化像素；"
-            f"差异图可在浏览器中打开：{diff_path}"
+            "比较报告与截图画廊均可选图、预览并下载差异 PNG。"
         )
     finally:
         server.shutdown()
