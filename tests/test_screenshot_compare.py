@@ -40,7 +40,7 @@ def test_local_page_screenshots_create_openable_comparison_artifacts(tmp_path: P
 def test_comparison_reports_tight_bounds_including_added_image_area(tmp_path: Path) -> None:
     before = tmp_path / "before.png"
     after = tmp_path / "after.png"
-    Image.new("RGB", (3, 3), "white").save(before)
+    Image.new("RGB", (3, 4), "white").save(before)
     changed = Image.new("RGB", (4, 4), "white")
     changed.putpixel((2, 1), (0, 0, 0))
     changed.save(after)
