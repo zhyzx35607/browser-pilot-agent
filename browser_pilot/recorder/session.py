@@ -24,9 +24,9 @@ def capture_session(
 ) -> dict[str, Any]:
     """Open a headed browser, record interactions, and save the recipe on close.
 
-    The in-page editor shows and saves recorded steps. Ctrl+Shift+S captures a
-    screenshot, Ctrl+Shift+W records a visible-element wait, Ctrl+Shift+A
-    records an assertion, and Ctrl+Shift+E extracts text from the active or
+    The in-page editor shows and saves recorded steps. Ctrl+Alt+Shift+S captures a
+    screenshot, Ctrl+Alt+Shift+W records a visible-element wait, Ctrl+Alt+Shift+A
+    records an assertion, and Ctrl+Alt+Shift+E extracts text from the active or
     hovered element. ``stop_after`` is useful for scripted smoke recordings.
     """
     path = Path(output_path)
@@ -177,7 +177,7 @@ def capture_session(
         )
 
         print(f"正在录制：{page.url}")
-        print("编辑面板可停止录制、修改或删除步骤并保存；快捷键：Ctrl+Shift+E 提取文本，Ctrl+Shift+A 添加验证。")
+        print("编辑面板可停止录制、修改或删除步骤并保存；快捷键：Ctrl+Alt+Shift+E 提取文本，Ctrl+Alt+Shift+A 添加验证。")
         print("关闭浏览器窗口或按 Ctrl+C 保存配方。")
         import time
 

@@ -1,0 +1,28 @@
+name: 本地表单提交
+steps:
+  - navigate:
+      url: http://127.0.0.1:8765/
+      wait_until: domcontentloaded
+  - fill:
+      selector: 'input[name="name"]'
+      value: 林青
+  - fill:
+      selector: 'input[name="email"]'
+      value: "demo\x40example.test"
+  - select:
+      selector: 'select[name="category"]'
+      value: research
+  - fill:
+      selector: 'textarea[name="details"]'
+      value: 通过 Browser Pilot 配方提交的示例申请。
+  - click:
+      selector: 'button[type="submit"]'
+  - wait-for:
+      selector: '#confirmation'
+      state: visible
+  - assert:
+      selector: '#confirmation'
+      text: 申请已收到
+  - screenshot:
+      name: form-submission.png
+      full_page: true

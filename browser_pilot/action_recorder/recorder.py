@@ -80,10 +80,48 @@ _CAPTURE_SCRIPT = r"""
       type, selector: info.selector, selector_candidates: info.candidates, label: info.label, ...extra,
     });
   };
+  const sendPageAction = (type, extra = {}) => {
+    if (!window.__browserPilotRecorderActive || typeof window.__browserPilotRecord !== "function") return;
+    window.__browserPilotRecord({ type, ...extra });
+  };
   const clickTarget = event => {
     const element = event.target instanceof Element ? event.target : null;
     return element && (element.closest('button, a, input[type="submit"], input[type="button"], [role="button"], [onclick]') || element);
   };
+
+  let hoveredElement = null;
+  document.addEventListener("mouseover", event => {
+    if (isRecorderUi(event)) return;
+    hoveredElement = event.target instanceof Element ? event.target : null;
+  }, true);
+
+  const shortcutTarget = () => {
+    const active = document.activeElement;
+    if (active instanceof Element && active !== document.body && active !== document.documentElement) {
+      return active;
+    }
+    return hoveredElement && hoveredElement.isConnected ? hoveredElement : null;
+  };
+
+  document.addEventListener("keydown", event => {
+    if (isRecorderUi(event) || !event.ctrlKey || !event.altKey || !event.shiftKey || event.metaKey || event.repeat) return;
+    const key = event.key.toLowerCase();
+    const action = { s: "screenshot", w: "wait-for", a: "assert", e: "extract" }[key];
+    if (!action) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (action === "screenshot") {
+      sendPageAction(action, { full_page: true });
+      return;
+    }
+
+    const element = shortcutTarget();
+    if (!element) return;
+    if (action === "wait-for") send(action, element, { state: "visible" });
+    else if (action === "assert") send(action, element, { visible: true });
+    else send(action, element);
+  }, true);
 
   document.addEventListener("click", event => {
     if (isRecorderUi(event) || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

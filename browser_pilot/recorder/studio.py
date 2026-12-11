@@ -37,7 +37,7 @@ EDITOR_SCRIPT = r"""
     if (!steps.length) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = "尚无步骤。直接操作页面，或按 Ctrl+Shift+E 提取悬停元素的文本。";
+      empty.textContent = "尚无步骤。直接操作页面，或按 Ctrl+Alt+Shift+E 提取悬停元素的文本。";
       list.append(empty);
       count.textContent = "0 步";
       return;
@@ -104,7 +104,10 @@ EDITOR_SCRIPT = r"""
       header { padding: 11px 13px 8px; display: flex; justify-content: space-between; gap: 8px;
         align-items: center; border-bottom: 1px solid #3b4961; }
       header strong { font-size: 15px; }
-      #count { color: #a8bedc; }
+      .heading-meta { display: flex; align-items: center; gap: 8px; }
+      #count { color: #a8bedc; white-space: nowrap; }
+      #recording { color: #86efac; font-size: 11px; white-space: nowrap; }
+      #recording.stopped { color: #cbd5e1; }
       .help { margin: 8px 13px; color: #c3ccda; }
       #list { overflow: auto; padding: 0 9px; }
       .empty { padding: 8px 5px; color: #c3ccda; }
@@ -128,8 +131,9 @@ EDITOR_SCRIPT = r"""
       #status { min-height: 18px; padding-top: 5px; color: #b9c9dd; }
     </style>
     <aside aria-label="配方步骤编辑器">
-      <header><strong>Browser Pilot · 配方步骤</strong><span id="count">0 步</span></header>
-      <p class="help">直接操作页面以录制；按 Ctrl+Shift+E 提取鼠标悬停元素的文本。</p>
+      <header><strong>Browser Pilot · 操作配方</strong><span class="heading-meta">
+        <span id="recording" role="status">正在录制</span><span id="count">0 步</span></span></header>
+      <p class="help">直接操作页面可录制跳转、点击、输入和选择。Ctrl+Alt+Shift+S 截图，Ctrl+Alt+Shift+W 添加等待，Ctrl+Alt+Shift+A 添加验证，Ctrl+Alt+Shift+E 提取悬停元素的文本。可在下方编辑步骤中的选择器和值。</p>
       <div id="list"></div>
       <footer><div class="actions"><button class="stop" id="stop" type="button">停止录制</button>
         <button id="save" type="button">保存配方</button></div>
@@ -138,10 +142,13 @@ EDITOR_SCRIPT = r"""
   const list = shadow.querySelector("#list");
   const count = shadow.querySelector("#count");
   const status = shadow.querySelector("#status");
+  const recording = shadow.querySelector("#recording");
   shadow.querySelector("#stop").addEventListener("click", async event => {
     try {
       await window.__browserPilotStop();
       event.currentTarget.disabled = true;
+      recording.textContent = "已停止";
+      recording.classList.add("stopped");
       status.textContent = "录制已停止；可继续编辑并保存配方";
     } catch (error) {
       status.textContent = `停止录制失败：${error.message}`;
@@ -152,7 +159,9 @@ EDITOR_SCRIPT = r"""
       const current = readRows();
       steps = current;
       const result = await window.__browserPilotSave(JSON.stringify(current));
-      status.textContent = result && result.error ? `保存失败：${result.error}` : "配方已保存";
+      status.textContent = result && result.error
+        ? `保存失败：${result.error}`
+        : `配方已保存${result && result.saved ? `：${result.saved}` : ""}`;
     } catch (error) {
       status.textContent = `无法保存：${error.message}`;
     }

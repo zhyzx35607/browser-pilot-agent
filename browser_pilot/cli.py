@@ -332,9 +332,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="配方所在的浏览器配置目录",
     )
 
-    recipe_show = recipe_commands.add_parser("show", help="查看命名配方的步骤")
+    recipe_show = recipe_commands.add_parser(
+        "show", aliases=["preview"], help="预览命名配方的操作步骤"
+    )
     recipe_show.add_argument("name", metavar="名称", help="配方名称")
     recipe_show.add_argument(
+        "--profile", type=Path, metavar="配置目录", help="配方所在的浏览器配置目录"
+    )
+
+    recipe_edit = recipe_commands.add_parser(
+        "edit", help="修改命名配方中的选择器或输入值并保存"
+    )
+    recipe_edit.add_argument("name", metavar="名称", help="配方名称")
+    recipe_edit.add_argument(
+        "--set", action="append", required=True, metavar="步骤.字段=值",
+        help="修改指定步骤的 selector 或 value，例如 2.selector=#email；可重复指定",
+    )
+    recipe_edit.add_argument(
+        "--profile", type=Path, metavar="配置目录", help="配方所在的浏览器配置目录"
+    )
+
+    recipe_script = recipe_commands.add_parser(
+        "script", help="预览或导出命名配方的 Playwright Python 脚本"
+    )
+    recipe_script.add_argument("name", metavar="名称", help="配方名称")
+    recipe_script.add_argument(
+        "--out", type=Path, metavar="脚本路径",
+        help="保存脚本文件（省略时将脚本输出到标准输出）",
+    )
+    recipe_script.add_argument(
         "--profile", type=Path, metavar="配置目录", help="配方所在的浏览器配置目录"
     )
 
@@ -1444,10 +1470,34 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             print(f"{index}. {action['description']}")
         return 0
 
-    if args.recipe_command == "show":
+    if args.recipe_command == "edit":
+        recipe = store.get(args.name)
+        _apply_recipe_edits(recipe, args.set)
+        saved = store.save(args.name, recipe)
+        print(f"已保存修改：{saved.name}（{saved.step_count} 步）")
+        print(f"配方文件：{saved.path}")
+        print("操作预览：")
+        print(json.dumps(recipe["steps"], ensure_ascii=False, indent=2))
+        return 0
+
+    if args.recipe_command in {"show", "preview"}:
         recipe = store.get(args.name)
         print(f"任务配方：{recipe.get('name', args.name)}")
         print(json.dumps(recipe["steps"], ensure_ascii=False, indent=2))
+        return 0
+
+    if args.recipe_command == "script":
+        from .recipe_recorder.script import (
+            render_playwright_script,
+            save_playwright_script,
+        )
+
+        recipe = store.get(args.name)
+        if args.out is None:
+            sys.stdout.write(render_playwright_script(recipe))
+        else:
+            path = save_playwright_script(recipe, args.out)
+            print(f"已导出 Playwright 脚本：{path}")
         return 0
 
     if args.recipe_command == "delete":
@@ -1487,6 +1537,41 @@ def _parse_recipe_params(values: list[str]) -> dict[str, str]:
             raise ValueError(f"参数格式须为 键=值：{value}")
         params[name.strip()] = content
     return params
+
+
+def _apply_recipe_edits(recipe: dict[str, object], edits: list[str]) -> None:
+    steps = recipe.get("steps")
+    if not isinstance(steps, list):
+        raise ValueError("任务配方必须包含步骤列表")
+
+    for edit in edits:
+        target, separator, value = edit.partition("=")
+        step_number, dot, field = target.partition(".")
+        if not separator or not dot or not field:
+            raise ValueError(f"修改格式须为 步骤.字段=值：{edit}")
+        try:
+            index = int(step_number) - 1
+        except ValueError as exc:
+            raise ValueError(f"步骤编号必须是正整数：{step_number}") from exc
+        if index < 0 or index >= len(steps):
+            raise ValueError(f"步骤编号超出范围：{step_number}")
+        step = steps[index]
+        if not isinstance(step, dict) or len(step) != 1:
+            raise ValueError(f"第 {step_number} 步格式无效")
+        action, config = next(iter(step.items()))
+        if not isinstance(config, dict):
+            raise ValueError(f"第 {step_number} 步配置格式无效")
+        if field == "selector":
+            if action not in {"fill", "select", "click", "wait-for", "assert", "extract", "extract-table"}:
+                raise ValueError(f"第 {step_number} 步不支持修改选择器")
+        elif field == "value":
+            if action not in {"fill", "select"}:
+                raise ValueError(f"第 {step_number} 步不支持修改输入值")
+        else:
+            raise ValueError("只支持修改 selector 或 value 字段")
+        if field == "selector" and not value:
+            raise ValueError(f"第 {step_number} 步的选择器不能为空")
+        config[field] = value
 
 
 def _run_saved_session(args: argparse.Namespace) -> int:
