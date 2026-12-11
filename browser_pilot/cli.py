@@ -48,8 +48,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
-    run.add_argument(
+    session_source = run.add_mutually_exclusive_group()
+    session_source.add_argument(
         "--session", metavar="名称", help="加载指定的已保存登录会话"
+    )
+    session_source.add_argument(
+        "--storage-state", type=Path, metavar="JSON路径",
+        help="从 Playwright 状态 JSON 文件加载登录状态",
     )
     run.add_argument(
         "--profile", type=Path, metavar="配置目录",
@@ -150,8 +155,13 @@ def build_parser() -> argparse.ArgumentParser:
     extract.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
-    extract.add_argument(
+    session_source = extract.add_mutually_exclusive_group()
+    session_source.add_argument(
         "--session", metavar="名称", help="加载指定的已保存登录会话"
+    )
+    session_source.add_argument(
+        "--storage-state", type=Path, metavar="JSON路径",
+        help="从 Playwright 状态 JSON 文件加载登录状态",
     )
     extract.add_argument(
         "--profile", type=Path, metavar="配置目录",
@@ -326,8 +336,13 @@ def build_parser() -> argparse.ArgumentParser:
     recipe_run = recipe_commands.add_parser("run", help="执行命名配方")
     recipe_run.add_argument("name", metavar="名称", help="配方名称")
     recipe_run.add_argument("--url", metavar="网页地址", help="覆盖配方首次导航地址")
-    recipe_run.add_argument(
+    recipe_session_source = recipe_run.add_mutually_exclusive_group()
+    recipe_session_source.add_argument(
         "--session", metavar="名称", help="加载指定的已保存登录会话"
+    )
+    recipe_session_source.add_argument(
+        "--storage-state", type=Path, metavar="JSON路径",
+        help="从 Playwright 状态 JSON 文件加载登录状态",
     )
     recipe_run.add_argument(
         "--param", action="append", default=[], metavar="键=值",
@@ -593,6 +608,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="会话保存目录，也可设置 BROWSER_PILOT_PROFILE",
     )
 
+    session_export = session_commands.add_parser(
+        "export", help="手动登录后导出 Playwright 状态 JSON 文件"
+    )
+    session_export.add_argument(
+        "path", type=Path, metavar="文件路径", help="状态 JSON 文件保存位置"
+    )
+    session_export.add_argument(
+        "--url", metavar="网页地址", help="打开指定网页；省略时可在浏览器中自行导航"
+    )
+
     session_list = session_commands.add_parser(
         "list", help="列出已保存的会话及最后更新时间"
     )
@@ -801,6 +826,7 @@ def main() -> int:
                 out=args.out,
                 headed=args.headed,
                 session=args.session,
+                storage_state_file=args.storage_state,
                 profile=args.profile,
             )
         elif args.command == "extract":
@@ -812,6 +838,7 @@ def main() -> int:
                 headed=args.headed,
                 output_file=output_file,
                 session=args.session,
+                storage_state_file=args.storage_state,
                 profile=args.profile,
             )
         elif args.command == "edit":
@@ -1364,6 +1391,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             out=args.out,
             headed=args.headed,
             session=args.session,
+            storage_state_file=args.storage_state,
         )
         print(f"任务配方已完成：{result['recipe']}")
         for step in result.get("step_results", []):
@@ -1392,10 +1420,9 @@ def _run_saved_session(args: argparse.Namespace) -> int:
 
     from .saved_sessions import SessionStore
 
-    store = SessionStore(args.profile)
     command = args.session_command
     if command == "list":
-        sessions = store.list()
+        sessions = SessionStore(args.profile).list()
         if not sessions:
             print("当前浏览器配置中没有已保存的会话。")
             return 0
@@ -1404,11 +1431,13 @@ def _run_saved_session(args: argparse.Namespace) -> int:
         return 0
 
     if command == "delete":
-        saved = store.delete(args.name)
+        saved = SessionStore(args.profile).delete(args.name)
         print(f"已删除会话：{saved.name}")
         return 0
 
-    if command == "save":
+    if command in {"save", "export"}:
+        from .session_state_export import save_storage_state, storage_state_domains
+
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=False)
             try:
@@ -1417,16 +1446,24 @@ def _run_saved_session(args: argparse.Namespace) -> int:
                     page = context.new_page()
                     if args.url:
                         page.goto(args.url, wait_until="domcontentloaded")
-                    print(
-                        "请在 Chromium 中完成登录，完成后回到此终端按 Enter 保存会话。",
-                        flush=True,
-                    )
+                    print("请在 Chromium 中完成登录，完成后回到此终端按 Enter 保存会话。", flush=True)
                     try:
                         input()
                     except EOFError:
                         raise ValueError("未收到确认输入，已取消会话保存") from None
-                    saved = store.save(args.name, context.storage_state())
-                    print(f"已保存会话：{saved.name} | {saved.updated_at.isoformat()}")
+                    storage_state = context.storage_state()
+                    if command == "export":
+                        saved_path, domains = save_storage_state(storage_state, args.path)
+                        print(f"已导出登录状态文件：{saved_path}")
+                    else:
+                        saved = SessionStore(args.profile).save(
+                            args.name, storage_state
+                        )
+                        saved_path = saved.path.resolve()
+                        domains = storage_state_domains(storage_state)
+                        print(f"已保存会话：{saved.name} | {saved.updated_at.isoformat()}")
+                        print(f"会话文件：{saved_path}")
+                    print(f"网站域名：{'、'.join(domains) if domains else '无'}")
                 finally:
                     context.close()
             finally:
@@ -1434,7 +1471,7 @@ def _run_saved_session(args: argparse.Namespace) -> int:
         return 0
 
     if command == "load":
-        storage_state = store.resolve(args.name)
+        storage_state = SessionStore(args.profile).resolve(args.name)
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=False)
             try:

@@ -28,6 +28,7 @@ def handler_for(
     cookie_value: str,
     login_completed: threading.Event,
     load_completed: threading.Event,
+    storage_state_loaded: threading.Event,
 ):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, _format: str, *args: object) -> None:
@@ -75,6 +76,8 @@ def handler_for(
                     return
                 if self.path == "/protected?via=cli-load":
                     load_completed.set()
+                if self.path == "/protected?via=storage-state":
+                    storage_state_loaded.set()
                 self._respond(
                     200,
                     "<title>Protected Page</title><p id='status'>Authenticated</p>",
@@ -125,13 +128,15 @@ def run_cli(args: list[str], *, env: dict[str, str], cookie_value: str) -> str:
 
 
 def save_after_manual_login(
-    *, url: str, profile: Path, env: dict[str, str], login_completed: threading.Event
+    *,
+    url: str,
+    profile: Path,
+    env: dict[str, str],
+    login_completed: threading.Event,
+    export_path: Path | None = None,
 ) -> str:
-    process = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "browser_pilot.cli",
+    if export_path is None:
+        command = [
             "session",
             "save",
             SESSION_NAME,
@@ -139,6 +144,15 @@ def save_after_manual_login(
             url,
             "--profile",
             str(profile),
+        ]
+    else:
+        command = ["session", "export", str(export_path), "--url", url]
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "browser_pilot.cli",
+            *command,
         ],
         cwd=ROOT,
         env=env,
@@ -270,9 +284,12 @@ def main() -> int:
     cookie_value = secrets.token_urlsafe(24)
     login_completed = threading.Event()
     load_completed = threading.Event()
+    storage_state_loaded = threading.Event()
     server = ThreadingHTTPServer(
         ("127.0.0.1", 0),
-        handler_for(cookie_value, login_completed, load_completed),
+        handler_for(
+            cookie_value, login_completed, load_completed, storage_state_loaded
+        ),
     )
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
@@ -345,6 +362,51 @@ def main() -> int:
                 load_completed=load_completed,
             )
 
+            exported_state_path = (work / "exported-state.json").resolve()
+            login_completed.clear()
+            export_output = save_after_manual_login(
+                url=f"{base_url}/login",
+                profile=profile,
+                env=env,
+                login_completed=login_completed,
+                export_path=exported_state_path,
+            )
+            if str(exported_state_path) not in export_output:
+                raise RuntimeError("session export did not report the absolute file path")
+            site_domain = base_url.split("://", 1)[1].split(":", 1)[0]
+            if site_domain not in export_output:
+                raise RuntimeError("session export did not report the website domain")
+            if cookie_value in export_output:
+                raise RuntimeError("session export output exposed the temporary smoke cookie")
+            if not exported_state_path.is_file():
+                raise RuntimeError("session export did not create the storage-state file")
+
+            storage_recipe = work / "storage-state-page.yaml"
+            storage_recipe.write_text(
+                "name: storage-state smoke\n"
+                "steps:\n"
+                "  - navigate:\n"
+                f"      url: {json.dumps(base_url + '/protected?via=storage-state')}\n"
+                "  - assert:\n"
+                "      selector: '#status'\n"
+                "      text: Authenticated\n",
+                encoding="utf-8",
+            )
+            run_cli(
+                [
+                    "run",
+                    str(storage_recipe),
+                    "--storage-state",
+                    str(exported_state_path),
+                    "--out",
+                    str(work / "storage-state-results"),
+                ],
+                env=env,
+                cookie_value=cookie_value,
+            )
+            if not storage_state_loaded.wait(timeout=2):
+                raise RuntimeError("run --storage-state did not authenticate on the protected page")
+
             run_cli(
                 ["session", "delete", SESSION_NAME, "--profile", str(profile)],
                 env=env,
@@ -362,6 +424,8 @@ def main() -> int:
             print(f"PASS session list update time: {saved_at.isoformat()} (UTC)")
             print("PASS headless recipe restored the HttpOnly login cookie")
             print("PASS session load command restored the HttpOnly login cookie")
+            print("PASS session export reported the absolute path and website domain")
+            print("PASS run --storage-state restored the HttpOnly login cookie after export browser closed")
             print("PASS session delete removed the state and left the list empty")
             print("PASS temporary cookie value was absent from all CLI output")
     finally:

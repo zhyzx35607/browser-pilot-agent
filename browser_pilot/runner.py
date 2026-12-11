@@ -58,6 +58,7 @@ def run_recipe(
     headed: bool = False,
     output_file: str | Path | None = None,
     session: str | None = None,
+    storage_state_file: str | Path | None = None,
     profile: str | Path | None = None,
     params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -91,9 +92,18 @@ def run_recipe(
         if requested_format not in {"csv", "json"}:
             raise RecipeError("Extraction output file must end in .csv or .json")
 
-    from .saved_sessions import resolve_session
+    if session is not None and storage_state_file is not None:
+        raise RecipeError("--session 与 --storage-state 不能同时使用")
+    if session is not None:
+        from .saved_sessions import resolve_session
 
-    storage_state = resolve_session(session, profile=profile) if session else None
+        storage_state = resolve_session(session, profile=profile)
+    elif storage_state_file is not None:
+        storage_state = Path(storage_state_file).expanduser().resolve()
+        if not storage_state.is_file():
+            raise FileNotFoundError(f"找不到 Playwright 状态文件：{storage_state}")
+    else:
+        storage_state = None
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not headed)

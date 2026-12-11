@@ -18,6 +18,7 @@ def run_named_recipe(
     out: str | Path = "results",
     headed: bool = False,
     session: str | None = None,
+    storage_state_file: str | Path | None = None,
 ) -> dict[str, Any]:
     """Execute a saved recipe and return extracted values and per-step results."""
     recipe_path = RecipeStore(profile).resolve(name)
@@ -28,5 +29,6 @@ def run_named_recipe(
         out=out,
         headed=headed,
         session=session,
+        storage_state_file=storage_state_file,
         profile=profile,
     )

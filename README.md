@@ -13,7 +13,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 在真实浏览器中录制导航、输入、点击和文本提取步骤，编辑后保存为命名配方；运行时可替换网址和输入参数。
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、表格提取和截图。
-- 将手工登录后的 Playwright Cookie 与本地存储保存为命名会话，查看更新时间，并在后续任务中恢复登录状态。
+- 在真实 Chromium 中手工登录后，将 Playwright Cookie 与本地存储保存为 `storage_state` 文件，查看保存路径和网站域名，并在后续任务中恢复登录状态。
 - 保存桌面与手机视觉基线，改版后生成含滑动对比和差异高亮的离线报告。
 - 在现有浏览器会话中截取网页，用框选、箭头和文字标注重点，保存标注 PNG 并保留原图供后续编辑。
 - 提供 JSON/CSV 表单填写；批量填写支持列映射、提交前预览和逐行结果报告，另有附件下载、页面监控，以及网页截图保存和差异对比命令。
@@ -75,7 +75,18 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 
 ## 保存并复用已登录会话
 
-`session save` 会启动真实 Playwright Chromium。你可以在打开的浏览器中手工登录，完成后回到终端按 Enter，Browser Pilot 会将 Playwright `storage_state` 中的 Cookie 和本地存储保存为命名会话。之后可列出会话和最后更新时间、重新打开会话检查登录状态，或让 YAML 浏览任务直接加载该会话。
+`session save` 会启动真实 Playwright Chromium。你可以在打开的浏览器中手工登录，完成后回到终端按 Enter，Browser Pilot 会将当前上下文的 Playwright `storage_state`（Cookie 和本地存储）保存为 JSON 文件，并在终端显示文件路径和状态中包含的网站域名。之后可以按会话名称重新打开检查登录，也可以在启动 YAML 浏览任务时直接指定该 JSON 文件。
+
+如果希望直接导出到自己指定的 Playwright 状态文件，可使用 `session export`。完成登录并在终端按 Enter 后，浏览器关闭，JSON 文件会保存到指定路径：
+
+```sh
+uv run browser-pilot session export ./account-state.json \
+  --url https://example.com/login
+
+# 在 YAML 浏览任务中重新载入刚导出的状态
+uv run browser-pilot run recipes/account.yml \
+  --storage-state ./account-state.json --out results/account
+```
 
 以下示例使用独立浏览器配置目录。所有会话命令和后续任务都设置相同的 `BROWSER_PILOT_PROFILE`，以便找到同一份会话数据：
 
@@ -83,23 +94,28 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 export BROWSER_PILOT_PROFILE="./browser-profile"
 
 # 打开登录页，在 Chromium 中完成登录后回到终端按 Enter 保存
-uv run browser-pilot session save 工作账号 --url https://example.com/login
+uv run browser-pilot session save account --url https://example.com/login
 
 # 查看已有会话名称和最后更新时间
 uv run browser-pilot session list
 
 # 用已保存状态重新打开账户页，确认网站仍保持登录
-uv run browser-pilot session load 工作账号 --url https://example.com/account
+uv run browser-pilot session load account --url https://example.com/account
 
 # 运行 YAML 浏览任务时恢复该会话
-uv run browser-pilot run recipes/account.yml --session 工作账号 \
+uv run browser-pilot run recipes/account.yml --session account \
+  --out results/account
+
+# 也可以复制 session save 输出的 JSON 文件路径，按文件直接加载
+uv run browser-pilot run recipes/account.yml \
+  --storage-state "$BROWSER_PILOT_PROFILE/saved_sessions/account.json" \
   --out results/account
 
 # 不再需要时删除会话
-uv run browser-pilot session delete 工作账号
+uv run browser-pilot session delete account
 ```
 
-也可以在 `session save`、`session list`、`session load`、`session delete` 和 `run` 命令上使用 `--profile` 指定配置目录。会话状态按 Playwright `storage_state` 格式保存在该配置目录的 `saved_sessions/` 子目录中。运行任务时使用相同的配置目录可加载该目录中的命名会话。列表显示的更新时间使用 UTC 时区。
+示例中的状态文件位于 `$BROWSER_PILOT_PROFILE/saved_sessions/account.json`，也可以直接复制 `session save` 输出的完整路径。`--storage-state` 可加载任意现有 Playwright 状态 JSON，`run`、`extract` 与 `recipe run` 均支持此参数。使用 `--session` 按名称加载时，可通过 `--profile` 或 `BROWSER_PILOT_PROFILE` 指定配置目录。命名会话保存在该目录的 `saved_sessions/` 子目录中，列表显示的更新时间使用 UTC 时区。
 
 在支持图形界面的环境中，可运行本地真实浏览器烟测，验证手工完成示例登录、保存状态、关闭并通过 YAML 任务恢复 HttpOnly 登录 Cookie，以及列出和删除会话：
 
