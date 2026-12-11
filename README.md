@@ -251,10 +251,10 @@ https://example.com/contact
 ```
 
 ```sh
-uv run browser-pilot screenshots urls.txt --out results/gallery
+uv run browser-pilot screenshots urls.txt --out results/gallery --launch
 ```
 
-默认桌面尺寸为 1440x900，手机尺寸为 390x844。用 `--desktop 宽x高` 和 `--mobile 宽x高` 设置自定义尺寸，例如 `--desktop 1280x800 --mobile 430x932`。命令会在 `results/gallery/index.html` 生成画廊，并把 PNG 原图保存到同一目录的 `images/` 中。画廊按页面展示桌面和手机版截图、网页标题、原网址和拍摄时间，点击图片即可查看原图。打不开的网址会标出中文错误说明，不会生成截图。
+默认桌面尺寸为 1440x900，手机尺寸为 390x844。用 `--desktop 宽x高` 和 `--mobile 宽x高` 设置自定义尺寸，例如 `--desktop 1280x800 --mobile 430x932`。命令会在 `results/gallery/index.html` 生成画廊，并把 PNG 原图保存到同一目录的 `images/` 中。画廊按页面展示桌面和手机版截图、网页标题、原网址和拍摄时间，点击图片即可查看原图。画廊顶部的“选择两张截图生成差异图”区域可分别选择本机的前后截图 PNG，点击“生成差异图”后会显示红色高亮的差异预览和“下载差异图 PNG”链接。选图和生成都在当前浏览器中进行，图片不会上传。省略 `--launch` 时，可用浏览器打开 `results/gallery/index.html`。打不开的网址会标出中文错误说明，不会生成截图。
 
 要拍摄需要登录才能访问的页面，先通过带 `--headed` 的浏览器命令登录，再使用相同的 `--profile`。省略 `--profile` 时，命令会沿用 `BROWSER_PILOT_PROFILE` 设置的共享浏览器配置或默认配置：
 
@@ -297,7 +297,7 @@ uv run browser-pilot screenshot-compare compare \
   --out results/page-change/report --launch
 ```
 
-比较结果目录会保存 `side-by-side.png`、以红色标出变化像素的 `diff.png`、可离线打开的 `report.html`，以及记录图片尺寸和变化像素数量的 `manifest.json`。报告并排展示两张原图及差异图；若想直接查看图片，可用任意图片查看器打开 PNG。默认视口为 `1280x800`，默认截取整页；要比较首屏时，两次截图都添加 `--first-screen`，要调整尺寸时两次都使用相同的 `--viewport 宽x高`。
+比较结果目录会保存 `side-by-side.png`、以红色标出变化像素的 `diff.png`、可离线打开的 `report.html`，以及记录图片尺寸和变化像素数量的 `manifest.json`。命令中的 `--launch` 会在浏览器中打开报告，省略时可手动打开 `report.html`。报告展示两次截图及生成的差异图，也提供前后截图选择框，可分别选择本机保存的前后 PNG，点击“生成差异图”后预览红色高亮结果，再点击“下载差异图 PNG”保存。选图和生成都在当前浏览器中处理，图片不会上传。默认视口为 `1280x800`，默认截取整页；要比较首屏时，两次截图都添加 `--first-screen`，要调整尺寸时两次都使用相同的 `--viewport 宽x高`。
 
 拍摄需要登录的网页时，先在目标配置中登录，并在两次截图时指定相同的配置目录：
 
