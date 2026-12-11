@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
+from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
@@ -162,7 +164,13 @@ def main() -> int:
                 (report_markdown, "Markdown"),
             ):
                 require(url in content, f"{label} report did not include the page URL")
-                require("检查时间" in content, f"{label} report did not include the check time")
+                check_time = re.search(r"本次检查时间：([^\s<]+)", content)
+                require(check_time is not None, f"{label} report did not include the check time")
+                parsed_check_time = datetime.fromisoformat(check_time.group(1))
+                require(
+                    parsed_check_time.tzinfo is not None,
+                    f"{label} report did not include a timezone-aware check time",
+                )
             require("新增" in report_html and "删除" in report_html,
                     "HTML report did not distinguish additions and deletions")
             require("### 新增" in report_markdown and "### 删除" in report_markdown,
