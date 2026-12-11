@@ -60,4 +60,4 @@ git diff --check
 git diff --cached --check
 ```
 
-历史扫描实际结果为 `21 commits scanned`、`no leaks found`，退出码 `0`。
+提交前历史扫描实际结果为 `21 commits scanned`、`no leaks found`，退出码 `0`。提交后复扫覆盖 `22 commits`，同样无泄漏。
