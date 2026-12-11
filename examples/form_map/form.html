@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>项目申请表 · 表单地图示例</title>
+  <style>
+    body { margin: 0; background: #f5f7fb; color: #233047; font: 16px/1.6 system-ui, sans-serif; }
+    main { max-width: 720px; margin: 48px auto; padding: 36px; background: white; border-radius: 12px; }
+    h1 { margin-top: 0; }
+    fieldset { margin: 28px 0; padding: 24px; border: 1px solid #d5dce7; border-radius: 8px; }
+    legend { padding: 0 8px; font-weight: 700; }
+    label, .field-label { display: block; margin: 18px 0 6px; }
+    input:not([type=checkbox]):not([type=radio]), select, textarea {
+      box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #aeb9c9; border-radius: 5px; font: inherit;
+    }
+    textarea { min-height: 120px; }
+    .choice { display: inline-flex; gap: 8px; align-items: center; margin-right: 20px; }
+    .instructions { min-height: 720px; padding: 24px; background: #f5f7fb; border-radius: 8px; }
+    button { padding: 10px 24px; color: white; background: #2154b5; border: 0; border-radius: 5px; font: inherit; }
+    small { color: #526179; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>项目申请表</h1>
+    <p>使用表单地图查看字段，点击“补充说明”可直接定位页面底部的输入项。</p>
+    <form onsubmit="event.preventDefault(); document.getElementById('result').textContent = '已完成本地演示提交';">
+      <input type="hidden" name="request_id" value="demo">
+      <fieldset>
+        <legend>申请信息</legend>
+        <label for="applicant">申请人姓名 *</label>
+        <input id="applicant" name="applicant" autocomplete="name" required>
+        <label for="email">联系邮箱 *</label>
+        <input id="email" name="email" type="email" autocomplete="email" required>
+        <label for="team">所属团队 *</label>
+        <select id="team" name="team" required>
+          <option value="">请选择团队</option>
+          <option value="product">产品团队</option>
+          <option value="engineering">研发团队</option>
+        </select>
+        <label for="budget">申请预算</label>
+        <input id="budget" name="budget" type="number" min="0" step="100">
+        <span class="field-label" id="date-label">预计开始日期</span>
+        <input id="start-date" name="start_date" type="date" aria-labelledby="date-label">
+        <label for="approval">审批状态</label>
+        <input id="approval" name="approval" value="待提交" disabled>
+        <label class="choice"><input name="priority" type="radio" value="normal" checked>普通优先级</label>
+        <label class="choice"><input name="priority" type="radio" value="urgent">紧急优先级</label>
+        <label class="choice"><input name="agreement" type="checkbox" required>已阅读申请须知 *</label>
+      </fieldset>
+      <section class="instructions" aria-labelledby="instructions-title">
+        <h2 id="instructions-title">申请须知</h2>
+        <p>本页面用于演示长表单字段扫描和定位，所有操作在本地完成。</p>
+        <p>请填写申请人、联系邮箱和所属团队，并在底部补充项目需求。</p>
+      </section>
+      <fieldset>
+        <legend>项目详情</legend>
+        <label for="notes">补充说明</label>
+        <textarea id="notes" name="notes" placeholder="填写项目背景、目标和时间安排"></textarea>
+      </fieldset>
+      <button type="submit">提交演示申请</button>
+      <p id="result" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+</body>
+</html>

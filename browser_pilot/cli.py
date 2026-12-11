@@ -130,6 +130,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--headed", action="store_true", help="检查表单时显示 Chromium 窗口"
     )
 
+    form_map = commands.add_parser(
+        "form-map", help="扫描网页表单并生成可定位的字段地图"
+    )
+    form_map.add_argument(
+        "url", nargs="?", metavar="网页地址", help="表单页面地址，支持 HTTP 和 file://"
+    )
+    form_map.add_argument(
+        "--out", type=Path, default=Path("results/form-map.json"),
+        metavar="JSON路径", help="字段清单输出文件（默认：results/form-map.json）",
+    )
+    form_map.add_argument(
+        "--locate", metavar="字段ID", help="扫描后定位指定字段，例如 field-1"
+    )
+    form_map.add_argument(
+        "--interactive", action="store_true", help="打开字段地图侧栏，点击字段即可定位"
+    )
+    form_map.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口"
+    )
+    form_map.add_argument(
+        "--profile", type=Path, metavar="配置目录", help="复用指定的 Chromium 登录会话"
+    )
+    form_map.add_argument(
+        "--cdp-url", metavar="调试地址",
+        help="连接已打开的 Chromium，例如 http://127.0.0.1:9222",
+    )
+
     fill_form = commands.add_parser(
         "fill-form", help="填写带标签的表单控件并保留页面供检查"
     )
@@ -1169,6 +1196,36 @@ def main() -> int:
                     description += f" — {option_list}"
                 print(description)
             print(f"Values template: {result['template']}")
+            return 0
+        elif args.command == "form-map":
+            from .form_map.command import run_form_map
+
+            result = run_form_map(
+                args.url,
+                out=args.out,
+                locate=args.locate,
+                interactive=args.interactive,
+                headed=args.headed,
+                profile=args.profile,
+                cdp_url=args.cdp_url,
+            )
+            print(f"页面标题：{result['title']}")
+            print(f"字段数量：{len(result['fields'])}")
+            for field in result["fields"]:
+                label = field["label"] or "（未命名字段）"
+                required = "必填" if field["required"] else "选填"
+                position = field["position"]
+                print(
+                    f"{field['id']}  {label}  {field['type']}  {required}  "
+                    f"位置 ({position['x']}, {position['y']})"
+                )
+            if result.get("located"):
+                field = next(
+                    field for field in result["fields"]
+                    if field["id"] == result["located"]["id"]
+                )
+                print(f"已定位：{field['id']} {field['label']}")
+            print(f"字段清单：{result['output']}")
             return 0
         elif args.command == "fill-form":
             from .form_fill.command import run_reviewable_form_fill

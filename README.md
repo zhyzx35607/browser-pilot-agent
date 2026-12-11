@@ -4,6 +4,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 
 ## 功能亮点
 
+- 生成网页表单字段地图，查看标签、类型、必填状态和页面坐标；在交互侧栏点击字段即可滚动定位并高亮对应控件。
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 使用现有 Chromium 登录会话将网页完整打印为 PDF 阅读稿，附带页面标题和来源网址，便于阅读与分享。
 - 通过 `table-export` 预览指定的 HTML 表格，只点击明确指定的“下一页”控件，并将分页结果导出为 CSV。
@@ -30,6 +31,12 @@ uv sync --extra dev
 uv run playwright install chromium
 ```
 
+一键验证表单字段地图会打开本地示例表单，通过真实 CLI 扫描字段，并在真实 Chromium 中点击字段地图定位长页面中的控件。
+
+```sh
+uv run --extra dev pytest -q tests/test_form_map_smoke.py
+```
+
 安装后可一键启动本地三页表格示例，并通过真实 Chromium 运行 `table-export` 验收：
 
 ```sh
@@ -49,6 +56,41 @@ uv run python scripts/smoke_annotated_capture.py
 ```sh
 uv run --extra dev pytest -q tests/test_form_fill_cli.py
 ```
+
+## 生成表单字段地图并定位控件
+
+`form-map` 打开网页并扫描表单字段，在终端列出字段 ID、标签、类型、必填状态和页面位置，同时将结果保存为 `results/form-map.json`。`--out` 可指定 JSON 文件路径，`--profile` 可指定浏览器配置。
+
+```sh
+uv run browser-pilot form-map https://example.com/request \
+  --out results/request-fields.json --profile ./browser-profile
+```
+
+添加 `--interactive` 会打开带字段地图侧栏的 Chromium 窗口。点击侧栏中的字段，页面会滚动到对应控件并高亮，便于检查长表单。关闭浏览器标签页即可结束。省略网址时，使用 `--cdp-url` 连接已打开的 Chromium 并扫描当前标签页。
+
+仓库附带中文长表单示例。先在一个终端启动本地网页服务。
+
+```sh
+python3 -m http.server 8765 --directory examples/form_map
+```
+
+在另一个终端打开交互视图，点击字段查看对应控件的位置。
+
+```sh
+uv run browser-pilot form-map http://localhost:8765/form.html --interactive
+```
+
+也可以先查看终端输出，再通过 `--locate` 传入实际字段 ID（例如 `field-1`）完成定位。下面的命令会保留交互页面供查看，定位结果会一并写入 JSON 文件。
+
+```sh
+uv run browser-pilot form-map http://localhost:8765/form.html
+uv run browser-pilot form-map http://localhost:8765/form.html \
+  --locate field-1 --interactive --out results/form-map.json
+```
+
+要扫描已经打开的 Chromium 当前页面，可启动带远程调试端口的浏览器，再运行 `uv run browser-pilot form-map --cdp-url http://127.0.0.1:9222 --interactive`。
+
+运行 `uv run browser-pilot form-map --help` 可查看中文参数说明。一键烟测覆盖字段扫描、JSON 输出与交互点击定位。
 
 ## 将网页保存为 PDF 阅读稿
 
@@ -736,6 +778,7 @@ export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run playwright install chromium
 uv run pytest -q
+uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_table_export.py
 ```
