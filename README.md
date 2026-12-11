@@ -130,21 +130,21 @@ xvfb-run -a uv run python scripts/smoke_saved_sessions.py
 
 `bookmark` 在持久化 Chromium 配置中保存页面地址、标题和可选备注。运行 `save` 后会打开真实浏览器；可以在页面中继续点击、导航或登录，停留到要收藏的页面后按 Enter 保存。省略 `--url` 时可从空白页开始导航，提供 `--url` 时则先打开指定页面。列表、删除和重新打开操作都需要使用相同的浏览器配置目录（`--profile` 或 `BROWSER_PILOT_PROFILE`），因此可以跨 CLI 调用继续使用同一批收藏。
 
-先启动仓库附带的本地链接示例站点：
+先启动和端到端烟测使用相同的本地示例网页：
 
 ```sh
-python3 examples/link_check/server.py
+python3 -m http.server 8765 --directory examples/session_bookmarks
 ```
 
-在另一个终端准备并复用一个配置目录，先收藏首页，再收藏说明页：
+在另一个终端准备并复用一个配置目录，先收藏第一页，再收藏第二页：
 
 ```sh
 bookmark_profile="./browser-profile"
 uv run browser-pilot bookmark save \
-  --url http://127.0.0.1:8765/ --note "链接示例首页" \
+  --url http://127.0.0.1:8765/page-one.html --note "第一处重要页面" \
   --profile "$bookmark_profile"
 uv run browser-pilot bookmark save \
-  --url http://127.0.0.1:8765/pages/guide.html --note "链接检查说明" \
+  --url http://127.0.0.1:8765/page-two.html --note "稍后继续阅读" \
   --profile "$bookmark_profile"
 ```
 
