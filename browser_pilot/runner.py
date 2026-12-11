@@ -97,11 +97,16 @@ def run_recipe(
     if session is not None:
         from .saved_sessions import resolve_session
 
-        storage_state = resolve_session(session, profile=profile)
+        state_path = resolve_session(session, profile=profile)
     elif storage_state_file is not None:
-        storage_state = Path(storage_state_file).expanduser().resolve()
-        if not storage_state.is_file():
-            raise FileNotFoundError(f"找不到 Playwright 状态文件：{storage_state}")
+        state_path = Path(storage_state_file).expanduser().resolve()
+    else:
+        state_path = None
+
+    if state_path is not None:
+        from .session_state_export import load_storage_state
+
+        storage_state = load_storage_state(state_path)
     else:
         storage_state = None
 
@@ -109,7 +114,7 @@ def run_recipe(
         browser = playwright.chromium.launch(headless=not headed)
         try:
             context = (
-                browser.new_context(storage_state=str(storage_state))
+                browser.new_context(storage_state=storage_state)
                 if storage_state is not None
                 else browser.new_context()
             )

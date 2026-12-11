@@ -78,7 +78,9 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 
 `session save` 会启动真实 Playwright Chromium。你可以在打开的浏览器中手工登录，完成后回到终端按 Enter，Browser Pilot 会将当前上下文的 Playwright `storage_state`（Cookie 和本地存储）保存为 JSON 文件，并在终端显示文件路径和状态中包含的网站域名。之后可以按会话名称重新打开检查登录，也可以在启动 YAML 浏览任务时直接指定该 JSON 文件。
 
-如果希望直接导出到自己指定的 Playwright 状态文件，可使用 `session export`。完成登录并在终端按 Enter 后，浏览器关闭，JSON 文件会保存到指定路径：
+会话状态文件包含可复用的登录凭据，请像密码一样保管，不要提交到版本库或分享给他人。Browser Pilot 会将状态文件限制为仅当前用户可读写。
+
+如果希望直接导出到自己指定的 Playwright 状态文件，可使用 `session export`。完成登录并在终端按 Enter 后，浏览器关闭，JSON 文件会保存到指定路径。运行任务时将 `recipes/account.yml` 换成自己的 YAML 任务文件：
 
 ```sh
 uv run browser-pilot session export ./account-state.json \
@@ -118,7 +120,7 @@ uv run browser-pilot session delete account
 
 示例中的状态文件位于 `$BROWSER_PILOT_PROFILE/saved_sessions/account.json`，也可以直接复制 `session save` 输出的完整路径。`--storage-state` 可加载任意现有 Playwright 状态 JSON，`run`、`extract` 与 `recipe run` 均支持此参数。使用 `--session` 按名称加载时，可通过 `--profile` 或 `BROWSER_PILOT_PROFILE` 指定配置目录。命名会话保存在该目录的 `saved_sessions/` 子目录中，列表显示的更新时间使用 UTC 时区。
 
-在支持图形界面的环境中，可运行本地真实浏览器烟测，验证手工完成示例登录、保存状态、关闭并通过 YAML 任务恢复 HttpOnly 登录 Cookie，以及列出和删除会话：
+在支持图形界面的环境中，可运行本地真实浏览器烟测。它会在本地示例站点手工登录，分别验证命名会话与导出文件，并在关闭导出浏览器后通过 `--storage-state` 重新载入文件、访问受保护页面；同时检查状态文件权限、保存路径和网站域名，以及会话列表和删除：
 
 ```sh
 xvfb-run -a uv run python scripts/smoke_saved_sessions.py

@@ -36,6 +36,36 @@ def save_storage_state(
     return target, storage_state_domains(storage_state)
 
 
+def load_storage_state(path: str | Path) -> dict[str, Any]:
+    """Read a Playwright storage-state JSON file for ``browser.new_context``."""
+    source = Path(path).expanduser().resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"找不到 Playwright 状态文件：{source}")
+    try:
+        storage_state = json.loads(source.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Playwright 状态文件不是有效的 UTF-8 JSON：{source}") from exc
+
+    if not isinstance(storage_state, dict):
+        raise ValueError(f"Playwright 状态文件必须是 JSON 对象：{source}")
+    if not isinstance(storage_state.get("cookies"), list) or not isinstance(
+        storage_state.get("origins"), list
+    ):
+        raise ValueError(
+            f"Playwright 状态文件必须包含 cookies 和 origins 数组：{source}"
+        )
+    if any(not isinstance(cookie, dict) for cookie in storage_state["cookies"]):
+        raise ValueError(f"Playwright 状态文件中的 cookies 项必须是对象：{source}")
+    if any(
+        not isinstance(origin, dict)
+        or not isinstance(origin.get("origin"), str)
+        or not isinstance(origin.get("localStorage"), list)
+        for origin in storage_state["origins"]
+    ):
+        raise ValueError(f"Playwright 状态文件中的 origins 项格式无效：{source}")
+    return storage_state
+
+
 def storage_state_domains(storage_state: dict[str, Any]) -> list[str]:
     """Return the sorted hostnames represented by cookies and local storage."""
     domains: set[str] = set()

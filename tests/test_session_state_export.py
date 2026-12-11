@@ -8,6 +8,7 @@ import pytest
 
 from browser_pilot.cli import build_parser
 from browser_pilot.session_state_export import (
+    load_storage_state,
     save_storage_state,
     storage_state_domains,
 )
@@ -45,6 +46,18 @@ def test_storage_state_export_writes_playwright_json_and_reports_domains(
     assert stat.S_IMODE(saved_path.stat().st_mode) == 0o600
     assert domains == ["app.example.test", "example.test"]
     assert storage_state_domains(storage_state) == domains
+    assert load_storage_state(saved_path) == storage_state
+
+
+def test_load_storage_state_rejects_invalid_json_and_shape(tmp_path: Path) -> None:
+    state_file = tmp_path / "state.json"
+    state_file.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="必须是 JSON 对象"):
+        load_storage_state(state_file)
+
+    state_file.write_text('{"cookies": [], "origins": [null]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="origins 项格式无效"):
+        load_storage_state(state_file)
 
 
 @pytest.mark.parametrize(

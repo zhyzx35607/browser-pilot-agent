@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise named sessions through a real headed Chromium login and CLI run."""
+"""Exercise saved sessions and exported Playwright state through the CLI."""
 
 from __future__ import annotations
 
@@ -59,7 +59,13 @@ def handler_for(
                       <label>User <input name="username" autofocus></label>
                       <label>Password <input name="password" type="password"></label>
                       <button type="submit">Sign in</button>
-                    </form>""",
+                    </form>
+                    <script>
+                      const form = document.querySelector('form');
+                      form.querySelector('[name="username"]').value = 'smoke-user';
+                      form.querySelector('[name="password"]').value = 'smoke-password';
+                      form.requestSubmit();
+                    </script>""",
                 )
                 return
             if self.path == "/welcome":
@@ -127,7 +133,7 @@ def run_cli(args: list[str], *, env: dict[str, str], cookie_value: str) -> str:
     return output
 
 
-def save_after_manual_login(
+def save_after_browser_login(
     *,
     url: str,
     profile: Path,
@@ -144,9 +150,17 @@ def save_after_manual_login(
             url,
             "--profile",
             str(profile),
+            "--headless",
         ]
     else:
-        command = ["session", "export", str(export_path), "--url", url]
+        command = [
+            "session",
+            "export",
+            str(export_path),
+            "--url",
+            url,
+            "--headless",
+        ]
     process = subprocess.Popen(
         [
             sys.executable,
@@ -164,7 +178,7 @@ def save_after_manual_login(
     )
     assert process.stdout is not None
     captured: list[str] = []
-    prompt = "请在 Chromium 中完成登录"
+    prompt = "请确保网页已自动完成登录"
     deadline = time.monotonic() + 60
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
@@ -183,34 +197,18 @@ def save_after_manual_login(
             process.kill()
             output, _ = process.communicate()
             captured.append(output)
-            raise RuntimeError("headed Chromium did not reach the manual-login prompt")
+            raise RuntimeError("headless Chromium did not reach the save prompt")
 
     if not captured or prompt not in captured[-1]:
         output, _ = process.communicate(timeout=10)
         captured.append(output)
         raise RuntimeError("session save exited before opening its login prompt")
 
-    window = subprocess.run(
-        ["xdotool", "search", "--sync", "--onlyvisible", "--name", "Session Smoke Login"],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=20,
-    ).stdout.splitlines()[0]
-    commands = [
-        ["xdotool", "windowfocus", "--sync", window],
-        ["xdotool", "type", "--window", window, "--delay", "20", "smoke-user"],
-        ["xdotool", "key", "--window", window, "Tab"],
-        ["xdotool", "type", "--window", window, "--delay", "20", "smoke-password"],
-        ["xdotool", "key", "--window", window, "Return"],
-    ]
-    for command in commands:
-        subprocess.run(command, check=True, capture_output=True, timeout=10)
     if not login_completed.wait(timeout=20):
         process.kill()
         output, _ = process.communicate()
         captured.append(output)
-        raise RuntimeError("manual Chromium form submission did not authenticate")
+        raise RuntimeError("headless Chromium form submission did not authenticate")
 
     assert process.stdin is not None
     process.stdin.write("\n")
@@ -240,6 +238,7 @@ def load_saved_session(
             url,
             "--profile",
             str(profile),
+            "--headless",
         ],
         cwd=ROOT,
         env=env,
@@ -251,9 +250,6 @@ def load_saved_session(
     try:
         if not load_completed.wait(timeout=30):
             raise RuntimeError("session load did not restore the authenticated cookie")
-        assert process.stdin is not None
-        process.stdin.write("\n")
-        process.stdin.flush()
         output, _ = process.communicate(timeout=45)
     finally:
         if process.poll() is None:
@@ -264,7 +260,7 @@ def load_saved_session(
         raise RuntimeError(f"session load failed:\n{output}")
     if cookie_value in output:
         raise RuntimeError("session load output exposed the temporary smoke cookie")
-    if "已在 Chromium 中加载会话" not in output:
+    if "已在无头浏览器中加载会话并打开网页" not in output:
         raise RuntimeError("session load did not report that the session opened")
 
 
@@ -279,8 +275,6 @@ def listed_timestamp(output: str) -> datetime:
 
 
 def main() -> int:
-    if not os.environ.get("DISPLAY"):
-        raise RuntimeError("run this real-browser smoke under xvfb-run")
     cookie_value = secrets.token_urlsafe(24)
     login_completed = threading.Event()
     load_completed = threading.Event()
@@ -301,7 +295,7 @@ def main() -> int:
             env = os.environ.copy()
             env["BROWSER_PILOT_PROFILE"] = str(profile)
             before_save = datetime.now(timezone.utc)
-            save_output = save_after_manual_login(
+            save_output = save_after_browser_login(
                 url=f"{base_url}/login",
                 profile=profile,
                 env=env,
@@ -364,7 +358,7 @@ def main() -> int:
 
             exported_state_path = (work / "exported-state.json").resolve()
             login_completed.clear()
-            export_output = save_after_manual_login(
+            export_output = save_after_browser_login(
                 url=f"{base_url}/login",
                 profile=profile,
                 env=env,
@@ -420,14 +414,14 @@ def main() -> int:
             if "没有已保存的会话" not in remaining or state_path.exists():
                 raise RuntimeError("session delete did not remove the saved state")
 
-            print(f"PASS headed manual login and session save: {SESSION_NAME}")
-            print(f"PASS session list update time: {saved_at.isoformat()} (UTC)")
-            print("PASS headless recipe restored the HttpOnly login cookie")
-            print("PASS session load command restored the HttpOnly login cookie")
-            print("PASS session export reported the absolute path and website domain")
-            print("PASS run --storage-state restored the HttpOnly login cookie after export browser closed")
-            print("PASS session delete removed the state and left the list empty")
-            print("PASS temporary cookie value was absent from all CLI output")
+            print(f"通过：浏览器登录并保存会话 {SESSION_NAME}")
+            print(f"通过：会话列表更新时间为 {saved_at.isoformat()}（UTC）")
+            print("通过：浏览任务恢复了 HttpOnly 登录 Cookie")
+            print("通过：会话加载命令恢复了 HttpOnly 登录 Cookie")
+            print("通过：导出结果显示绝对路径和网站域名")
+            print("通过：关闭导出浏览器后，--storage-state 仍恢复了登录状态")
+            print("通过：删除会话后文件与列表记录均已清除")
+            print("通过：所有 CLI 输出均未泄露临时 Cookie 值")
     finally:
         server.shutdown()
         server_thread.join(timeout=5)

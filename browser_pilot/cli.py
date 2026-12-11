@@ -618,6 +618,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--profile", type=Path, metavar="配置目录",
         help="会话保存目录，也可设置 BROWSER_PILOT_PROFILE",
     )
+    session_save.add_argument(
+        "--headless", action="store_true",
+        help="隐藏浏览器（适用于网页登录页会自动完成登录的场景）",
+    )
 
     session_export = session_commands.add_parser(
         "export", help="手动登录后导出 Playwright 状态 JSON 文件"
@@ -627,6 +631,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     session_export.add_argument(
         "--url", metavar="网页地址", help="打开指定网页；省略时可在浏览器中自行导航"
+    )
+    session_export.add_argument(
+        "--headless", action="store_true",
+        help="隐藏浏览器（适用于网页登录页会自动完成登录的场景）",
     )
 
     session_list = session_commands.add_parser(
@@ -647,6 +655,9 @@ def build_parser() -> argparse.ArgumentParser:
     session_load.add_argument(
         "--profile", type=Path, metavar="配置目录",
         help="会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    session_load.add_argument(
+        "--headless", action="store_true", help="隐藏浏览器并在网页加载后返回（需提供 --url）"
     )
 
     session_delete = session_commands.add_parser(
@@ -1456,15 +1467,22 @@ def _run_saved_session(args: argparse.Namespace) -> int:
     if command in {"save", "export"}:
         from .session_state_export import save_storage_state, storage_state_domains
 
+        if args.headless and not args.url:
+            raise ValueError("无头模式保存会话时必须提供 --url")
+        headed = not args.headless
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=False)
+            browser = playwright.chromium.launch(headless=not headed)
             try:
                 context = browser.new_context()
                 try:
                     page = context.new_page()
                     if args.url:
                         page.goto(args.url, wait_until="domcontentloaded")
-                    print("请在 Chromium 中完成登录，完成后回到此终端按 Enter 保存会话。", flush=True)
+                    if headed:
+                        prompt = "请在 Chromium 中完成登录，完成后回到此终端按 Enter 保存会话。"
+                    else:
+                        prompt = "请确保网页已自动完成登录，然后回到此终端按 Enter 保存会话。"
+                    print(prompt, flush=True)
                     try:
                         input()
                     except EOFError:
@@ -1489,23 +1507,28 @@ def _run_saved_session(args: argparse.Namespace) -> int:
         return 0
 
     if command == "load":
+        if args.headless and not args.url:
+            raise ValueError("无头模式加载会话时必须提供 --url")
         storage_state = SessionStore(args.profile).resolve(args.name)
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=False)
+            browser = playwright.chromium.launch(headless=args.headless)
             try:
                 context = browser.new_context(storage_state=str(storage_state))
                 try:
                     page = context.new_page()
                     if args.url:
                         page.goto(args.url, wait_until="domcontentloaded")
-                    print(
-                        "已在 Chromium 中加载会话；检查完成后回到此终端按 Enter 结束。",
-                        flush=True,
-                    )
-                    try:
-                        input()
-                    except EOFError:
-                        pass
+                    if args.headless:
+                        print("已在无头浏览器中加载会话并打开网页。", flush=True)
+                    else:
+                        print(
+                            "已在 Chromium 中加载会话；检查完成后回到此终端按 Enter 结束。",
+                            flush=True,
+                        )
+                        try:
+                            input()
+                        except EOFError:
+                            pass
                 finally:
                     context.close()
             finally:
