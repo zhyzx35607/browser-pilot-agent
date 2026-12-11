@@ -9,6 +9,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 通过 `table-export` 预览指定的 HTML 表格，只点击明确指定的“下一页”控件，并将分页结果导出为 CSV。
 - 保留列顺序、中文、多行内容和空单元格，正确转义逗号与引号；每行记录来源页，摘要说明采集页数、行数和停止原因。
 - 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
+- 使用现有 Chromium 会话检查当前网页的常见可访问性问题，按严重程度展示元素定位信息，并导出 HTML、CSV 或 JSON 报告。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 在浏览器会话中收藏当前页面并添加中文备注；之后可通过 `bookmark list` 查看收藏，用 `bookmark open` 在真实 Chromium 中重新打开，也可按编号删除。
 - 在真实浏览器中录制页面跳转、点击、文本输入、下拉选择、等待和截图，编辑选择器或输入值后保存为命名配方；可预览、导出独立 Playwright 脚本并逐步查看重放结果。
@@ -168,6 +169,34 @@ uv run python scripts/smoke_session_bookmarks.py
 ```
 
 脚本会收藏两个本地页面并填写中文备注，核对列表中的页面地址、备注和编号，再重新打开第二页并确认到达目标页面。
+
+## 检查网页可访问性
+
+`accessibility-review` 使用持久化 Playwright Chromium 会话检查当前页面，汇总缺少替代文本或可访问名称、文字对比度不足、缺少文档语言、标题或主区域、标题层级跳跃等常见问题。HTML 报告按严重程度汇总问题，并列出受影响元素及其定位信息；也可导出 JSON 供工具处理，或导出 CSV 供筛选和分派修复。
+
+```sh
+uv run browser-pilot accessibility-review https://example.com/ \
+  --out results/accessibility-review.html
+```
+
+HTML 输出会同时生成同名 CSV。也可以把 `--out` 指向 `.json` 文件，或只查看一种严重程度。命令行接受 `critical`、`serious`、`moderate`、`minor` 英文级别，也接受 `紧急`、`严重`、`警告`、`提示` 中文级别；其中 `严重` 会同时筛选 `critical` 和 `serious`。JSON 中保留 `critical`、`serious`、`moderate`、`minor` 机器级别：
+
+```sh
+uv run browser-pilot accessibility-review https://example.com/ \
+  --severity serious --out results/serious-issues.html
+
+uv run browser-pilot accessibility-review https://example.com/ \
+  --severity critical --profile ./browser-profile --headed --launch \
+  --out results/critical-issues.html
+```
+
+检查需要登录的页面时，先用相同的 `--profile` 或 `BROWSER_PILOT_PROFILE` 保存并复用 Chromium 登录状态。对比度检查使用浏览器计算后的文字与背景颜色；图片或渐变背景上的文字无法可靠评估。可通过 `uv run browser-pilot accessibility-review --help` 查看完整参数。
+
+运行本地示例网页并通过真实 CLI 生成、读取检查报告：
+
+```sh
+uv run python scripts/smoke_accessibility_review.py
+```
 
 ## 检查网页失效链接
 

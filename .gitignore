@@ -11,3 +11,4 @@ results/
 *-profile/
 pytest-of-root/
 uv-*.lock
+/.tmp-ci/

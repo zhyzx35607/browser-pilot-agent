@@ -807,6 +807,52 @@ def build_parser() -> argparse.ArgumentParser:
         "--launch", action="store_true", help="完成后在浏览器中打开 HTML 报告"
     )
 
+    accessibility_review = commands.add_parser(
+        "accessibility-review",
+        help="检查网页可访问性并定位需要改进的元素",
+        description=(
+            "使用持久化 Chromium 会话检查当前网页的常见可访问性问题，"
+            "标出严重程度、元素和定位选择器，并生成可分享的检查结果。"
+        ),
+        epilog=(
+            "示例：browser-pilot accessibility-review https://example.com "
+            "--out results/accessibility-review.html --severity 严重\n"
+            "使用 --out report.json 导出 JSON；默认 HTML 报告还会生成 CSV 清单。"
+        ),
+    )
+    accessibility_review.add_argument("url", metavar="网页地址", help="要检查的网页地址")
+    accessibility_review.add_argument(
+        "--out", type=Path, default=Path("results/accessibility-review.html"),
+        metavar="报告路径", help="HTML 报告路径（同时生成 CSV），或以 .json 结尾的 JSON 文件路径",
+    )
+    accessibility_review.add_argument(
+        "--severity",
+        choices=(
+            "all", "critical", "serious", "moderate", "minor",
+            "紧急", "严重", "警告", "提示",
+        ),
+        default="all",
+        metavar="级别",
+        help=(
+            "仅显示指定级别的问题；可选 all、critical、serious、moderate、minor、"
+            "紧急、严重、警告或提示（默认：all）"
+        ),
+    )
+    accessibility_review.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录；也可设置 BROWSER_PILOT_PROFILE",
+    )
+    accessibility_review.add_argument(
+        "--timeout", type=_positive_int, default=10_000, metavar="毫秒",
+        help="等待网页加载的最长时间（默认：10000）",
+    )
+    accessibility_review.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态",
+    )
+    accessibility_review.add_argument(
+        "--launch", action="store_true", help="完成后在浏览器中打开 HTML 报告",
+    )
+
     downloads = commands.add_parser(
         "downloads", help="使用浏览器会话预览并保存网页文件"
     )
@@ -1407,6 +1453,44 @@ def main() -> int:
                     opened = False
                 if not opened:
                     print(f"无法自动打开报告，请用浏览器打开：{result['html']}")
+            return 0
+        elif args.command == "accessibility-review":
+            from .accessibility_review import run_accessibility_review
+
+            result = run_accessibility_review(
+                args.url,
+                args.out,
+                profile=args.profile,
+                headed=args.headed,
+                timeout_ms=args.timeout,
+                severity=None if args.severity == "all" else args.severity,
+            )
+            print(f"检查完成：共定位问题 {result['issues']} 条。")
+            counts = result["severity_counts"]
+            print(
+                "严重程度："
+                f"紧急 {counts.get('critical', 0)} 条，"
+                f"严重 {counts.get('serious', 0)} 条，"
+                f"警告 {counts.get('moderate', 0)} 条，"
+                f"提示 {counts.get('minor', 0)} 条"
+            )
+            print(f"检查页面：{result['source_url']}")
+            if result.get("html"):
+                print(f"HTML 报告：{result['html']}")
+            if result.get("csv"):
+                print(f"CSV 清单：{result['csv']}")
+            if result.get("json"):
+                print(f"JSON 结果：{result['json']}")
+            if args.launch:
+                if not result.get("html"):
+                    print("使用 JSON 导出时不会生成 HTML 报告，因此无法打开报告。")
+                else:
+                    try:
+                        opened = webbrowser.open(Path(result["html"]).resolve().as_uri())
+                    except webbrowser.Error:
+                        opened = False
+                    if not opened:
+                        print(f"无法自动打开报告，请用浏览器打开：{result['html']}")
             return 0
         else:
             from .demo import run_demo

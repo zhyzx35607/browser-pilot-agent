@@ -30,6 +30,7 @@ jobs:
           uv run python scripts/smoke_screenshot_gallery.py
           uv run python scripts/smoke_visual_compare.py
           uv run python scripts/smoke_screenshot_compare.py
+          uv run python scripts/smoke_accessibility_review.py
           uv run python scripts/smoke_annotated_capture.py
           uv run pytest -q
           uv run python scripts/smoke_session_bookmarks.py
