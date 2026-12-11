@@ -30,6 +30,7 @@ def run_smoke() -> None:
         original_path = work / "网页原图.png"
         annotated_path = work / "网页标注.png"
         task_output_path = work / "任务入口标注.png"
+        reedited_path = work / "重新编辑结果.png"
         profile_path = work / "browser-profile"
 
         cli = shutil.which("browser-pilot")
@@ -63,6 +64,27 @@ def run_smoke() -> None:
             original_png = original_path.read_bytes()
         if original_size[0] < 500 or original_size[1] < 1000:
             raise AssertionError(f"没有得到预期的整页截图：{original_size}")
+
+        reedit_result = subprocess.run(
+            [
+                cli,
+                "annotated-capture",
+                "--edit",
+                str(original_path),
+                "--out",
+                str(reedited_path),
+                "--profile",
+                str(profile_path),
+                "--timeout",
+                "20000",
+                "--headless",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        if str(original_path) not in reedit_result.stdout or str(reedited_path) not in reedit_result.stdout:
+            raise AssertionError("重新编辑入口没有报告原图和新标注图路径")
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
@@ -105,8 +127,13 @@ def run_smoke() -> None:
             context.close()
             browser.close()
 
-        if not original_path.is_file() or not annotated_path.is_file() or not task_output_path.is_file():
+        if not all(
+            path.is_file()
+            for path in (original_path, annotated_path, task_output_path, reedited_path)
+        ):
             raise AssertionError("任务入口或编辑器没有保存原始截图及标注图")
+        if original_path.read_bytes() != original_png:
+            raise AssertionError("重新编辑时改动了保留的原始截图")
         with Image.open(original_path) as original:
             original.load()
             if original.format != "PNG" or original.size != original_size:
@@ -114,6 +141,7 @@ def run_smoke() -> None:
             for label, image_path in (
                 ("任务入口标注图", task_output_path),
                 ("框选、箭头与文字编辑结果", annotated_path),
+                ("从原图重新编辑的结果", reedited_path),
             ):
                 with Image.open(image_path) as annotated:
                     annotated.load()

@@ -340,7 +340,7 @@ uv run python scripts/smoke_screenshot_compare.py
 
 ## 截取网页并标注重点区域
 
-`annotated-capture` 使用 Playwright 打开网页并截取画面，随后在标注编辑页中用框选、箭头和文字说明标出重点。页面会保持打开，直到点击“保存标注图”；保存后会得到带标注的 PNG，同时保留原始截图，方便之后继续编辑。
+`annotated-capture` 使用 Playwright 打开网页并截取画面，随后在浏览器标注编辑页中用框选、箭头和文字说明标出重点。选择“框选”或“箭头”后，在截图上拖动即可添加标注；选择“文字”，输入说明并点击截图即可放置文字。可以撤销最近一次标注。点击“保存 PNG”后，带标注的图片会保存到 `--out` 指定的位置，原始截图也会单独保留，方便之后继续编辑。
 
 ```sh
 uv run browser-pilot annotated-capture https://example.com \
@@ -356,6 +356,8 @@ uv run browser-pilot annotated-capture https://example.com/account \
   --profile ./browser-profile
 ```
 
+默认截取整页；只需当前可见区域时添加 `--first-screen`。使用 `--timeout` 可调整网页加载和截图时限，单位为毫秒。需要截图已登录页面时，先使用对应的 `--profile` 登录并保存会话，之后标注时指定同一配置目录。
+
 之后可直接重新打开原图继续标注，并将更新后的标注图保存到另一个路径：
 
 ```sh
@@ -363,6 +365,8 @@ uv run browser-pilot annotated-capture \
   --edit results/account-original.png \
   --out results/account-issue-updated.png
 ```
+
+运行 `uv run browser-pilot annotated-capture --help` 可查看所有参数。标注编辑页打开后，命令会等待用户点击“保存 PNG”，随后将下载图片写入 `--out` 指定的文件，并在终端显示标注图和原图路径。
 
 运行本地示例页面并通过真实 Playwright 浏览器完成截图、标注和 PNG 保存烟测：
 
