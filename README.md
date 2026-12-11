@@ -217,6 +217,38 @@ uv run browser-pilot check-links http://127.0.0.1:8765/ \
 
 可通过 `uv run browser-pilot check-links --help` 查看简体中文参数说明。详情见 [`examples/link_check/README.md`](examples/link_check/README.md)。
 
+## 定期检查网页文字变化
+
+`网页监控` 会用真实 Chromium 重新采集保存目标中的可见文字，将本次内容与已保存基准比较，并生成可分享的 HTML 与 Markdown 报告。首次添加目标会保存基准内容；报告包含页面地址、检查时间以及新增、删除和变化的文字。需要登录的页面可通过 `--profile` 复用已登录的持久化 Chromium 会话。
+
+可用仓库中的本地商品页快速体验。先启动示例网页：
+
+```sh
+python3 -m http.server 8765 --directory examples/page_watch
+```
+
+在另一个终端保存检查目标。`添加` 会立即采集页面文字并保存为基准：
+
+```sh
+uv run browser-pilot 网页监控 添加 notebook-price \
+  http://127.0.0.1:8765/ --选择器 '#watch-content'
+```
+
+编辑 `examples/page_watch/index.html` 中 `#watch-content` 区域的价格或商品说明，再次检查并将 HTML 与 Markdown 报告写入结果目录：
+
+```sh
+uv run browser-pilot 网页监控 检查 notebook-price \
+  --报告 results/notebook-price.html
+```
+
+报告文件分别为 `results/notebook-price.html` 和 `results/notebook-price.md`。省略 `--报告` 时，两份报告保存在 Browser Pilot 数据目录。`确认` 可将当前页面设为新的基准，`列表` 查看已保存目标，`删除` 移除目标。`uv run browser-pilot 网页监控 --help` 可查看完整命令说明。
+
+通过真实 CLI 与 Chromium 运行本地端到端烟测，可验证页面变更与两种报告内容：
+
+```sh
+uv run python scripts/smoke-page-watch.py
+```
+
 ## 响应式网页预览册
 
 `responsive-previews` 在 `browser_pilot/cli.py` 的 `build_parser()` 中注册并分派；安装命令入口由 `pyproject.toml` 的 `[project.scripts]` 定义。运行 `uv run browser-pilot responsive-previews --help` 可查看简体中文参数说明。

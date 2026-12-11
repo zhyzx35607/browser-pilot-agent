@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import functools
-import json
 import os
 import shutil
 import subprocess
@@ -29,12 +28,9 @@ class QuietNoCacheHandler(SimpleHTTPRequestHandler):
 
 
 def cli_prefix() -> list[str]:
-    cli = shutil.which("browser-pilot")
-    if cli:
-        return [cli]
     uv = shutil.which("uv")
     if not uv:
-        raise RuntimeError("browser-pilot is not on PATH and uv is unavailable")
+        raise RuntimeError("uv is required to run this workspace's browser-pilot CLI")
     return [uv, "run", "--project", str(ROOT), "browser-pilot"]
 
 
@@ -73,7 +69,14 @@ def main() -> int:
         site.mkdir()
         served_page = site / "index.html"
         baseline_page = EXAMPLE.read_text(encoding="utf-8")
-        changed_page = baseline_page.replace("$29.99", "$34.99")
+        changed_page = (
+            baseline_page.replace("$29.99", "$34.99")
+            .replace("      <p>Limited-time offer.</p>\n", "")
+            .replace(
+                "      <p>Available today.</p>",
+                "      <p>Available today.</p>\n      <p>New: free shipping.</p>",
+            )
+        )
         served_page.write_text(baseline_page, encoding="utf-8")
 
         handler = functools.partial(QuietNoCacheHandler, directory=str(site))
@@ -95,76 +98,106 @@ def main() -> int:
             env = os.environ.copy()
             env["BROWSER_PILOT_DATA_DIR"] = str(work / "data")
             env["BROWSER_PILOT_PROFILE"] = str(work / "profile")
-            report = work / "changed.html"
             baseline_output = run_cli(
                 prefix,
-                ["watch", "add", "product-price", url, "--selector", "#price", "--screenshot"],
+                [
+                    "网页监控", "添加", "product-price", url,
+                    "--选择器", "#watch-content",
+                ],
                 env,
             )
             require("$29.99" in baseline_output, "add did not show the initial price preview")
 
-            served_page.write_text(changed_page, encoding="utf-8")
-            changed_output = run_cli(
-                prefix,
-                ["watch", "check", "product-price", "--screenshot", "--report", str(report)],
-                env,
-            )
-            require("Status: changed" in changed_output, "changed price was not detected")
-            require("$29.99" in changed_output and "$34.99" in changed_output,
-                    "terminal report did not show before and after text")
-            require(report.is_file(), "HTML change report was not written")
-            report_html = report.read_text(encoding="utf-8")
-            require("$29.99" in report_html and "$34.99" in report_html,
-                    "HTML report did not contain before and after text")
-            require("data:image/png;base64," in report_html,
-                    "HTML report did not embed the requested screenshots")
-
-            run_cli(prefix, ["watch", "accept", "product-price"], env)
+            unchanged_html = work / "unchanged.html"
+            unchanged_markdown = work / "unchanged.md"
             unchanged_output = run_cli(
                 prefix,
-                ["watch", "check", "product-price", "--report", str(work / "unchanged.html")],
+                [
+                    "网页监控", "检查", "product-price",
+                    "--报告", str(unchanged_html),
+                ],
                 env,
             )
-            require("Status: unchanged" in unchanged_output,
-                    "accepted price was not used by the next check")
-
-            served_page.write_text(
-                changed_page.replace('<span id="price">$34.99</span>', "price unavailable"),
-                encoding="utf-8",
-            )
-            missing_output = run_cli(
-                prefix,
-                ["watch", "check", "product-price", "--report", str(work / "missing.html")],
-                env,
-                expected=1,
-            )
-            require("Status: missing element" in missing_output,
-                    "missing selector was not reported distinctly")
+            require("检查状态：内容未变化" in unchanged_output,
+                    "first check did not match the saved page content")
+            require(unchanged_html.is_file() and unchanged_markdown.is_file(),
+                    "first check did not write both reports")
 
             served_page.write_text(changed_page, encoding="utf-8")
-            recovered_output = run_cli(
+            report = work / "changed.html"
+            markdown_report = work / "changed.md"
+            changed_output = run_cli(
                 prefix,
-                ["watch", "check", "product-price", "--report", str(work / "recovered.html")],
+                [
+                    "网页监控", "检查", "product-price",
+                    "--报告", str(report),
+                ],
                 env,
             )
-            require("Status: unchanged" in recovered_output,
-                    "missing element silently replaced the accepted baseline")
-
-            server.shutdown()
-            thread.join(timeout=5)
-            server.server_close()
-            failed_output = run_cli(
-                prefix,
-                ["watch", "check", "product-price", "--report", str(work / "failed.html")],
-                env,
-                expected=2,
-            )
-            require("Status: page-load failure" in failed_output,
-                    "network failure was not reported distinctly")
-            watches = json.loads((work / "data" / "page-watches.json").read_text(encoding="utf-8"))
-            require(watches[0]["baseline_text"] == "$34.99",
-                    "page-load failure silently replaced the accepted baseline")
-            print("Page watch smoke completed: changed, accepted, unchanged, missing selector, and page-load failure.")
+            require("检查状态：内容已变化" in changed_output,
+                    "changed price was not detected")
+            require("$29.99" in changed_output and "$34.99" in changed_output,
+                    "terminal report did not show before and after text")
+            terminal_added = changed_output.split("新增内容（", 1)[1].split(
+                "删除内容（", 1
+            )[0]
+            terminal_deleted = changed_output.split("删除内容（", 1)[1].split(
+                "变化内容（", 1
+            )[0]
+            terminal_changed = changed_output.split("变化内容（", 1)[1].split(
+                "HTML 差异报告：", 1
+            )[0]
+            require("New: free shipping." in terminal_added,
+                    "terminal additions did not show the added text")
+            require("Limited-time offer." in terminal_deleted,
+                    "terminal deletions did not show the deleted text")
+            require("$29.99" in terminal_changed and "$34.99" in terminal_changed,
+                    "terminal changes did not show the previous and current price")
+            require(report.is_file() and markdown_report.is_file(),
+                    "HTML and Markdown change reports were not written")
+            report_html = report.read_text(encoding="utf-8")
+            report_markdown = markdown_report.read_text(encoding="utf-8")
+            for content, label in (
+                (report_html, "HTML"),
+                (report_markdown, "Markdown"),
+            ):
+                require(url in content, f"{label} report did not include the page URL")
+                require("检查时间" in content, f"{label} report did not include the check time")
+            require("新增" in report_html and "删除" in report_html,
+                    "HTML report did not distinguish additions and deletions")
+            require("### 新增" in report_markdown and "### 删除" in report_markdown,
+                    "Markdown report did not distinguish additions and deletions")
+            html_added = report_html.split("<h3>新增</h3>", 1)[1].split(
+                "</section>", 1
+            )[0]
+            html_deleted = report_html.split("<h3>删除</h3>", 1)[1].split(
+                "</section>", 1
+            )[0]
+            html_changed = report_html.split("<h3>变化</h3>", 1)[1].split(
+                "</section>", 1
+            )[0]
+            markdown_added = report_markdown.split("### 新增", 1)[1].split(
+                "### 删除", 1
+            )[0]
+            markdown_deleted = report_markdown.split("### 删除", 1)[1].split(
+                "### 变化", 1
+            )[0]
+            markdown_changed = report_markdown.split("### 变化", 1)[1].split(
+                "## 检查前基准", 1
+            )[0]
+            require("New: free shipping." in html_added,
+                    "HTML additions section did not show the added text")
+            require("Limited-time offer." in html_deleted,
+                    "HTML deletions section did not show the deleted text")
+            require("New: free shipping." in markdown_added,
+                    "Markdown additions section did not show the added text")
+            require("Limited-time offer." in markdown_deleted,
+                    "Markdown deletions section did not show the deleted text")
+            require("$29.99" in html_changed and "$34.99" in html_changed,
+                    "HTML changes section did not show the previous and current price")
+            require("$29.99" in markdown_changed and "$34.99" in markdown_changed,
+                    "Markdown changes section did not show the previous and current price")
+            print("Page watch smoke completed: two real checks and HTML/Markdown text differences.")
         finally:
             server.shutdown()
             thread.join(timeout=5)

@@ -520,33 +520,78 @@ def build_parser() -> argparse.ArgumentParser:
     visual_compare.add_argument("--headed", action="store_true", help="显示浏览器窗口，以便登录")
     visual_compare.add_argument("--launch", action="store_true", help="在浏览器中打开生成的报告")
 
-    watch = commands.add_parser("watch", help="保存并检查网页可见内容")
+    watch = commands.add_parser(
+        "watch", aliases=["网页监控"], help="保存并检查网页可见内容（网页监控）"
+    )
     watch_commands = watch.add_subparsers(dest="watch_command", required=True)
 
-    watch_add = watch_commands.add_parser("add", help="保存网页内容及初始基准")
+    watch_add = watch_commands.add_parser(
+        "add", aliases=["添加"], help="保存网页内容及初始基准"
+    )
     watch_add.add_argument("name", help="监控项名称")
     watch_add.add_argument("url", help="网页地址")
-    watch_add.add_argument("--selector", required=True, help="可见内容的 CSS 选择器")
-    watch_add.add_argument("--screenshot", action="store_true", help="同时保存基准截图")
-    watch_add.add_argument("--headed", action="store_true", help="截取期间显示 Chromium 窗口")
-    watch_add.add_argument("--profile", type=Path, help="持久化 Chromium 用户配置目录")
+    watch_add.add_argument(
+        "--selector", "--选择器", dest="selector", required=True,
+        help="可见内容的 CSS 选择器",
+    )
+    watch_add.add_argument(
+        "--screenshot", "--截图", dest="screenshot", action="store_true",
+        help="同时保存基准截图",
+    )
+    watch_add.add_argument(
+        "--headed", "--显示浏览器", dest="headed", action="store_true",
+        help="截取期间显示 Chromium 窗口",
+    )
+    watch_add.add_argument(
+        "--profile", "--配置目录", dest="profile", type=Path,
+        help="持久化 Chromium 用户配置目录",
+    )
 
-    watch_commands.add_parser("list", help="列出已保存的网页监控项")
+    watch_commands.add_parser(
+        "list", aliases=["列表"], help="列出已保存的网页监控项"
+    )
 
-    watch_check = watch_commands.add_parser("check", help="将网页内容与已确认的基准进行对比")
+    watch_check = watch_commands.add_parser(
+        "check", aliases=["检查"], help="将网页内容与已确认的基准进行对比"
+    )
     watch_check.add_argument("name", help="已保存的监控项名称")
-    watch_check.add_argument("--screenshot", action="store_true", help="同时保存当前截图")
-    watch_check.add_argument("--report", type=Path, help="HTML 报告路径（默认保存到 Browser Pilot 数据目录）")
-    watch_check.add_argument("--headed", action="store_true", help="截取期间显示 Chromium 窗口")
-    watch_check.add_argument("--profile", type=Path, help="持久化 Chromium 用户配置目录")
+    watch_check.add_argument(
+        "--screenshot", "--截图", dest="screenshot", action="store_true",
+        help="同时保存当前截图",
+    )
+    watch_check.add_argument(
+        "--report", "--报告", dest="report", type=Path,
+        help="HTML 报告路径（Markdown 报告使用同名 .md 文件）",
+    )
+    watch_check.add_argument(
+        "--headed", "--显示浏览器", dest="headed", action="store_true",
+        help="截取期间显示 Chromium 窗口",
+    )
+    watch_check.add_argument(
+        "--profile", "--配置目录", dest="profile", type=Path,
+        help="持久化 Chromium 用户配置目录",
+    )
 
-    watch_accept = watch_commands.add_parser("accept", help="将当前网页内容设为新基准")
+    watch_accept = watch_commands.add_parser(
+        "accept", aliases=["确认"], help="将当前网页内容设为新基准"
+    )
     watch_accept.add_argument("name", help="已保存的监控项名称")
-    watch_accept.add_argument("--screenshot", action="store_true", help="同时保存新基准截图")
-    watch_accept.add_argument("--headed", action="store_true", help="截取期间显示 Chromium 窗口")
-    watch_accept.add_argument("--profile", type=Path, help="持久化 Chromium 用户配置目录")
+    watch_accept.add_argument(
+        "--screenshot", "--截图", dest="screenshot", action="store_true",
+        help="同时保存新基准截图",
+    )
+    watch_accept.add_argument(
+        "--headed", "--显示浏览器", dest="headed", action="store_true",
+        help="截取期间显示 Chromium 窗口",
+    )
+    watch_accept.add_argument(
+        "--profile", "--配置目录", dest="profile", type=Path,
+        help="持久化 Chromium 用户配置目录",
+    )
 
-    watch_remove = watch_commands.add_parser("remove", help="删除已保存的网页监控项")
+    watch_remove = watch_commands.add_parser(
+        "remove", aliases=["删除"], help="删除已保存的网页监控项"
+    )
     watch_remove.add_argument("name", help="已保存的监控项名称")
 
     bookmarks = commands.add_parser(
@@ -1255,7 +1300,7 @@ def main() -> int:
             recipe_path = shlex.quote(str(args.output))
             print(f"重放命令：browser-pilot run {recipe_path} --out results")
             return 0
-        elif args.command == "watch":
+        elif args.command in {"watch", "网页监控"}:
             return _run_page_watch(args)
         elif args.command == "downloads":
             from .download_collector.command import run_downloads
@@ -1613,28 +1658,37 @@ def _run_session_bookmark(args: argparse.Namespace) -> int:
 
 def _run_page_watch(args: argparse.Namespace) -> int:
     from .page_watch.capture import capture_page_content
-    from .page_watch.report import write_watch_report
+    from .page_watch.report import compare_text, write_watch_report
     from .page_watch.store import WatchStore, normalize_text
 
+    command_aliases = {
+        "添加": "add",
+        "列表": "list",
+        "检查": "check",
+        "确认": "accept",
+        "删除": "remove",
+    }
+    command = command_aliases.get(args.watch_command, args.watch_command)
     store = WatchStore()
-    if args.watch_command == "list":
+    if command == "list":
         watches = store.list()
         if not watches:
-            print("No page watches saved.")
+            print("当前没有已保存的网页监控任务。")
             return 0
         for watch in watches:
             print(
-                f"{watch.name}  {watch.url}  {watch.selector}  "
-                f"{watch.baseline_captured_at}  {_preview(watch.baseline_text, 80)}"
+                f"{watch.name}  {watch.url}  选择器：{watch.selector}  "
+                f"基准时间：{watch.baseline_captured_at}  "
+                f"内容：{_preview(watch.baseline_text, 80)}"
             )
         return 0
 
-    if args.watch_command == "remove":
+    if command == "remove":
         removed = store.remove(args.name)
-        print(f"Removed page watch {removed.name!r}.")
+        print(f"已删除网页监控任务：{removed.name}")
         return 0
 
-    if args.watch_command == "add":
+    if command == "add":
         pending = store.capture_path(args.name, "initial-pending") if args.screenshot else None
         result = capture_page_content(
             args.url,
@@ -1644,8 +1698,8 @@ def _run_page_watch(args: argparse.Namespace) -> int:
             profile_dir=args.profile,
         )
         if result.status != "ok":
-            status = "missing element" if result.status == "missing" else "page-load failure"
-            print(f"Status: {status}", file=sys.stderr)
+            status = "找不到目标内容" if result.status == "missing" else "网页加载失败"
+            print(f"检查状态：{status}", file=sys.stderr)
             if result.error:
                 print(result.error, file=sys.stderr)
             return 1 if result.status == "missing" else 2
@@ -1662,14 +1716,17 @@ def _run_page_watch(args: argparse.Namespace) -> int:
         finally:
             if pending is not None:
                 pending.unlink(missing_ok=True)
-        print(f"Saved page watch {watch.name!r}.")
-        print(f"URL: {watch.url}")
-        print(f"Selector: {watch.selector}")
-        print(f"Initial content preview ({watch.baseline_captured_at}): {_preview(watch.baseline_text)}")
+        print(f"已保存网页监控任务：{watch.name}")
+        print(f"网页地址：{watch.url}")
+        print(f"内容选择器：{watch.selector}")
+        print(
+            f"初始基准（{watch.baseline_captured_at}）："
+            f"{_preview(watch.baseline_text)}"
+        )
         return 0
 
     watch = store.get(args.name)
-    if args.watch_command == "accept":
+    if command == "accept":
         take_screenshot = args.screenshot or watch.baseline_screenshot is not None
         pending = store.capture_path(watch.name, "accept-pending") if take_screenshot else None
         result = capture_page_content(
@@ -1680,8 +1737,8 @@ def _run_page_watch(args: argparse.Namespace) -> int:
             profile_dir=args.profile,
         )
         if result.status != "ok":
-            status = "missing element" if result.status == "missing" else "page-load failure"
-            print(f"Status: {status}; accepted baseline was left unchanged.", file=sys.stderr)
+            status = "找不到目标内容" if result.status == "missing" else "网页加载失败"
+            print(f"检查状态：{status}，原有基准保持不变。", file=sys.stderr)
             if result.error:
                 print(result.error, file=sys.stderr)
             return 1 if result.status == "missing" else 2
@@ -1696,11 +1753,11 @@ def _run_page_watch(args: argparse.Namespace) -> int:
         finally:
             if pending is not None:
                 pending.unlink(missing_ok=True)
-        print(f"Accepted new baseline for {accepted.name!r} ({accepted.baseline_captured_at}).")
-        print(f"Content: {_preview(accepted.baseline_text)}")
+        print(f"已更新网页监控基准：{accepted.name}（{accepted.baseline_captured_at}）")
+        print(f"基准内容：{_preview(accepted.baseline_text)}")
         return 0
 
-    if args.watch_command == "check":
+    if command == "check":
         screenshot = store.capture_path(watch.name, "check") if args.screenshot else None
         result = capture_page_content(
             watch.url,
@@ -1711,16 +1768,16 @@ def _run_page_watch(args: argparse.Namespace) -> int:
         )
         current_text = normalize_text(result.text) if result.status == "ok" and result.text is not None else None
         if result.status == "missing":
-            status = "missing element"
+            status = "找不到目标内容"
         elif result.status == "load-failed":
-            status = "page-load failure"
+            status = "网页加载失败"
         else:
-            status = "changed" if current_text != watch.baseline_text else "unchanged"
+            status = "内容已变化" if current_text != watch.baseline_text else "内容未变化"
 
         report_path = args.report.expanduser().resolve() if args.report else store.report_path(
             watch.name, result.captured_at
         )
-        write_watch_report(
+        report_path = write_watch_report(
             report_path,
             name=watch.name,
             url=watch.url,
@@ -1734,24 +1791,50 @@ def _run_page_watch(args: argparse.Namespace) -> int:
             before_screenshot=watch.baseline_screenshot,
             after_screenshot=result.screenshot if result.status == "ok" else None,
         )
-        print(f"Status: {status}")
-        print(f"Watch: {watch.name}")
-        print(f"URL: {watch.url}")
-        print(f"Selector: {watch.selector}")
-        print(f"Before ({watch.baseline_captured_at}): {_preview(watch.baseline_text)}")
+        print(f"检查状态：{status}")
+        print(f"监控任务：{watch.name}")
+        print(f"网页地址：{watch.url}")
+        print(f"内容选择器：{watch.selector}")
+        print(f"上次结果（{watch.baseline_captured_at}）：{_preview(watch.baseline_text)}")
         if current_text is None:
-            message = result.error or "The selected element was not available."
-            print(f"After ({result.captured_at}): unavailable — {message}")
+            message = result.error or "未能读取目标内容。"
+            print(f"本次结果（{result.captured_at}）：不可用 — {message}")
         else:
-            print(f"After ({result.captured_at}): {_preview(current_text)}")
-        print(f"HTML report: {report_path}")
-        if status == "missing element":
+            print(f"本次结果（{result.captured_at}）：{_preview(current_text)}")
+        if current_text is None:
+            print("文字差异：无法比较")
+        else:
+            changes = compare_text(watch.baseline_text, current_text)
+            print("文字差异：")
+            for label, marker, entries in (
+                ("新增", "+", changes["added"]),
+                ("删除", "-", changes["deleted"]),
+            ):
+                print(f"{label}内容（{len(entries)} 段）：")
+                if entries:
+                    for entry in entries:
+                        print(f"  {marker} {entry}")
+                else:
+                    print("  无")
+            changed = changes["changed"]
+            print(f"变化内容（{len(changed)} 处）：")
+            if changed:
+                for before, after in changed:
+                    print(f"  - {before}")
+                    print(f"  + {after}")
+            else:
+                print("  无")
+        print(f"HTML 差异报告：{report_path}")
+        markdown_report = report_path.with_suffix(".md")
+        if markdown_report.is_file():
+            print(f"Markdown 差异报告：{markdown_report}")
+        if status == "找不到目标内容":
             return 1
-        if status == "page-load failure":
+        if status == "网页加载失败":
             return 2
         return 0
 
-    raise ValueError(f"Unknown page watch command: {args.watch_command}")
+    raise ValueError(f"未知的网页监控子命令：{args.watch_command}")
 
 
 def _preview(text: str, limit: int = 500) -> str:
