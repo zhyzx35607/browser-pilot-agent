@@ -323,3 +323,59 @@ def test_form_fill_batch_cli_does_not_claim_silent_submit_succeeded(
     assert result.returncode == 1
     assert report["rows"][0]["status"] == "failed"
     assert "无法确认提交结果" in report["rows"][0]["error"]
+
+
+def test_form_fill_batch_cli_marks_ajax_error_feedback_as_failed(
+    tmp_path: Path,
+) -> None:
+    form_path = tmp_path / "error-form.html"
+    form_path.write_text(
+        '<!doctype html><form onsubmit="event.preventDefault(); '
+        "document.querySelector('#submission-feedback').textContent = "
+        "'Submission failed: please retry'\">"
+        '<label for="name">姓名</label><input id="name" name="name">'
+        '<p id="submission-feedback" role="status"></p></form>',
+        encoding="utf-8",
+    )
+    csv_path = tmp_path / "records.csv"
+    csv_path.write_text("姓名\n林晓雨\n", encoding="utf-8")
+    mapping_path = tmp_path / "mapping.json"
+    mapping_path.write_text(json.dumps({"姓名": "name"}), encoding="utf-8")
+    output_dir = tmp_path / "results"
+    environment = os.environ.copy()
+    environment.setdefault(
+        "UV_PROJECT_ENVIRONMENT",
+        str(Path(os.environ.get("TMPDIR", "/tmp")) / "venv"),
+    )
+
+    result = subprocess.run(
+        [
+            "uv",
+            "run",
+            "browser-pilot",
+            "form-fill-batch",
+            form_path.as_uri(),
+            "--csv",
+            str(csv_path),
+            "--mapping",
+            str(mapping_path),
+            "--profile",
+            str(tmp_path / "profile"),
+            "--out",
+            str(output_dir),
+            "--execute",
+        ],
+        cwd=PROJECT_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=environment,
+    )
+
+    report = json.loads(
+        (output_dir / "form-fill-report.json").read_text(encoding="utf-8")
+    )
+    assert result.returncode == 1
+    assert report["rows"][0]["status"] == "failed"
+    assert report["rows"][0]["feedback"] == "Submission failed: please retry"

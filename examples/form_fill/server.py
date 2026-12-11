@@ -76,7 +76,7 @@ class FormHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_json(self, value: dict[str, int]) -> None:
+    def _send_json(self, value: dict[str, object]) -> None:
         body = json.dumps(value).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")

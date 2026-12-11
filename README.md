@@ -592,7 +592,7 @@ uv run browser-pilot form-fill https://example.com/request \
 
 ### 按 CSV 批量填写网页表单
 
-`form-fill-batch` 按 CSV 的每行数据依次填写并提交网页表单。映射 JSON 将 CSV 列名对应到网页字段的可见标签、`name`、`id` 或发现字段时生成的 `key`。例如，`姓名` 列可映射到网页表单中的 `full_name`：
+`form-fill-batch` 按 CSV 的每行数据依次填写并提交你有权访问和提交的网页表单。映射 JSON 将 CSV 列名对应到网页字段的可见标签、`name`、`id`、CSS 选择器或发现字段时生成的 `key`。例如，`姓名` 列可映射到网页表单中的 `full_name`：
 
 ```json
 {
@@ -626,7 +626,7 @@ uv run browser-pilot form-fill-batch https://example.com/request \
 python3 examples/form_fill/server.py
 ```
 
-在另一个终端为示例登录状态准备持久化浏览器配置。`/session/start` 会设置本地示例 Cookie 并跳转到表单；后续预览和提交均使用同一个配置目录：
+在另一个终端为示例登录状态准备持久化浏览器配置。`/session/start` 会设置本地示例 Cookie 并跳转到表单；后续执行使用同一个配置目录。这里用 `inspect-form` 打开登录入口并列出网页字段，生成的 JSON 可作为单条表单填写值模板；批量字段对应关系由后续命令的 `--mapping` 文件提供：
 
 ```sh
 form_profile="results/form-fill-profile"

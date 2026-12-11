@@ -261,6 +261,13 @@ def _submit_csv_row(
             "status": "failed",
             "error": f"网页提交返回 HTTP {navigation_response.status}",
         }
+    if _feedback_reports_failure(feedback):
+        return {
+            "matched": matched,
+            "feedback": feedback,
+            "status": "failed",
+            "error": "网页反馈表明提交未成功",
+        }
     if navigation_response is None:
         current_body_text = page.locator("body").inner_text().strip()
         if current_body_text == previous_body_text.strip():
@@ -323,6 +330,35 @@ def _visible_feedback(page: Any) -> str:
         return page.locator("body").inner_text().strip()[:1200]
     except PlaywrightError:
         return ""
+
+
+def _feedback_reports_failure(feedback: str) -> bool:
+    normalized = _normalize(feedback)
+    failure_phrases = (
+        "submission failed",
+        "failed to submit",
+        "could not submit",
+        "unable to submit",
+        "request failed",
+        "validation failed",
+        "invalid input",
+        "error occurred",
+        "error message",
+        "error:",
+        "error -",
+        "提交失败",
+        "提交未成功",
+        "未能提交",
+        "无法提交",
+        "校验失败",
+        "验证失败",
+        "输入无效",
+        "发生错误",
+        "提交出错",
+        "错误：",
+        "错误:",
+    )
+    return any(phrase in normalized for phrase in failure_phrases)
 
 
 def run_form_fill(
