@@ -90,7 +90,7 @@ uv run browser-pilot form-map http://localhost:8765/form.html \
 
 要扫描已经打开的 Chromium 当前页面，可启动带远程调试端口的浏览器，再运行 `uv run browser-pilot form-map --cdp-url http://127.0.0.1:9222 --interactive`。
 
-运行 `uv run browser-pilot form-map --help` 可查看中文参数说明。一键烟测覆盖字段扫描、JSON 输出与交互点击定位。
+运行 `uv run browser-pilot form-map --help` 可查看中文参数说明。`uv run --extra dev pytest -q tests/test_form_map_smoke.py` 覆盖字段扫描、JSON 输出与交互点击定位；`uv run python scripts/smoke_form_map_cdp.py` 使用独立临时 Chromium 验证 CDP 交互、关闭页面后退出和外部会话保留。[第二轮验收记录](docs/validation/form-map-round2.md)包含实际输出。
 
 ## 将网页保存为 PDF 阅读稿
 
