@@ -292,6 +292,17 @@ def build_parser() -> argparse.ArgumentParser:
     record.add_argument(
         "--output", type=Path, default=Path("recipe.yaml"), help="任务文件输出路径"
     )
+    record.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 会话，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    record.add_argument(
+        "--headless", action="store_true", help="隐藏 Chromium 窗口（适合自动化录制）"
+    )
+    record.add_argument(
+        "--stop-after", type=_positive_float, metavar="秒",
+        help="到时自动结束录制并保存，适合脚本化验证",
+    )
 
     recipe_manager = commands.add_parser(
         "recipe", help="录制、查看、执行或删除命名任务配方"
@@ -1219,13 +1230,19 @@ def main() -> int:
         elif args.command == "record":
             from .recorder.session import capture_session
 
-            result = capture_session(args.url, args.output, headed=True)
-            print(f"Saved {result['recipe']}")
-            print("Captured actions:")
+            result = capture_session(
+                args.url,
+                args.output,
+                headed=not args.headless,
+                stop_after=args.stop_after,
+                profile=args.profile,
+            )
+            print(f"已保存任务：{result['recipe']}")
+            print("录制步骤：")
             for index, action in enumerate(result["actions"], start=1):
                 print(f"  {index}. {action['description']}")
             recipe_path = shlex.quote(str(args.output))
-            print(f"Replay: browser-pilot run {recipe_path} --out results")
+            print(f"重放命令：browser-pilot run {recipe_path} --out results")
             return 0
         elif args.command == "watch":
             return _run_page_watch(args)
@@ -1360,6 +1377,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             path,
             headed=not args.headless,
             stop_after=args.stop_after,
+            profile=args.profile,
             recipe_name=args.name,
         )
         recipe = store.get(args.name)

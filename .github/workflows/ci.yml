@@ -24,6 +24,7 @@ jobs:
           export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
           uv sync --extra dev
           uv run playwright install --with-deps chromium
+          uv run python scripts/smoke_action_recorder.py
           xvfb-run -a uv run python scripts/smoke_saved_sessions.py
           uv run python scripts/smoke_responsive_previews.py
           uv run python scripts/smoke_screenshot_gallery.py

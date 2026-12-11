@@ -119,19 +119,34 @@ EDITOR_SCRIPT = r"""
       button:hover { background: #465b7b; }
       .remove { padding: 2px 7px; color: #fecaca; }
       footer { padding: 9px 12px 11px; border-top: 1px solid #3b4961; }
+      .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
       footer button { width: 100%; color: white; background: #16734b; border-color: #20a266;
         padding: 7px; font-weight: 600; }
+      footer button.stop { color: #f8fafc; background: #33445f; border-color: #62738d;
+        font-weight: 500; }
+      footer button:disabled { cursor: default; opacity: .7; }
       #status { min-height: 18px; padding-top: 5px; color: #b9c9dd; }
     </style>
     <aside aria-label="配方步骤编辑器">
       <header><strong>Browser Pilot · 配方步骤</strong><span id="count">0 步</span></header>
       <p class="help">直接操作页面以录制；按 Ctrl+Shift+E 提取鼠标悬停元素的文本。</p>
       <div id="list"></div>
-      <footer><button id="save" type="button">保存配方</button><div id="status" role="status">步骤会在退出时自动保存</div></footer>
+      <footer><div class="actions"><button class="stop" id="stop" type="button">停止录制</button>
+        <button id="save" type="button">保存配方</button></div>
+        <div id="status" role="status">步骤会在退出时自动保存</div></footer>
     </aside>`;
   const list = shadow.querySelector("#list");
   const count = shadow.querySelector("#count");
   const status = shadow.querySelector("#status");
+  shadow.querySelector("#stop").addEventListener("click", async event => {
+    try {
+      await window.__browserPilotStop();
+      event.currentTarget.disabled = true;
+      status.textContent = "录制已停止；可继续编辑并保存配方";
+    } catch (error) {
+      status.textContent = `停止录制失败：${error.message}`;
+    }
+  });
   shadow.querySelector("#save").addEventListener("click", async () => {
     try {
       const current = readRows();
