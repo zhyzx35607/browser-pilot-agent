@@ -76,7 +76,7 @@ def run_form_map(
             fields = scan_fields(page)
             located = locate_field(page, locate) if locate else None
             if interactive:
-                show_form_map(page, fields)
+                show_form_map(page, fields, profile=profile)
 
             result: dict[str, Any] = {
                 "url": page.url,

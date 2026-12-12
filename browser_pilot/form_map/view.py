@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from playwright.sync_api import Error as PlaywrightError
@@ -10,16 +11,32 @@ from playwright.sync_api import Page
 from .scanner import locate_field, scan_fields
 
 
-def show_form_map(page: Page, fields: list[dict[str, Any]]) -> None:
+def show_form_map(
+    page: Page, fields: list[dict[str, Any]], *, profile: str | Path | None = None
+) -> None:
     """Mount the map while the caller keeps the Playwright session running."""
     binding_name = "__browserPilotFormMapAction"
     if page.evaluate("name => typeof window[name] !== 'function'", binding_name):
+        studio: Page | None = None
 
-        def on_action(_source: dict[str, Any], action: str, field_id: str = "") -> Any:
+        def on_action(source: dict[str, Any], action: str, field_id: str = "") -> Any:
+            nonlocal studio
             try:
+                if action == "templates":
+                    if source["frame"] != page.main_frame:
+                        return {"error": "请从主页面打开填表模板。"}
+                    if studio is None or studio.is_closed():
+                        from ..form_templates.store import FormTemplateStore
+                        from ..form_templates.studio import open_studio
+
+                        studio = open_studio(page, FormTemplateStore(profile))
+                    studio.bring_to_front()
+                    return {}
                 if action == "refresh":
                     return {"fields": scan_fields(page)}
-                return locate_field(page, field_id)
+                if action == "locate":
+                    return locate_field(page, field_id)
+                return {"error": "不支持的字段地图操作。"}
             except (ValueError, PlaywrightError) as exc:
                 return {"error": f"操作失败，请刷新地图后重试。{exc}"}
 
@@ -52,6 +69,7 @@ fields => {
       header button { padding: 4px 8px; color: #334155; background: #f8fafc;
         border: 1px solid #cbd5e1; border-radius: 6px; }
       header button:hover { background: #e2e8f0; }
+      #templates { color: #1d4ed8; background: #eff6ff; border-color: #93c5fd; }
       button:focus-visible, input:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
       #filter { margin: 12px 14px 0; min-height: 36px; width: calc(100% - 28px);
         padding: 6px 10px; color: #172033; background: #fff;
@@ -71,6 +89,7 @@ fields => {
     </style>
     <aside aria-label="表单字段地图">
       <header><h2>表单字段地图</h2>
+        <button id="templates" type="button">填表模板</button>
         <button id="refresh" type="button">刷新地图</button>
         <button id="close" type="button" aria-label="关闭地图">关闭</button></header>
       <input id="filter" type="search" aria-label="筛选表单字段" placeholder="按标签、类型或名称筛选">
@@ -141,6 +160,18 @@ fields => {
 
   filter.addEventListener('input', render);
   shadow.querySelector('#close').addEventListener('click', () => host.remove());
+  shadow.querySelector('#templates').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await window.__browserPilotFormMapAction('templates');
+      status.textContent = result.error || '已在独立标签页打开填表模板';
+    } catch (error) {
+      status.textContent = `打开填表模板失败。${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  });
   shadow.querySelector('#refresh').addEventListener('click', async event => {
     const button = event.currentTarget;
     button.disabled = true;

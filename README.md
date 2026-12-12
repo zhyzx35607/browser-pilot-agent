@@ -5,6 +5,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 ## 功能亮点
 
 - 生成网页表单字段地图，查看标签、类型、必填状态和页面坐标；在交互侧栏点击字段即可滚动定位并高亮对应控件。
+- 将常用填表内容保存为[本地模板](#保存并复用网页填表模板)，在真实网页上预览、修改单个字段或按 CSV 批量填入，不自动提交。
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 使用现有 Chromium 登录会话将网页完整打印为 PDF 阅读稿，附带页面标题和来源网址，便于阅读与分享。
 - 批量打开多个网页并截取整页或指定 CSS 元素，生成带缩略图、页面标题、来源网址和采集时间的 HTML/PDF 证据包。
@@ -56,6 +57,12 @@ uv run python scripts/smoke_annotated_capture.py
 
 ```sh
 uv run --extra dev pytest -q tests/test_form_fill_cli.py
+```
+
+一键验收本地表单模板：测试会启动示例页面，通过真实 Chromium 创建模板、预览和填入字段，并检查执行结果：
+
+```sh
+uv run --extra dev pytest -q tests/test_form_templates_e2e.py
 ```
 
 ## 生成表单字段地图并定位控件
@@ -810,6 +817,83 @@ uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
 终端会逐行显示提交状态和网页反馈；`results/form-fill/form-fill-report.json` 保存每行原始值、字段匹配、网页反馈及失败原因。失败行仍保留在报告中，可将其原始值整理到新的 CSV 后补交。示例服务端的 `/status.json` 和 `/submissions.json` 可核对实际收到的记录，完整步骤见 [`examples/form_fill/README.md`](examples/form_fill/README.md)。
 
 `download-links` 可预览并下载页面附件。`watch` 保存页面区域的文本基线并检查后续变化。`compare-pages` 生成两张页面截图的离线对比报告。各命令的参数说明可通过 `uv run browser-pilot --help` 和 `uv run browser-pilot 命令 --help` 查看。
+
+## 保存并复用网页填表模板
+
+经常填写同一张申请表时，可以把团队、项目说明等常用值保存为模板，每次只改姓名和邮箱。与 `form-fill-batch --execute` 不同，`form-template` **只填入，不自动提交**，批量执行时也一样。
+
+先在仓库根目录启动本地示例网页：
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 --directory examples/form_map
+```
+
+### 创建和管理模板
+
+在另一个终端执行以下命令，后续示例沿用同一终端的变量。各子命令用相同的 `--profile` 目录复用模板和浏览器配置。`create` 扫描网页并保存模板，可重复传入 `--set 键=值`。键可用字段标签、`name` 属性或 CSS 选择器，本例使用 `name`：
+
+```sh
+form_profile="results/form-template-profile"
+form_url="http://127.0.0.1:8765/form.html"
+uv run browser-pilot form-template create 项目申请 "$form_url" \
+  --set "applicant=林晓雨" --set "email=lin@example.com" \
+  --set "team=product" --set "notes=更新项目申请表" \
+  --profile "$form_profile"
+uv run browser-pilot form-template list --profile "$form_profile"
+uv run browser-pilot form-template show 项目申请 --profile "$form_profile"
+```
+
+`edit` 保存修改，`copy` 创建独立副本，`delete` 在这里仅删除副本：
+
+```sh
+uv run browser-pilot form-template edit 项目申请 \
+  --set "notes=简化项目申请流程" --profile "$form_profile"
+uv run browser-pilot form-template copy 项目申请 项目申请副本 --profile "$form_profile"
+uv run browser-pilot form-template delete 项目申请副本 --profile "$form_profile"
+```
+
+### 预览和批量填入
+
+`preview` 对照真实网页预览字段，不写入控件；`fill` 才实际填入。两者均可用 `--url` 指定目标网址，或用 `--set` 临时覆盖单个值，不修改原模板。例如，把申请人临时改为周明：
+
+```sh
+uv run browser-pilot form-template preview 项目申请 \
+  --set "applicant=周明" --profile "$form_profile"
+uv run browser-pilot form-template fill 项目申请 \
+  --set "applicant=周明" --profile "$form_profile"
+```
+
+使用 `fill --csv` 时，每行在新的浏览器上下文中重新打开目标页，共用指定的配置目录。下面两条记录只覆盖姓名和邮箱，团队和项目说明仍取模板默认值：
+
+```sh
+printf '%s\n' 'applicant,email' '林晓雨,lin@example.com' '周明,zhou@example.com' \
+  > results/project-requests.csv
+uv run browser-pilot form-template fill 项目申请 \
+  --csv results/project-requests.csv --out results/project-requests \
+  --profile "$form_profile"
+```
+
+如果网页上缺少某个字段，程序会跳过该字段并继续填写其他字段。打开 `results/project-requests` 中的逐条截图和 JSON 结果，核对填入、跳过或失败的字段。省略 `--out` 时，结果保存在 `results/form-templates`。
+
+### 在网页中预览和填入
+
+要边看网页边调整内容，可任选以下一个入口。`open` 直接打开模板控制页；使用交互式字段地图时，点击侧栏的“填表模板”按钮即可打开：
+
+```sh
+uv run browser-pilot form-template open "$form_url" \
+  --name 项目申请 --profile "$form_profile"
+```
+
+```sh
+uv run browser-pilot form-map "$form_url" --interactive \
+  --profile "$form_profile"
+```
+
+1. 在独立的控制标签页选择“项目申请”，或新建模板，填写名称和字段值后保存。也可编辑、复制或删除已保存的模板。
+2. 预览字段匹配和待填内容，单独修改“申请人姓名”，或跳过不想覆盖的字段。
+3. 点击“全部填入”，查看各字段的执行结果。切回目标页检查内容，阅读申请须知并自行勾选确认后，才手动点击“提交演示申请”。
+
+**隐私提示：** 模板以明文 JSON 保存在配置目录的 `form-templates` 子目录中。只在有权操作的页面上使用，不要保存密码、验证码或支付信息。命令历史、CSV、截图和结果文件也可能包含个人信息，请妥善保管。
 
 ## 开发与验证
 
