@@ -219,7 +219,7 @@ def _read_csv(path: str | Path) -> list[tuple[int, dict[str, str]]]:
                         f"CSV 第 {row_number} 行有 {len(raw_values)} 个值，"
                         f"表头有 {len(headers)} 列"
                     )
-                rows.append((len(rows) + 1, dict(zip(headers, raw_values)))
+                rows.append((len(rows) + 1, dict(zip(headers, raw_values))))
             if not rows:
                 raise ValueError("CSV 必须包含至少一条数据")
             return rows

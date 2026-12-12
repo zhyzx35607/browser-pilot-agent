@@ -137,3 +137,34 @@ def test_studio_saves_reopens_previews_and_fills_before_manual_submit(
         assert submissions == [{"applicant": "陈安", "notes": "入职登记"}]
         browser.close()
     assert not errors
+
+
+def test_studio_edits_copies_and_deletes_saved_templates(form_site, tmp_path: Path) -> None:
+    url, _ = form_site
+    store = FormTemplateStore(tmp_path)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context()
+        target = context.new_page()
+        target.goto(url)
+        studio = open_studio(target, store)
+        control = studio.get_by_test_id
+        control("name").fill("原始模板")
+        control("value-0").fill("初始值")
+        control("save").click()
+        expect(control("template-select")).to_have_value("原始模板")
+
+        control("name").fill("复制模板")
+        studio.get_by_role("button", name="复制").click()
+        expect(control("template-select")).to_have_value("复制模板")
+        control("value-0").fill("编辑后的值")
+        control("save").click()
+        assert store.get("复制模板")["fields"][0]["value"] == "编辑后的值"
+        assert store.get("原始模板")["fields"][0]["value"] == "初始值"
+
+        studio.get_by_role("button", name="删除").click()
+        assert store.list() == ["原始模板"]
+        control("template-select").select_option("原始模板")
+        studio.get_by_role("button", name="删除").click()
+        assert store.list() == []
+        browser.close()

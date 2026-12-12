@@ -54,10 +54,12 @@ class FormTemplateStore:
         original = self.get(source)
         return self.create(name, original["url"], original["fields"])
 
-    def edit(self, name: str, fields: list[dict[str, Any]]) -> dict[str, Any]:
-        """Replace a template's fields while retaining its name and URL."""
+    def edit(
+        self, name: str, fields: list[dict[str, Any]], *, url: str | None = None
+    ) -> dict[str, Any]:
+        """Save changes, retaining the current URL unless explicitly changed."""
         saved = self.get(name)
-        template = _template(saved["name"], saved["url"], fields)
+        template = _template(saved["name"], saved["url"] if url is None else url, fields)
         self._write(template, replace=True)
         return template
 

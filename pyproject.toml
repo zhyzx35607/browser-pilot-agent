@@ -28,6 +28,7 @@ packages = ["browser_pilot"]
 "recipes/local-form.yaml" = "recipes/local-form.yaml"
 "browser_pilot/responsive_preview_assets/book.css" = "browser_pilot/responsive_preview_assets/book.css"
 "browser_pilot/responsive_preview_assets/book.js" = "browser_pilot/responsive_preview_assets/book.js"
+"browser_pilot/form_templates/studio.html" = "browser_pilot/form_templates/studio.html"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
