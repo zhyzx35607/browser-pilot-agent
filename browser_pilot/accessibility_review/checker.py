@@ -49,22 +49,74 @@ def check_page(page: Page) -> list[dict[str, str]]:
             const text = clean(value);
             return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
           };
+          const regionNames = {
+            header: '页眉',
+            nav: '导航区',
+            main: '主内容区',
+            aside: '侧边栏',
+            footer: '页脚',
+            article: '文章区',
+            section: '内容区',
+          };
+          const landmarkRoles = {
+            banner: '页眉',
+            navigation: '导航区',
+            main: '主内容区',
+            complementary: '侧边栏',
+            contentinfo: '页脚',
+            article: '文章区',
+            region: '内容区'
+          };
+          const regionFor = el => {
+            let node = el;
+            while (node && node.nodeType === 1) {
+              const ariaLabel = clean(node.getAttribute('aria-label'));
+              const labelledBy = clean(node.getAttribute('aria-labelledby')).split(/\s+/)
+                .filter(Boolean)
+                .map(id => clean(document.getElementById(id)?.textContent))
+                .filter(Boolean)
+                .join(' ');
+              const accessibleLabel = ariaLabel || labelledBy;
+              const role = clean(node.getAttribute('role')).toLowerCase().split(/\s+/)
+                .find(value => Object.prototype.hasOwnProperty.call(landmarkRoles, value));
+              const roleType = role === 'region' && !accessibleLabel ? '' : role;
+              const tag = node.localName === 'section'
+                ? (accessibleLabel ? 'section' : '')
+                : Object.prototype.hasOwnProperty.call(regionNames, node.localName) ? node.localName : '';
+              const type = roleType || tag;
+              if (type) {
+                const id = clean(node.id);
+                const label = type in regionNames ? regionNames[type] : landmarkRoles[type];
+                const identifier = accessibleLabel
+                  ? `（${shortText(accessibleLabel, 60)}）`
+                  : id ? `（#${shortText(id, 60)}）` : '';
+                return { region: selectorFor(node), region_label: `${label}${identifier}` };
+              }
+              node = node.parentElement;
+            }
+            return { region: 'body', region_label: '页面主体' };
+          };
           const elementName = el => {
             const tag = el.localName;
             const type = el.getAttribute('type');
             const text = shortText(el.innerText || el.value || el.getAttribute('aria-label') || '');
             return `<${tag}${type ? ` type="${type}"` : ''}>${text ? ` ${JSON.stringify(text)}` : ''}`;
           };
-          const add = (el, id, label, level, detail, help) => issues.push({
-            severity: level,
-            severity_label: severity[level],
-            issue: id,
-            label,
-            selector: el ? selectorFor(el) : 'html',
-            element: el ? elementName(el) : '<html>',
-            detail,
-            help
-          });
+          const add = (el, id, label, level, detail, help) => {
+            const region = regionFor(el);
+            issues.push({
+              severity: level,
+              severity_label: severity[level],
+              issue: id,
+              label,
+              selector: el ? selectorFor(el) : 'html',
+              element: el ? elementName(el) : '<html>',
+              region: region.region,
+              region_label: region.region_label,
+              detail,
+              help
+            });
+          };
           const hasReferenceText = el => {
             const ids = clean(el.getAttribute('aria-labelledby')).split(' ').filter(Boolean);
             return ids.some(id => clean(document.getElementById(id)?.innerText ||

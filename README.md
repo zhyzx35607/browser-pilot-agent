@@ -261,14 +261,16 @@ uv run python scripts/smoke_session_bookmarks.py
 
 ## 检查网页可访问性
 
-`accessibility-review` 使用持久化 Playwright Chromium 会话检查当前页面，汇总缺少替代文本或可访问名称、文字对比度不足、缺少文档语言、标题或主区域、标题层级跳跃等常见问题。HTML 报告按严重程度汇总问题，并列出受影响元素及其定位信息；也可导出 JSON 供工具处理，或导出 CSV 供筛选和分派修复。
+推荐使用 `accessibility-report` 检查网页。它通过持久化 Playwright Chromium 会话检查渲染后的页面，发现缺少替代文本或可访问名称、文字对比度不足、缺少文档语言、标题或主区域、标题层级跳跃等常见问题。HTML 报告按页面区域归组，可按问题类型筛选；每条问题都提供受影响元素的 CSS 选择器，便于定位和修复。HTML 输出同时生成 CSV，也可将 `--out` 指向 `.json` 文件导出机器可读报告。
 
 ```sh
-uv run browser-pilot accessibility-review https://example.com/ \
-  --out results/accessibility-review.html
+uv run browser-pilot accessibility-report https://example.com/ \
+  --out results/accessibility-report.html
 ```
 
-HTML 输出会同时生成同名 CSV。也可以把 `--out` 指向 `.json` 文件，或只查看一种严重程度。命令行接受 `critical`、`serious`、`moderate`、`minor` 英文级别，也接受 `紧急`、`严重`、`警告`、`提示` 中文级别；其中 `严重` 会同时筛选 `critical` 和 `serious`。JSON 中保留 `critical`、`serious`、`moderate`、`minor` 机器级别：
+检查需要登录的页面时，先用相同的 `--profile` 或 `BROWSER_PILOT_PROFILE` 保存并复用 Chromium 登录状态。对比度检查使用浏览器计算后的文字与背景颜色；图片或渐变背景上的文字无法可靠评估。
+
+`accessibility-review` 是旧命令，仍可用于兼容原有工作流；它支持按严重程度筛选。命令行接受 `critical`、`serious`、`moderate`、`minor` 英文级别，也接受 `紧急`、`严重`、`警告`、`提示` 中文级别；其中 `严重` 会同时筛选 `critical` 和 `serious`。JSON 中保留 `critical`、`serious`、`moderate`、`minor` 机器级别：
 
 ```sh
 uv run browser-pilot accessibility-review https://example.com/ \
@@ -279,9 +281,9 @@ uv run browser-pilot accessibility-review https://example.com/ \
   --out results/critical-issues.html
 ```
 
-检查需要登录的页面时，先用相同的 `--profile` 或 `BROWSER_PILOT_PROFILE` 保存并复用 Chromium 登录状态。对比度检查使用浏览器计算后的文字与背景颜色；图片或渐变背景上的文字无法可靠评估。可通过 `uv run browser-pilot accessibility-review --help` 查看完整参数。
+可通过 `uv run browser-pilot accessibility-review --help` 查看旧命令的完整参数。
 
-运行本地示例网页并通过真实 CLI 生成、读取检查报告：
+运行本地示例网页，并通过真实 CLI 生成和读取检查报告：
 
 ```sh
 uv run python scripts/smoke_accessibility_review.py

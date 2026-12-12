@@ -26,6 +26,8 @@ FIELDS = (
     ("selector", "元素定位"),
     ("detail", "说明"),
     ("help", "建议修复"),
+    ("region", "区域代码"),
+    ("region_label", "区域"),
 )
 
 
@@ -105,6 +107,8 @@ def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:
             writer.writerow(
                 {
                     **row,
+                    "region": row.get("region", ""),
+                    "region_label": _region_label(row),
                     "severity": row.get("severity_label")
                     or SEVERITY_LABELS.get(row.get("severity", ""), row.get("severity", "")),
                 }
@@ -114,16 +118,37 @@ def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:
 def _render_html(payload: dict[str, Any], csv_name: str) -> str:
     rows = payload["issues"]
     counts = payload["severity_counts"]
+    groups: dict[str, list[dict[str, str]]] = {}
+    issue_codes: list[str] = []
+    for row in rows:
+        region_identity = str(row.get("region") or _region_label(row))
+        groups.setdefault(region_identity, []).append(row)
+        issue_code = _issue_code(row)
+        if issue_code not in issue_codes:
+            issue_codes.append(issue_code)
+
     summary = "　".join(
         f"{SEVERITY_LABELS[level]}：{count}" for level, count in counts.items()
     )
-    if not rows:
-        body = '<tr><td colspan="6" class="empty">没有发现这组常见问题。</td></tr>'
-    else:
-        body = "\n".join(_render_row(row) for row in rows)
+    sections = "\n".join(
+        f'<section class="table-wrap region-section" role="region" aria-label="{escape(_region_label(grouped_rows[0]), quote=True)}">'
+        f'<h2 class="region-heading">{escape(_region_label(grouped_rows[0]))}</h2>'
+        '<table><thead><tr><th>严重程度</th><th>问题</th><th>元素</th><th>元素定位</th><th>说明</th><th>建议修复</th></tr></thead>'
+        '<tbody>'
+        + "\n".join(_render_row(row) for row in grouped_rows)
+        + "</tbody></table></section>"
+        for grouped_rows in groups.values()
+    )
+    options = "\n".join(
+        f'<option value="{escape(issue_code, quote=True)}" data-issue="{escape(issue_code, quote=True)}">'
+        f'{escape(issue_code or "（未提供问题代码）")}</option>'
+        for issue_code in issue_codes
+    )
     source = escape(payload["source_url"])
     checked_at = escape(payload["checked_at"])
     safe_csv = escape(csv_name, quote=True)
+    empty_message = "没有发现这组常见问题。" if not rows else "没有符合筛选条件的问题。"
+    empty_state_hidden = "" if not rows else " hidden"
     return f"""<!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
@@ -135,7 +160,11 @@ def _render_html(payload: dict[str, Any], csv_name: str) -> str:
   h1 {{ margin-bottom: 8px; }}
   .meta, .summary {{ background: white; border: 1px solid #dce2ec; border-radius: 10px; padding: 16px 20px; margin: 16px 0; overflow-wrap: anywhere; }}
   .summary strong {{ font-size: 1.15rem; }}
-  .table-wrap {{ overflow-x: auto; background: white; border: 1px solid #dce2ec; border-radius: 10px; }}
+  .filters {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }}
+  .filters select {{ max-width: 100%; padding: 6px 8px; border: 1px solid #aeb9ca; border-radius: 6px; background: white; color: inherit; }}
+  .filter-count {{ color: #4c596d; }}
+  .table-wrap {{ overflow-x: auto; background: white; border: 1px solid #dce2ec; border-radius: 10px; margin: 16px 0; }}
+  .region-heading {{ margin: 0; padding: 14px 16px; border-bottom: 1px solid #e7ebf1; background: #f7f9fc; color: #273751; font-size: 1rem; }}
   table {{ border-collapse: collapse; width: 100%; min-width: 980px; }}
   th, td {{ text-align: left; vertical-align: top; padding: 11px 12px; border-bottom: 1px solid #e7ebf1; }}
   th {{ position: sticky; top: 0; background: #edf1f7; }}
@@ -145,18 +174,42 @@ def _render_html(payload: dict[str, Any], csv_name: str) -> str:
   .critical, .serious {{ color: #a52222; background: #fde7e7; }}
   .moderate {{ color: #805200; background: #fff1cf; }}
   .minor {{ color: #4c596d; background: #edf0f4; }}
-  .empty {{ text-align: center; color: #4c596d; padding: 28px; }}
+  .empty {{ text-align: center; color: #4c596d; padding: 28px; background: white; border: 1px solid #dce2ec; border-radius: 10px; }}
   code {{ white-space: pre-wrap; }} a {{ color: #1759a6; }}
 </style>
 <body>
   <h1>网页可访问性检查报告</h1>
   <section class="meta"><strong>检查页面</strong><p>{source}</p><p>检查时间：{checked_at}</p><p>检查到 {payload['total']} 项问题。定位信息为当前页面的 CSS 选择器，可在开发者工具中使用。</p></section>
-  <section class="summary"><strong>严重程度统计</strong><p>{summary}</p><a href="{safe_csv}">下载 CSV 清单</a></section>
-  <div class="table-wrap"><table>
-    <thead><tr><th>严重程度</th><th>问题</th><th>元素</th><th>元素定位</th><th>说明</th><th>建议修复</th></tr></thead>
-    <tbody>{body}</tbody>
-  </table></div>
+  <section class="summary"><strong>严重程度统计</strong><p>{summary}</p><a href="{safe_csv}">下载 CSV 清单</a>
+    <div class="filters"><label for="issue-filter">按问题类型筛选</label><select id="issue-filter"><option value="all" data-all="true">全部问题类型</option>{options}</select><span id="filter-count" class="filter-count" aria-live="polite"></span></div>
+  </section>
+  <div id="empty-state" class="empty" role="status"{empty_state_hidden}>{empty_message}</div>
+  {sections}
   <p>检查依据常见页面规则提供线索，不能替代完整的无障碍审计。对比度使用页面计算样式估算；图片、渐变背景和复杂透明叠加请人工复核。</p>
+  <script>
+    const issueFilter = document.getElementById('issue-filter');
+    const findingRows = Array.from(document.querySelectorAll('tr.finding'));
+    const regionSections = Array.from(document.querySelectorAll('.region-section'));
+    const emptyState = document.getElementById('empty-state');
+    const filterCount = document.getElementById('filter-count');
+    const applyIssueFilter = () => {{
+      const selected = issueFilter.selectedOptions[0];
+      const showAll = selected.dataset.all === 'true';
+      let visibleCount = 0;
+      for (const row of findingRows) {{
+        const visible = showAll || row.dataset.issue === selected.value;
+        row.hidden = !visible;
+        if (visible) visibleCount += 1;
+      }}
+      for (const section of regionSections) {{
+        section.hidden = !section.querySelector('tr.finding:not([hidden])');
+      }}
+      emptyState.hidden = visibleCount > 0;
+      filterCount.textContent = `显示 ${{visibleCount}} / ${{findingRows.length}} 项问题`;
+    }};
+    issueFilter.addEventListener('change', applyIssueFilter);
+    applyIssueFilter();
+  </script>
 </body></html>
 """
 
@@ -164,6 +217,7 @@ def _render_html(payload: dict[str, Any], csv_name: str) -> str:
 def _render_row(row: dict[str, str]) -> str:
     severity = row.get("severity", "minor")
     severity_label = row.get("severity_label") or SEVERITY_LABELS.get(severity, severity)
+    issue_code = _issue_code(row)
     cells = (
         f'<td><span class="badge {escape(severity, quote=True)}">{escape(severity_label)}</span></td>',
         f'<td>{escape(row.get("label", row.get("issue", "")))}</td>',
@@ -172,4 +226,12 @@ def _render_row(row: dict[str, str]) -> str:
         f'<td>{escape(row.get("detail", ""))}</td>',
         f'<td>{escape(row.get("help", ""))}</td>',
     )
-    return "<tr>" + "".join(cells) + "</tr>"
+    return f'<tr class="finding" data-issue="{escape(issue_code, quote=True)}">' + "".join(cells) + "</tr>"
+
+
+def _issue_code(row: dict[str, str]) -> str:
+    return str(row.get("issue") or "")
+
+
+def _region_label(row: dict[str, str]) -> str:
+    return str(row.get("region_label") or row.get("region") or "未标记区域")

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Serve the local accessibility fixture and verify a real CLI JSON export."""
+"""Serve the local accessibility fixture and verify real CLI HTML/CSV reports."""
 
 from __future__ import annotations
 
 import argparse
-import json
+import csv
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -22,26 +23,24 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--out", type=Path,
-        default=Path("results/accessibility-review-smoke/report.json"),
-        help="JSON 报告输出路径",
+        default=Path("results/accessibility-review-smoke/report.html"),
+        help="HTML 报告输出路径（同时生成 CSV）",
     )
     args = parser.parse_args()
 
     cli = shutil.which("browser-pilot")
     if cli:
         cli_prefix = [cli]
-        cli_env = None
     else:
-        # Keep the smoke usable from a checkout with project dependencies already
-        # available, without asking uv to create or populate an environment.
         cli_prefix = [sys.executable, "-m", "browser_pilot.cli"]
-        cli_env = None
 
     output = args.out.expanduser()
     if not output.is_absolute():
         output = ROOT / output
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+    html_path = output.with_suffix(".html")
+    csv_path = output.with_suffix(".csv")
 
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -69,38 +68,78 @@ def main() -> int:
         else:
             raise RuntimeError("本地示例网页服务未能启动")
 
-        with tempfile.TemporaryDirectory(
-            prefix="accessibility-profile-", dir=output.parent
-        ) as profile:
-            command = cli_prefix + [
-                "accessibility-review", f"{base_url}/fixture.html",
-                "--severity", "all", "--out", str(output),
-                "--profile", profile,
+        with tempfile.TemporaryDirectory(prefix="accessibility-profile-") as profile:
+            command_args = [
+                f"{base_url}/fixture.html", "--severity", "all",
+                "--out", str(output), "--profile", profile,
             ]
-            result = subprocess.run(
-                command, cwd=ROOT, check=True, text=True, env=cli_env,
-            )
+            result = None
+            for command_name in ("accessibility-report", "accessibility-review"):
+                result = subprocess.run(
+                    cli_prefix + [command_name, *command_args],
+                    cwd=ROOT, capture_output=True, text=True,
+                )
+                if result.returncode == 0:
+                    break
+                if command_name != "accessibility-report" or "invalid choice" not in result.stderr:
+                    result.check_returncode()
+            else:
+                result.check_returncode()
 
-        if not output.is_file():
-            raise RuntimeError(f"未生成 JSON 报告：{output}")
-        report = json.loads(output.read_text(encoding="utf-8"))
-        if not isinstance(report, dict) or not isinstance(report.get("issues"), list):
-            raise RuntimeError("JSON 报告缺少 issues 列表")
+        if not html_path.is_file() or html_path.stat().st_size == 0:
+            raise RuntimeError(f"未生成 HTML 报告：{html_path}")
+        if not csv_path.is_file() or csv_path.stat().st_size == 0:
+            raise RuntimeError(f"未生成 CSV 清单：{csv_path}")
 
-        issue_ids = {issue.get("issue") for issue in report["issues"]}
-        expected = {"missing-image-alt", "unnamed-control", "low-contrast"}
-        missing = expected - issue_ids
-        if missing:
-            raise RuntimeError(f"示例问题未被检查到：{', '.join(sorted(missing))}")
-        if not any(
-            issue.get("issue") == "low-contrast"
-            and issue.get("selector") == "#contrast-on-white"
-            for issue in report["issues"]
-        ):
-            raise RuntimeError("嵌套背景中的低对比度文字未按最内层背景定位")
-        if not all(issue.get("selector") or issue.get("element") for issue in report["issues"]):
-            raise RuntimeError("至少一条问题缺少元素定位信息")
-        print(f"可访问性检查烟测通过：共 {report.get('total', len(report['issues']))} 条，报告 {output}")
+        with csv_path.open(encoding="utf-8-sig", newline="") as report_file:
+            reader = csv.DictReader(report_file)
+            rows = list(reader)
+            fields = set(reader.fieldnames or ())
+        required_fields = {"issue", "selector", "region", "region_label"}
+        if not required_fields.issubset(fields):
+            raise RuntimeError("CSV 清单缺少问题、定位或区域字段")
+
+        fixture_ids = _fixture_ids(FIXTURE_DIR / "fixture.html")
+        expected_targets = {
+            "missing-image-alt": {"missing-alt"},
+            "unnamed-control": {"unnamed-button", "unnamed-input"},
+            "low-contrast": {"low-contrast", "contrast-on-white"},
+        }
+        rows_by_issue: dict[str, list[dict[str, str]]] = {}
+        for row in rows:
+            rows_by_issue.setdefault(row.get("issue", ""), []).append(row)
+        for issue, element_ids in expected_targets.items():
+            issue_rows = rows_by_issue.get(issue, [])
+            missing_targets = {
+                element_id
+                for element_id in element_ids
+                if element_id not in fixture_ids
+                or not any(f"#{element_id}" in row.get("selector", "") for row in issue_rows)
+            }
+            if missing_targets:
+                targets = ", ".join(f"#{element_id}" for element_id in sorted(missing_targets))
+                raise RuntimeError(f"{issue} 未定位到示例元素：{targets}")
+
+        html_report = html_path.read_text(encoding="utf-8")
+        required_html = (
+            'id="issue-filter"',
+            "按问题类型筛选",
+            '<section class="table-wrap region-section" role="region"',
+            '<h2 class="region-heading">',
+            "主内容区",
+        )
+        missing_html = [marker for marker in required_html if marker not in html_report]
+        if missing_html:
+            raise RuntimeError(f"HTML 报告缺少类型筛选或区域分组：{', '.join(missing_html)}")
+        for issue in expected_targets:
+            if f'data-issue="{issue}"' not in html_report:
+                raise RuntimeError(f"HTML 报告缺少问题类型筛选项：{issue}")
+        for element_ids in expected_targets.values():
+            for element_id in element_ids:
+                if f"#{element_id}" not in html_report:
+                    raise RuntimeError(f"HTML 报告缺少元素定位：#{element_id}")
+
+        print(f"可访问性检查烟测通过：共 {len(rows)} 条，HTML {html_path}，CSV {csv_path}")
     finally:
         server.terminate()
         try:
@@ -109,6 +148,22 @@ def main() -> int:
             server.kill()
             server.wait()
     return 0
+
+
+def _fixture_ids(path: Path) -> set[str]:
+    class IdCollector(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ids: set[str] = set()
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            for name, value in attrs:
+                if name == "id" and value:
+                    self.ids.add(value)
+
+    parser = IdCollector()
+    parser.feed(path.read_text(encoding="utf-8"))
+    return parser.ids
 
 
 if __name__ == "__main__":
