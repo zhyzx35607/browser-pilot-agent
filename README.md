@@ -7,6 +7,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 生成网页表单字段地图，查看标签、类型、必填状态和页面坐标；在交互侧栏点击字段即可滚动定位并高亮对应控件。
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 使用现有 Chromium 登录会话将网页完整打印为 PDF 阅读稿，附带页面标题和来源网址，便于阅读与分享。
+- 批量打开多个网页并截取整页或指定 CSS 元素，生成带缩略图、页面标题、来源网址和采集时间的 HTML/PDF 证据包。
 - 通过 `table-export` 预览指定的 HTML 表格，只点击明确指定的“下一页”控件，并将分页结果导出为 CSV。
 - 保留列顺序、中文、多行内容和空单元格，正确转义逗号与引号；每行记录来源页，摘要说明采集页数、行数和停止原因。
 - 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
@@ -116,6 +117,45 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 ```
 
 烟测会在临时目录生成 PDF 并在结束后清理；运行前需安装项目 Chromium 浏览器和 Poppler 的 `pdftotext` 命令。
+
+## 批量截图并导出网页证据包
+
+`evidence-capture` 可一次接收多个网址。默认截取每个页面的完整内容并生成 PDF 和 HTML 结果页，截图保存在输出目录的 `images/` 子目录。HTML 页面提供截图缩略图、页面标题、来源网址和采集时间，并链接回原始网页。
+
+```sh
+uv run browser-pilot evidence-capture \
+  https://example.com/research https://example.com/report \
+  --out results/evidence-capture
+```
+
+指定 `--selector` 后，每个页面只截取匹配的 CSS 元素。默认会同时生成 PDF 与 HTML 结果页；将 `--format` 设为 `html` 可只生成 HTML：
+
+```sh
+uv run browser-pilot evidence-capture \
+  https://example.com/research https://example.com/report \
+  --selector "main" --out results/evidence-capture
+```
+
+输出目录的 `images/` 子目录包含按顺序编号的 PNG 截图。默认生成 `evidence.html` 和 `evidence.pdf`；指定 `--format html` 后只生成 HTML。使用 `--profile` 复用持久化 Chromium 登录配置，`--headed` 显示浏览器窗口，`--timeout` 设置页面加载与截图时限。运行 `uv run browser-pilot evidence-capture --help` 可查看完整的中文参数说明。
+
+仓库附带中文截图示例页面。启动本地示例站后，传入其中两个页面即可生成多页证据包：
+
+```sh
+python3 -m http.server 8765 --directory examples/screenshot_gallery
+
+uv run browser-pilot evidence-capture \
+  http://127.0.0.1:8765/index.html \
+  http://127.0.0.1:8765/studio.html \
+  --out results/evidence-capture
+```
+
+可在浏览器中打开 `results/evidence-capture/evidence.html` 查看截图缩略图和原始网页链接，也可使用 `results/evidence-capture/evidence.pdf` 归档或分享。
+
+通过精简功能测试可在本地示例页上验证批量 PDF 与 CSS 元素 HTML 截图导出：
+
+```sh
+uv run --extra dev pytest -q tests/test_evidence_capture_cli.py
+```
 
 ## 保存并复用已登录会话
 

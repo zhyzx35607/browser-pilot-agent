@@ -973,6 +973,47 @@ def build_parser() -> argparse.ArgumentParser:
     )
     previews.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
     previews.add_argument("--launch", action="store_true", help="在浏览器中打开生成的离线预览册")
+
+    evidence_capture = commands.add_parser(
+        "evidence-capture",
+        help="批量截取网页并生成 PDF 或 HTML 证据包",
+        description=(
+            "逐个打开一个或多个网址，读取页面标题和采集时间，并保存网页截图。"
+            "默认截取完整网页，也可指定 CSS 选择器截取页面元素。"
+        ),
+        epilog=(
+            "示例：browser-pilot evidence-capture https://example.com https://example.org "
+            "--out results/evidence --format pdf\n"
+            "示例：browser-pilot evidence-capture https://example.com "
+            "--selector '#article' --format html"
+        ),
+    )
+    evidence_capture.add_argument(
+        "urls", nargs="+", metavar="网址", help="一个或多个网页地址"
+    )
+    evidence_capture.add_argument(
+        "--selector", metavar="CSS选择器", help="截取匹配元素；省略时截取完整网页"
+    )
+    evidence_capture.add_argument(
+        "--out", type=Path, default=Path("results/evidence-capture"), metavar="目录",
+        help="证据包输出目录（默认：results/evidence-capture）",
+    )
+    evidence_capture.add_argument(
+        "--format", choices=("pdf", "html"), default="pdf", metavar="格式",
+        help="导出格式；PDF 模式同时生成可浏览的 HTML 结果页（默认：pdf）",
+    )
+    evidence_capture.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每个页面的最长加载和截图时间（默认：30000）",
+    )
+    evidence_capture.add_argument(
+        "--profile", type=Path, metavar="目录",
+        help="复用持久化 Chromium 登录配置目录",
+    )
+    evidence_capture.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
+    evidence_capture.add_argument(
+        "--launch", action="store_true", help="在浏览器中打开 HTML 结果页"
+    )
     return parser
 
 
@@ -1141,6 +1182,38 @@ def main() -> int:
                 if not opened:
                     print(f"无法自动打开预览册，请用浏览器打开：{result['report']}")
             return 1 if result["failures"] else 0
+        elif args.command == "evidence-capture":
+            from .evidence_capture.command import capture_pages
+            from .evidence_capture.report import (
+                export_evidence_pdf,
+                render_evidence_report,
+            )
+
+            output = args.out.expanduser().resolve()
+            pages = capture_pages(
+                args.urls,
+                output_dir=output / "images",
+                selector=args.selector,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            html_report = render_evidence_report(pages, output / "evidence.html")
+            print(f"HTML 结果页：{html_report}")
+            if args.format == "pdf":
+                pdf_report = export_evidence_pdf(html_report, output / "evidence.pdf")
+                print(f"PDF 证据包：{pdf_report}")
+            failures = sum(1 for page in pages if not page.get("ok"))
+            successful = len(pages) - failures
+            print(f"采集完成：成功 {successful} 个，失败 {failures} 个。")
+            if args.launch:
+                try:
+                    opened = webbrowser.open(html_report.as_uri())
+                except webbrowser.Error:
+                    opened = False
+                if not opened:
+                    print(f"无法自动打开结果页，请用浏览器打开：{html_report}")
+            return 1 if failures else 0
         elif args.command == "screenshots":
             from .screenshot_gallery.command import run_screenshots
 
