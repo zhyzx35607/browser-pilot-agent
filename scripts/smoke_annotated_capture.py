@@ -21,11 +21,7 @@ def run_smoke() -> None:
     if not EXAMPLE_PAGE.is_file():
         raise FileNotFoundError(f"缺少本地示例网页：{EXAMPLE_PAGE}")
 
-    factory_dir = ROOT / ".factory"
-    factory_dir.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix="annotated-capture-smoke-", dir=factory_dir
-    ) as temp_dir:
+    with tempfile.TemporaryDirectory(prefix="annotated-capture-smoke-") as temp_dir:
         work = Path(temp_dir)
         original_path = work / "网页原图.png"
         annotated_path = work / "网页标注.png"
