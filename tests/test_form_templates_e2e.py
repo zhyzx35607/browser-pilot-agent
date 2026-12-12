@@ -163,8 +163,11 @@ def test_studio_edits_copies_and_deletes_saved_templates(form_site, tmp_path: Pa
         assert store.get("原始模板")["fields"][0]["value"] == "初始值"
 
         studio.get_by_role("button", name="删除").click()
+        expect(control("template-select")).to_have_value("")
         assert store.list() == ["原始模板"]
         control("template-select").select_option("原始模板")
+        expect(control("name")).to_have_value("原始模板")
         studio.get_by_role("button", name="删除").click()
+        expect(control("template-select")).to_have_value("")
         assert store.list() == []
         browser.close()
