@@ -839,15 +839,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     accessibility_review = commands.add_parser(
         "accessibility-review",
-        help="检查网页可访问性并定位需要改进的元素",
+        aliases=["accessibility-report"],
+        help="检查网页可访问性并生成报告（推荐使用 accessibility-report）",
         description=(
             "使用持久化 Chromium 会话检查当前网页的常见可访问性问题，"
             "标出严重程度、元素和定位选择器，并生成可分享的检查结果。"
         ),
         epilog=(
-            "示例：browser-pilot accessibility-review https://example.com "
+            "示例：browser-pilot accessibility-report https://example.com "
             "--out results/accessibility-review.html --severity 严重\n"
-            "使用 --out report.json 导出 JSON；默认 HTML 报告还会生成 CSV 清单。"
+            "旧命令 accessibility-review 仍可使用。使用 --out report.json 导出 JSON；"
+            "默认 HTML 报告还会生成 CSV 清单。"
         ),
     )
     accessibility_review.add_argument("url", metavar="网页地址", help="要检查的网页地址")
@@ -1589,7 +1591,7 @@ def main() -> int:
                 if not opened:
                     print(f"无法自动打开报告，请用浏览器打开：{result['html']}")
             return 0
-        elif args.command == "accessibility-review":
+        elif args.command in {"accessibility-review", "accessibility-report"}:
             from .accessibility_review import run_accessibility_review
 
             result = run_accessibility_review(
