@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>网页填表模板</title>
+  <style>
+    body { max-width: 900px; margin: 32px auto; padding: 0 20px; color: #172033; font: 15px/1.5 system-ui, sans-serif; }
+    header, nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+    label { display: grid; gap: 4px; }
+    input, select, button { min-height: 36px; padding: 6px 9px; font: inherit; }
+    #url { flex: 1; min-width: 280px; }
+    #fields { display: grid; gap: 10px; padding: 0; list-style: none; }
+    .field { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(200px, 2fr) auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; }
+    .field label { display: flex; align-items: center; gap: 8px; }
+    .field input[type=text] { width: 100%; box-sizing: border-box; }
+    .field-status { grid-column: 1 / -1; color: #475569; }
+    #status { min-height: 1.5em; color: #334155; }
+    #results { padding-left: 20px; }
+  </style>
+</head>
+<body>
+  <h1>网页填表模板</h1>
+  <header>
+    <label>模板<select data-testid="template-select" id="template-select"></select></label>
+    <label>名称<input data-testid="name" id="name" autocomplete="off"></label>
+  </header>
+  <nav>
+    <label>目标网址<input data-testid="url" id="url" type="url"></label>
+  </nav>
+  <ul id="fields"></ul>
+  <nav>
+    <button data-testid="save" id="save" type="button">保存</button>
+    <button id="copy" type="button">复制</button>
+    <button id="delete" type="button">删除</button>
+    <button data-testid="preview" id="preview" type="button">预览映射</button>
+    <button data-testid="fill" id="fill" type="button">全部填入</button>
+    <button data-testid="focus" id="focus" type="button">切回目标网页</button>
+  </nav>
+  <p id="status" role="status" aria-live="polite"></p>
+  <ul id="results"></ul>
+  <script>
+    const byId = id => document.getElementById(id);
+    let current = {name: '', url: '', fields: []};
+    let names = [];
+
+    function render(data) {
+      current = data.template;
+      names = data.names;
+      const select = byId('template-select');
+      select.replaceChildren(new Option('新建模板', ''));
+      for (const name of names) select.add(new Option(name, name));
+      select.value = current.name;
+      byId('name').value = current.name;
+      byId('url').value = current.url;
+      const list = byId('fields');
+      list.replaceChildren();
+      current.fields.forEach((field, index) => {
+        const row = document.createElement('li');
+        row.className = 'field';
+        row.dataset.testid = `field-row-${index}`;
+        const label = document.createElement('strong');
+        label.textContent = `${field.label || field.name || '字段'}（${field.type}）`;
+        const status = document.createElement('small');
+        status.className = 'field-status';
+        status.dataset.testid = `field-status-${index}`;
+        const value = document.createElement('input');
+        value.dataset.testid = `value-${index}`;
+        value.dataset.index = String(index);
+        value.type = typeof field.value === 'boolean' ? 'checkbox' : 'text';
+        if (value.type === 'checkbox') value.checked = field.value;
+        else value.value = Array.isArray(field.value) ? JSON.stringify(field.value) : String(field.value ?? '');
+        const skipLabel = document.createElement('label');
+        const skip = document.createElement('input');
+        skip.type = 'checkbox';
+        skip.checked = Boolean(field.skip);
+        skip.dataset.testid = `skip-${index}`;
+        skipLabel.append(skip, '跳过');
+        row.append(label, value, skipLabel, status);
+        list.append(row);
+      });
+      byId('results').replaceChildren();
+      byId('status').textContent = '';
+    }
+
+    function edits() {
+      return current.fields.map((field, index) => {
+        const input = document.querySelector(`[data-testid="value-${index}"]`);
+        const skip = document.querySelector(`[data-testid="skip-${index}"]`);
+        let value;
+        if (input.type === 'checkbox') value = input.checked;
+        else if (field.type === 'select-multiple') value = JSON.parse(input.value || '[]');
+        else value = input.value;
+        return {value, skip: skip.checked};
+      });
+    }
+
+    async function act(action) {
+      byId('status').textContent = '正在处理';
+      try {
+        const result = await window.__browserPilotTemplateAction(action, {
+          name: byId('name').value,
+          url: byId('url').value,
+          edits: edits()
+        });
+        if (result.error) {
+          byId('status').textContent = result.error;
+          return;
+        }
+        if (result.template) render({template: result.template, names: result.names});
+        if (result.results) {
+          byId('results').replaceChildren();
+          for (const field of result.results) {
+            const fieldStatus = document.querySelector(
+              `[data-testid="field-status-${field.index}"]`
+            );
+            if (fieldStatus) {
+              fieldStatus.textContent = {
+                matched: '可匹配',
+                missing: '未找到',
+                ambiguous: '匹配不唯一',
+                disabled: '字段已禁用',
+                skipped: '跳过',
+                filled: '已填入',
+                failed: '填写失败'
+              }[field.status] || field.status;
+            }
+            const row = document.createElement('li');
+            row.textContent = `${field.label}：${field.status === 'missing' ? '未找到' : field.status}（${field.message}）`;
+            byId('results').append(row);
+          }
+          byId('status').textContent = action === 'preview' ? '映射预览完成' : '填入完成；未提交表单';
+        }
+        if (action === 'focus') byId('status').textContent = '已切回目标网页';
+      } catch (error) {
+        byId('status').textContent = `操作失败：${error.message}`;
+      }
+    }
+
+    byId('template-select').addEventListener('change', event => {
+      window.__browserPilotTemplateAction('load', {name: event.target.value})
+        .then(result => result.error ? byId('status').textContent = result.error : render(result));
+    });
+    for (const action of ['save', 'copy', 'delete', 'preview', 'fill', 'focus']) {
+      byId(action).addEventListener('click', () => act(action));
+    }
+    window.render = render;
+  </script>
+</body>
+</html>

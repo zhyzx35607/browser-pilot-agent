@@ -12,6 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
 
+from .form_templates import cli as form_templates_cli
 from .runner import RecipeError, load_recipe, run_recipe
 
 
@@ -114,6 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
     form_fill_batch.add_argument(
         "--headed", action="store_true", help="显示 Chromium 窗口"
     )
+
+    form_templates_cli.add_parser(commands)
 
     inspect_form = commands.add_parser(
         "inspect-form", help="列出可见表单字段并生成填写模板"
@@ -1026,6 +1029,8 @@ def main() -> int:
             return _run_saved_session(args)
         if args.command == "recipe":
             return _run_named_recipe_command(args)
+        if args.command == "form-template":
+            return form_templates_cli.run(args)
         if args.command == "run":
             result = run_recipe(
                 args.recipe,
