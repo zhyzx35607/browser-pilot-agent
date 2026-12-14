@@ -23,16 +23,16 @@ def load_recipe(path: str | Path) -> dict[str, Any]:
     try:
         data = yaml.safe_load(recipe_path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
-        raise RecipeError(f"Invalid YAML in {recipe_path}: {exc}") from exc
+        raise RecipeError(f"配方文件 {recipe_path} 的 YAML 格式无效：{exc}") from exc
 
     if not isinstance(data, dict):
-        raise RecipeError("A recipe must be a YAML mapping")
+        raise RecipeError("配方内容必须是 YAML 映射")
     steps = data.get("steps")
     if not isinstance(steps, list) or not steps:
-        raise RecipeError("A recipe must contain a non-empty 'steps' list")
+        raise RecipeError("配方必须包含非空的 'steps' 步骤列表")
     for index, step in enumerate(steps, start=1):
         if not isinstance(step, dict) or len(step) != 1:
-            raise RecipeError(f"Step {index} must contain exactly one action mapping")
+            raise RecipeError(f"第 {index} 步必须且只能包含一个操作映射")
         action = next(iter(step))
         if action not in {
             "navigate",
@@ -45,9 +45,9 @@ def load_recipe(path: str | Path) -> dict[str, Any]:
             "extract-table",
             "screenshot",
         }:
-            raise RecipeError(f"Step {index} has unsupported action {action!r}")
+            raise RecipeError(f"第 {index} 步包含不支持的操作 {action!r}")
         if not isinstance(step[action], dict):
-            raise RecipeError(f"Step {index} action {action!r} must contain a mapping")
+            raise RecipeError(f"第 {index} 步的操作 {action!r} 必须对应一个映射")
     return data
 
 
@@ -82,7 +82,7 @@ def run_recipe(
         step["extract-table"] for step in recipe["steps"] if "extract-table" in step
     ]
     if output_file is not None and len(table_steps) != 1:
-        raise RecipeError("--out file requires exactly one extract-table step")
+        raise RecipeError("extract --out 必须对应且只对应一个 extract-table 步骤")
     requested_output = (
         Path(output_file).expanduser().resolve() if output_file is not None else None
     )
@@ -90,7 +90,7 @@ def run_recipe(
     if requested_output is not None:
         requested_format = requested_output.suffix.lower().lstrip(".")
         if requested_format not in {"csv", "json"}:
-            raise RecipeError("Extraction output file must end in .csv or .json")
+            raise RecipeError("提取结果文件扩展名必须是 .csv 或 .json")
 
     if session is not None and storage_state_file is not None:
         raise RecipeError("--session 与 --storage-state 不能同时使用")
@@ -127,7 +127,7 @@ def run_recipe(
                         original_target = str(config.get("url", ""))
                         target = original_target
                         if not target:
-                            raise RecipeError(f"Step {index} navigate requires 'url'")
+                            raise RecipeError(f"第 {index} 步 navigate 必须配置 'url'")
                         target = _substitute_url(target, url)
                         if url and first_navigation and "{{url}}" not in original_target:
                             target = url
@@ -138,14 +138,14 @@ def run_recipe(
                     elif action == "fill":
                         selector = _required(config, "selector", index, action)
                         if "value" not in config or config["value"] is None:
-                            raise RecipeError(f"Step {index} fill requires 'value'")
+                            raise RecipeError(f"第 {index} 步 fill 必须配置 'value'")
                         value = config["value"]
                         page.locator(str(selector)).fill(str(value))
                         step_reports.append(f"{index}. Filled {selector}")
                     elif action == "select":
                         selector = _required(config, "selector", index, action)
                         if "value" not in config or config["value"] is None:
-                            raise RecipeError(f"Step {index} select requires 'value'")
+                            raise RecipeError(f"第 {index} 步 select 必须配置 'value'")
                         value = config["value"]
                         option = (
                             [str(item) for item in value]
@@ -294,18 +294,18 @@ def _extract_table(
     columns = config.get("columns")
     if not isinstance(columns, dict) or not columns:
         raise RecipeError(
-            f"Step {index} extract-table requires a non-empty 'columns' mapping"
+            f"第 {index} 步 extract-table 必须配置非空的 'columns' 映射"
         )
 
     pagination = config.get("pagination", {})
     if not isinstance(pagination, dict):
-        raise RecipeError(f"Step {index} extract-table 'pagination' must be a mapping")
+        raise RecipeError(f"第 {index} 步 extract-table 的 'pagination' 必须是映射")
     lazy_load = config.get("lazy_load", {})
     if isinstance(lazy_load, bool):
         lazy_load = {"scroll": lazy_load}
     if not isinstance(lazy_load, dict):
         raise RecipeError(
-            f"Step {index} extract-table 'lazy_load' must be a mapping or boolean"
+            f"第 {index} 步 extract-table 的 'lazy_load' 必须是映射或布尔值"
         )
 
     max_pages = _positive_int(
@@ -380,7 +380,7 @@ def _table_cell_value(row: Any, source: Any, index: int, field_name: str) -> str
         attribute = source.get("attribute")
         if selector is None:
             raise RecipeError(
-                f"Step {index} column {field_name!r} must define a 'selector'"
+                f"第 {index} 步的列 {field_name!r} 必须配置 'selector'"
             )
         element = row.locator(str(selector)).first
         if element.count() == 0:
@@ -398,7 +398,7 @@ def _table_cell_value(row: Any, source: Any, index: int, field_name: str) -> str
         value = element.inner_text()
     else:
         raise RecipeError(
-            f"Step {index} column {field_name!r} must be a selector or mapping"
+            f"第 {index} 步的列 {field_name!r} 必须配置选择器字符串或映射"
         )
     return value.strip() if isinstance(value, str) else value
 
@@ -426,9 +426,9 @@ def _positive_int(value: Any, name: str, index: int) -> int:
     try:
         parsed = int(value)
     except (TypeError, ValueError) as exc:
-        raise RecipeError(f"Step {index} {name} must be a positive integer") from exc
+        raise RecipeError(f"第 {index} 步的 {name} 必须是正整数") from exc
     if parsed < 1:
-        raise RecipeError(f"Step {index} {name} must be a positive integer")
+        raise RecipeError(f"第 {index} 步的 {name} 必须是正整数")
     return parsed
 
 
@@ -437,10 +437,10 @@ def _nonnegative_int(value: Any, name: str, index: int) -> int:
         parsed = int(value)
     except (TypeError, ValueError) as exc:
         raise RecipeError(
-            f"Step {index} {name} must be a non-negative integer"
+            f"第 {index} 步的 {name} 必须是非负整数"
         ) from exc
     if parsed < 0:
-        raise RecipeError(f"Step {index} {name} must be a non-negative integer")
+        raise RecipeError(f"第 {index} 步的 {name} 必须是非负整数")
     return parsed
 
 
@@ -451,7 +451,7 @@ def _extract(page: Page, config: dict[str, Any], index: int) -> list[dict[str, A
     if fields is None:
         fields = {"text": "text", "href": {"attribute": "href"}}
     if not isinstance(fields, dict):
-        raise RecipeError(f"Step {index} extract 'fields' must be a mapping")
+        raise RecipeError(f"第 {index} 步 extract 的 'fields' 必须是映射")
 
     rows: list[dict[str, Any]] = []
     for element in elements:
@@ -464,7 +464,7 @@ def _extract(page: Page, config: dict[str, Any], index: int) -> list[dict[str, A
                     value = element.inner_text()
                 else:
                     raise RecipeError(
-                        f"Step {index} field {field_name!r} must define 'attribute' or 'text'"
+                        f"第 {index} 步的字段 {field_name!r} 必须配置 'attribute' 或 'text'"
                     )
             elif field_source == "text":
                 value = element.inner_text()
@@ -491,7 +491,7 @@ def _assert(page: Page, config: dict[str, Any], index: int) -> str:
         if not matches:
             comparison = "contain" if contains else "equal"
             raise RecipeError(
-                f"Step {index} assert expected text of {selector!r} to {comparison} {expected!r}, got {actual!r}"
+                f"第 {index} 步断言失败：{selector!r} 的文本应{('包含' if contains else '等于')} {expected!r}，实际为 {actual!r}"
             )
         descriptions.append(f"text of {selector} is {expected!r}")
         checked += 1
@@ -501,7 +501,7 @@ def _assert(page: Page, config: dict[str, Any], index: int) -> str:
         actual = locator.input_value()
         if actual != expected:
             raise RecipeError(
-                f"Step {index} assert expected value of {selector!r} to equal {expected!r}, got {actual!r}"
+                f"第 {index} 步断言失败：{selector!r} 的值应等于 {expected!r}，实际为 {actual!r}"
             )
         descriptions.append(f"value of {selector} is {expected!r}")
         checked += 1
@@ -511,14 +511,14 @@ def _assert(page: Page, config: dict[str, Any], index: int) -> str:
         actual_visible = locator.is_visible()
         if actual_visible != expected_visible:
             raise RecipeError(
-                f"Step {index} assert expected {selector!r} visible={expected_visible}, got {actual_visible}"
+                f"第 {index} 步断言失败：{selector!r} 的可见状态应为 {expected_visible}，实际为 {actual_visible}"
             )
         descriptions.append(f"{selector} visible={expected_visible}")
         checked += 1
 
     if not checked:
         raise RecipeError(
-            f"Step {index} assert requires at least one of 'text', 'value', or 'visible'"
+            f"第 {index} 步 assert 必须至少配置 'text'、'value' 或 'visible' 之一"
         )
     return ", ".join(descriptions)
 
@@ -526,19 +526,19 @@ def _assert(page: Page, config: dict[str, Any], index: int) -> str:
 def _required(config: dict[str, Any], key: str, index: int, action: str) -> Any:
     value = config.get(key)
     if value is None or value == "":
-        raise RecipeError(f"Step {index} {action} requires {key!r}")
+        raise RecipeError(f"第 {index} 步 {action} 必须配置 {key!r}")
     return value
 
 
 def _formats(value: Any) -> list[str]:
     formats = [value] if isinstance(value, str) else value
     if not isinstance(formats, list) or not formats:
-        raise RecipeError("Extraction format must be 'json', 'csv', 'both', or a list")
+        raise RecipeError("提取格式必须是 'json'、'csv'、'both' 或格式列表")
     if formats == ["both"]:
         return ["json", "csv"]
     normalized = [str(item).lower() for item in formats]
     if any(item not in {"json", "csv"} for item in normalized):
-        raise RecipeError("Extraction format must contain only 'json' and/or 'csv'")
+        raise RecipeError("提取格式只能包含 'json' 和/或 'csv'")
     return normalized
 
 
@@ -646,7 +646,7 @@ def _substitute_params(value: Any, params: dict[str, Any], index: int) -> Any:
         name = match.group(1)
         if name not in params:
             raise RecipeError(
-                f"Step {index} requires parameter {name!r}; pass it with --param {name}=value"
+                f"第 {index} 步需要参数 {name!r}；请通过 --param {name}=value 传入"
             )
         return str(params[name])
 

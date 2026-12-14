@@ -766,6 +766,14 @@ uv run browser-pilot extract products.yaml --out products.csv
 
 配方支持页面导航、等待元素、点击、填写、字段提取、表格提取和截图。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
 
+可用一条命令启动本地 HTTP 样例站，通过真实 Chromium 执行正式 `extract` 命令，并核对结果中的标题、正文和来源网址与页面内容一致：
+
+```sh
+bash scripts/smoke_extract_recovery.sh
+```
+
+脚本不访问外部站点，也不会安装浏览器；请先按“安装与快速运行”安装项目依赖，并确保 Playwright Chromium 已按上述方式安装。默认提取结果保存在 `results/extract-recovery-smoke/`。
+
 使用 `form-fill` 根据 JSON 或 CSV 填写表单，默认保留页面供人工检查：
 
 ```sh

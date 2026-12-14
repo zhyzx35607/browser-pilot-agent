@@ -176,12 +176,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--profile", type=Path, help="持久化 Chromium 用户配置目录"
     )
 
-    extract = commands.add_parser("extract", help="运行表格提取任务")
-    extract.add_argument("recipe", type=Path, help="YAML 表格任务文件路径")
-    extract.add_argument(
-        "--out", type=Path, required=True, help="CSV 或 JSON 输出文件路径"
+    extract = commands.add_parser(
+        "extract",
+        help="按 YAML 配方提取网页表格并导出",
+        description="启动 Chromium 打开网页，按 YAML 配方提取表格并导出 CSV 或 JSON。",
     )
-    extract.add_argument("--url", help="覆盖任务中的首次导航地址")
+    extract.add_argument("recipe", type=Path, help="YAML 提取配方文件路径")
+    extract.add_argument(
+        "--out", type=Path, required=True, help="CSV 或 JSON 提取结果文件路径"
+    )
+    extract.add_argument("--url", help="覆盖配方中的首次导航网页地址")
     extract.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
