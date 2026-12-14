@@ -70,7 +70,7 @@ def _validate_recipe_step(action: str, config: dict[str, Any], index: int) -> No
             raise RecipeError(f"第 {index} 步 navigate 的 'wait_until' 无效")
     elif action in {"fill", "select"}:
         _recipe_required(config, "selector", index, action)
-        _recipe_required(config, "value", index, action)
+        _recipe_required(config, "value", index, action, allow_empty=action == "fill")
         if action == "select" and not isinstance(config["value"], (str, int, float, list)):
             raise RecipeError(f"第 {index} 步 select 的 'value' 必须是字符串或列表")
         if action == "select" and isinstance(config["value"], list) and not all(
@@ -154,10 +154,15 @@ def _validate_recipe_step(action: str, config: dict[str, Any], index: int) -> No
 
 
 def _recipe_required(
-    config: dict[str, Any], key: str, index: int, action: str
+    config: dict[str, Any],
+    key: str,
+    index: int,
+    action: str,
+    *,
+    allow_empty: bool = False,
 ) -> Any:
     value = config.get(key)
-    if value is None or value == "":
+    if value is None or (value == "" and not allow_empty):
         raise RecipeError(f"第 {index} 步 {action} 必须配置 {key!r}")
     return value
 
