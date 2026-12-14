@@ -10,6 +10,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
+import yaml
 from playwright.sync_api import Error as PlaywrightError
 
 from .form_templates import cli as form_templates_cli
@@ -373,6 +374,68 @@ def build_parser() -> argparse.ArgumentParser:
         help="配方所在的浏览器配置目录",
     )
 
+    recipe_create = recipe_commands.add_parser(
+        "create", help="从网页操作参数创建命名配方"
+    )
+    recipe_create.add_argument(
+        "name", nargs="?", metavar="名称或YAML路径",
+        help="配方名称；也可提供已有 YAML 文件路径",
+    )
+    recipe_create.add_argument(
+        "--name", dest="recipe_name", metavar="名称",
+        help="从 YAML 文件创建时指定命名配方名称",
+    )
+    recipe_create.add_argument(
+        "--file", "--from", "--recipe", dest="source", type=Path,
+        metavar="YAML路径", help="导入已有 YAML 配方",
+    )
+    recipe_create.add_argument(
+        "--url", metavar="网页地址", help="创建首个 navigate 步骤的地址",
+    )
+    recipe_create.add_argument(
+        "--click", action="append", default=[], metavar="CSS选择器",
+        help="追加 click 步骤；可重复指定",
+    )
+    recipe_create.add_argument(
+        "--fill", action="append", default=[], metavar="选择器=值",
+        help="追加 fill 步骤；可重复指定",
+    )
+    recipe_create.add_argument(
+        "--select", action="append", default=[], metavar="选择器=值",
+        help="追加 select 步骤；可重复指定",
+    )
+    recipe_create.add_argument(
+        "--wait", "--wait-for", dest="wait_for", action="append", default=[],
+        metavar="CSS选择器", help="追加 wait-for 步骤；可重复指定",
+    )
+    recipe_create.add_argument(
+        "--extract", action="append", default=[], metavar="CSS选择器",
+        help="追加读取元素文本的 extract 步骤；可重复指定",
+    )
+    recipe_create.add_argument(
+        "--format", choices=("json", "csv", "both"), default="json",
+        help="extract 步骤的结果格式（默认：json）",
+    )
+    recipe_create.add_argument(
+        "--output", "--out", "--export", dest="output", type=Path,
+        metavar="路径", help="生成的 YAML 文件路径（默认保存到命名配方目录）",
+    )
+    recipe_create.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="配方保存目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
+    recipe_validate = recipe_commands.add_parser(
+        "validate", help="校验命名配方或 YAML 配方文件"
+    )
+    recipe_validate.add_argument(
+        "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
+    )
+    recipe_validate.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="命名配方所在的配置目录",
+    )
+
     recipe_show = recipe_commands.add_parser(
         "show", aliases=["preview"], help="预览命名配方的操作步骤"
     )
@@ -432,6 +495,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     recipe_run.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
     recipe_run.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="配方和浏览器会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    recipe_run.add_argument(
+        "--export", "--output-file", dest="output_file", type=Path,
+        metavar="CSV或JSON路径",
+        help="将唯一的 extract-table 步骤直接导出到 CSV 或 JSON 文件",
+    )
+
+    recipe_replay = recipe_commands.add_parser(
+        "replay", help="重放命名配方或 YAML 配方文件"
+    )
+    recipe_replay.add_argument(
+        "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
+    )
+    recipe_replay.add_argument("--url", metavar="网页地址", help="覆盖首次导航地址")
+    recipe_replay_session = recipe_replay.add_mutually_exclusive_group()
+    recipe_replay_session.add_argument(
+        "--session", metavar="名称", help="加载指定的已保存登录会话"
+    )
+    recipe_replay_session.add_argument(
+        "--storage-state", type=Path, metavar="JSON路径",
+        help="从 Playwright 状态 JSON 文件加载登录状态",
+    )
+    recipe_replay.add_argument(
+        "--param", action="append", default=[], metavar="键=值",
+        help="替换配方中的 {{param:键}}，可重复指定",
+    )
+    recipe_replay.add_argument(
+        "--out", type=Path, default=Path("results"), metavar="目录",
+        help="执行结果目录（默认：results）",
+    )
+    recipe_replay.add_argument(
+        "--export", "--output-file", dest="output_file", type=Path,
+        metavar="CSV或JSON路径",
+        help="将唯一的 extract-table 步骤直接导出到 CSV 或 JSON 文件",
+    )
+    recipe_replay.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
+    recipe_replay.add_argument(
         "--profile", type=Path, metavar="配置目录",
         help="配方和浏览器会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
     )
@@ -1754,28 +1856,158 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
         print(f"已删除任务配方：{removed.name}")
         return 0
 
+    if args.recipe_command == "create":
+        name, recipe, source_path = _build_recipe_from_args(args)
+        saved = store.save(name, recipe)
+        if args.output is not None:
+            output_path = args.output.expanduser().resolve()
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(
+                yaml.safe_dump(
+                    {**recipe, "name": name},
+                    allow_unicode=True,
+                    default_flow_style=False,
+                    sort_keys=False,
+                    width=100,
+                ),
+                encoding="utf-8",
+            )
+        else:
+            output_path = saved.path
+        print(f"已创建任务配方：{saved.name}（{saved.step_count} 步）")
+        print(f"配方文件：{output_path}")
+        if source_path is not None:
+            print(f"导入来源：{source_path}")
+        return 0
+
+    if args.recipe_command == "validate":
+        recipe_path = _resolve_recipe_target(args.target, store)
+        recipe = load_recipe(recipe_path)
+        name = recipe.get("name") or recipe_path.stem
+        print(f"配方有效：{name}（{len(recipe['steps'])} 步）")
+        print(f"配方文件：{recipe_path}")
+        return 0
+
     if args.recipe_command == "run":
         params = _parse_recipe_params(args.param)
-        result = run_named_recipe(
-            args.name,
-            profile=args.profile,
+        if args.output_file is None:
+            result = run_named_recipe(
+                args.name,
+                profile=args.profile,
+                url=args.url,
+                params=params,
+                out=args.out,
+                headed=args.headed,
+                session=args.session,
+                storage_state_file=args.storage_state,
+            )
+        else:
+            result = run_recipe(
+                store.resolve(args.name),
+                url=args.url,
+                params=params,
+                out=args.out,
+                headed=args.headed,
+                output_file=args.output_file,
+                output_sidecars=False,
+                session=args.session,
+                storage_state_file=args.storage_state,
+                profile=args.profile,
+            )
+        _print_named_recipe_result(result)
+        return 0
+
+    if args.recipe_command == "replay":
+        recipe_path = _resolve_recipe_target(args.target, store)
+        result = run_recipe(
+            recipe_path,
             url=args.url,
-            params=params,
+            params=_parse_recipe_params(args.param),
             out=args.out,
             headed=args.headed,
+            output_file=args.output_file,
+            output_sidecars=False,
             session=args.session,
             storage_state_file=args.storage_state,
+            profile=args.profile,
         )
-        print(f"任务配方已完成：{result['recipe']}")
-        for step in result.get("step_results", []):
-            print(f"{step['step']}. {step['result']}")
-        if result.get("extracted"):
-            print("提取结果：")
-            print(json.dumps(result["extracted"], ensure_ascii=False, indent=2))
-        print(f"执行报告：{result['report']}")
+        _print_named_recipe_result(result)
         return 0
 
     raise ValueError(f"未知配方命令：{args.recipe_command}")
+
+
+def _build_recipe_from_args(
+    args: argparse.Namespace,
+) -> tuple[str, dict[str, object], Path | None]:
+    positional = args.name
+    source_path = args.source.expanduser().resolve() if args.source is not None else None
+
+    if source_path is None and positional is not None:
+        positional_path = Path(positional).expanduser()
+        if positional_path.is_file() and positional_path.suffix.lower() in {".yaml", ".yml"}:
+            source_path = positional_path.resolve()
+
+    if source_path is not None:
+        recipe = load_recipe(source_path)
+        name = args.recipe_name or (
+            positional if positional is not None and Path(positional).expanduser().resolve() != source_path
+            else recipe.get("name") or source_path.stem
+        )
+        if args.recipe_name and positional and Path(positional).expanduser().resolve() != source_path:
+            raise ValueError("导入 YAML 时只能通过位置参数或 --name 指定新配方名称")
+        return str(name), recipe, source_path
+
+    name = args.recipe_name or positional
+    if not name:
+        raise ValueError("创建配方需要指定名称")
+    if args.recipe_name and positional:
+        raise ValueError("请只使用位置参数或 --name 指定配方名称")
+
+    steps: list[dict[str, object]] = []
+    if args.url:
+        steps.append({"navigate": {"url": args.url}})
+    for selector in args.click:
+        steps.append({"click": {"selector": selector}})
+    for assignment in args.fill:
+        selector, value = _parse_recipe_assignment(assignment, "fill")
+        steps.append({"fill": {"selector": selector, "value": value}})
+    for assignment in args.select:
+        selector, value = _parse_recipe_assignment(assignment, "select")
+        steps.append({"select": {"selector": selector, "value": value}})
+    for selector in args.wait_for:
+        steps.append({"wait-for": {"selector": selector}})
+    for selector in args.extract:
+        steps.append({"extract": {"selector": selector, "format": args.format}})
+    if not steps:
+        raise ValueError("创建配方至少需要指定 --url、--click、--fill、--select、--wait 或 --extract")
+    return str(name), {"name": str(name), "steps": steps}, None
+
+
+def _parse_recipe_assignment(value: str, action: str) -> tuple[str, str]:
+    selector, separator, field_value = value.partition("=")
+    if not separator or not selector.strip():
+        raise ValueError(f"{action} 格式须为 选择器=值：{value}")
+    return selector.strip(), field_value
+
+
+def _resolve_recipe_target(target: str, store: object) -> Path:
+    candidate = Path(target).expanduser()
+    if candidate.is_file():
+        return candidate.resolve()
+    if candidate.suffix.lower() in {".yaml", ".yml"} or candidate.parent != Path("."):
+        raise FileNotFoundError(f"找不到配方文件：{candidate}")
+    return store.resolve(target)  # type: ignore[attr-defined]
+
+
+def _print_named_recipe_result(result: dict[str, object]) -> None:
+    print(f"任务配方已完成：{result['recipe']}")
+    for step in result.get("step_results", []):
+        print(f"{step['step']}. {step['result']}")
+    if result.get("extracted"):
+        print("提取结果：")
+        print(json.dumps(result["extracted"], ensure_ascii=False, indent=2))
+    print(f"执行报告：{result['report']}")
 
 
 def _parse_recipe_params(values: list[str]) -> dict[str, str]:
