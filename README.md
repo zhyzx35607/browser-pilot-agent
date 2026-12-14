@@ -41,6 +41,14 @@ uv run playwright install chromium
 bash scripts/smoke_extract_recovery.sh
 ```
 
+也可用一条命令验证配方回放与提取失败恢复。该脚本复用现有烟测，通过正式 CLI 和真实 Playwright Chromium 操作本地示例网页；依赖、缓存和临时文件放在 `$TMPDIR`，不会下载浏览器：
+
+```sh
+python scripts/smoke_ci_recipe_recovery.py
+```
+
+若烟测报告找不到浏览器，请先按上文安装 Chromium，再重试。若配方或提取断言失败，命令会显示失败输出；配方回放的临时报告会随烟测结束清理，提取结果及报告则保存在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output/extracted.json` 和 `extracted.report.md`，可检查后重跑。
+
 默认提取结果保存在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output/extracted.json`；可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定输出目录。
 
 一键验证表单字段地图会打开本地示例表单，通过真实 CLI 扫描字段，并在真实 Chromium 中点击字段地图定位长页面中的控件。
