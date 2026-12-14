@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ai/auto-20261221-browser-paginated-table-export]
   pull_request:
     branches: [main]
 

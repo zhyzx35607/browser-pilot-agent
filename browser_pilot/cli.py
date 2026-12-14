@@ -250,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     table_export.add_argument(
         "--max-pages", "--pages", dest="max_pages", type=_positive_int, default=1,
-        metavar="页数", help="最多采集的页数，包含当前页（默认：1）",
+        metavar="页数", help="最多采集的页数，包含当前页（默认：1）；未到末页即限页时退出码为 2",
     )
     table_export.add_argument(
         "--profile", type=Path,
@@ -1478,14 +1478,7 @@ def main() -> int:
                     headed=args.headed,
                     profile=args.profile,
                 )
-            print(
-                f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
-            )
-            print("来源网址：" + "、".join(result["source_urls"]))
-            print(f"CSV 文件：{result['output']}")
-            print(f"采集说明：{result['summary']}")
-            print(f"停止原因：{result['stop_reason']}")
-            return 0
+            return _print_table_export_result(result)
         elif args.command == "page-export":
             from .page_export.command import run_page_export
 
@@ -1512,14 +1505,7 @@ def main() -> int:
                 headed=args.headed,
                 profile=args.profile,
             )
-            print(
-                f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
-            )
-            print("来源网址：" + "、".join(result["source_urls"]))
-            print(f"CSV 文件：{result['output']}")
-            print(f"采集说明：{result['summary']}")
-            print(f"停止原因：{result['stop_reason']}")
-            return 0
+            return _print_table_export_result(result)
         elif args.command == "record":
             from .recorder.session import capture_session
 
@@ -2341,6 +2327,20 @@ def _run_page_comparison(args: argparse.Namespace) -> int:
         else:
             print(f"No desktop browser is available; open {report} to view the report.")
     return 0
+
+
+def _print_table_export_result(result: dict) -> int:
+    from .table_export_reports import export_status_label
+
+    print(
+        f"{export_status_label(result['status'])}："
+        f"共 {result['pages']} 页、{result['rows']} 行。"
+    )
+    print("来源网址：" + "、".join(result["source_urls"]))
+    print(f"CSV 文件：{result['output']}")
+    print(f"采集说明：{result['summary']}")
+    print(f"停止原因：{result['stop_reason']}")
+    return 2 if result["status"] == "partial" else 0
 
 
 def _load_form_mapping(path: Path | None) -> dict[str, str] | None:

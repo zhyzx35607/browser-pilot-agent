@@ -15,10 +15,11 @@ def write_table_export(
     headers: Sequence[str],
     pages: Sequence[tuple[str, int]],
     stop_reason: str,
+    status: str,
 ) -> tuple[Path, Path]:
     """Write a UTF-8 CSV and a Markdown note describing what was collected.
 
-    ``pages`` contains each distinct visited page URL and the number of data
+    ``pages`` contains each collected page URL and the number of data
     rows collected from it, in visit order. The CSV writer handles commas,
     quotes, embedded line breaks, Chinese text, and empty cells per RFC 4180.
     """
@@ -29,6 +30,7 @@ def write_table_export(
         raise ValueError("CSV 至少需要一个列名")
     if not stop_reason.strip():
         raise ValueError("必须说明停止采集的原因")
+    status_label = export_status_label(status)
 
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     with csv_path.open("w", encoding="utf-8", newline="") as file:
@@ -44,6 +46,7 @@ def write_table_export(
     summary = [
         "# 表格采集说明",
         "",
+        f"采集状态：{status_label}",
         f"实际采集页数：{len(pages)}",
         f"采集行数：{len(rows)}",
         f"CSV 文件：{csv_path.name}",
@@ -65,3 +68,12 @@ def write_table_export(
 def _one_line(value: Any) -> str:
     """Keep user-visible metadata on one line and safe inside Markdown code."""
     return " ".join(str(value).replace("`", "\\`").split())
+
+
+def export_status_label(status: str) -> str:
+    """Describe completeness without treating a limit or failure as success."""
+    return {
+        "complete": "完整导出",
+        "partial": "未完整导出（部分结果）",
+        "single_page": "单页导出（未验证后续页）",
+    }[status]

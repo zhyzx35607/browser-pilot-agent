@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from playwright.sync_api import Page
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 
@@ -44,38 +45,47 @@ def extract_table(
     source_urls: list[str] = []
     headers: list[str] | None = None
     source_field: str | None = None
-    visited_pages: set[str] = set()
+    visited_pages: set[tuple[str, str]] = set()
+    visited_grids: set[tuple[float, str]] = set()
     stop_reason = ""
+    status = "partial"
 
     for page_number in range(1, max_pages + 1):
-        tables = page.locator(selector)
-        if tables.count() == 0:
-            raise ValueError(f"网页中没有找到匹配的表格：{selector}")
-        if tables.count() > 1:
-            raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
-        table = tables.first
-        table.wait_for(state="attached")
-        page_headers, page_rows, signature = _read_table(table)
+        try:
+            tables = page.locator(selector)
+            if tables.count() == 0:
+                raise ValueError(f"网页中没有找到匹配的表格：{selector}")
+            if tables.count() > 1:
+                raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
+            table = tables.first
+            table.wait_for(state="attached")
+            page_headers, page_rows, signature = _read_table(table)
+            if headers is not None and page_headers != headers:
+                raise ValueError(
+                    f"第 {page_number} 页表头与第一页不一致："
+                    f"第一页为 {headers!r}，当前页为 {page_headers!r}"
+                )
+            if not page_headers:
+                raise ValueError(f"网页 {page.url} 中的表格没有可导出的列")
+        except (PlaywrightError, ValueError) as exc:
+            if not source_urls:
+                raise
+            stop_reason = f"翻页后表格读取失败，已保留已采集数据：{str(exc).splitlines()[0]}"
+            break
         if headers is None:
             headers = page_headers
             if include_source:
                 source_field = _source_field_name(headers)
-        elif page_headers != headers:
-            raise ValueError(
-                f"第 {page_number} 页表头与第一页不一致，已停止采集："
-                f"第一页为 {headers!r}，当前页为 {page_headers!r}"
-            )
-        if not headers:
-            raise ValueError(f"网页 {page.url} 中的表格没有可导出的列")
 
         source_url = page.url
-        # Compare the actual extracted grid rather than the URL: some sites leave
-        # the URL untouched while paging, and others change it before rendering.
         page_signature = repr((page_headers, page_rows))
-        if page_signature in visited_pages:
+        page_identity = (source_url, page_signature)
+        grid_identity = (signature["document"], page_signature)
+        if page_identity in visited_pages or grid_identity in visited_grids:
             stop_reason = "下一页内容与已采集页面相同，已停止以避免重复采集"
             break
-        visited_pages.add(page_signature)
+        visited_pages.add(page_identity)
+        visited_grids.add(grid_identity)
         source_urls.append(source_url)
         rows_on_page = 0
         for cells in page_rows:
@@ -94,53 +104,72 @@ def extract_table(
         if progress_callback is not None:
             progress_callback(page_number, max_pages, source_url, rows_on_page)
 
-        if page_number >= max_pages:
-            stop_reason = f"已达到最大页数限制（{max_pages} 页）"
-            break
         if not next_selector:
-            stop_reason = "未配置下一页选择器，仅采集当前页"
-            break
-        next_controls = page.locator(next_selector)
-        if next_controls.count() > 1:
-            raise ValueError(f"下一页选择器必须唯一匹配一个翻页控件：{next_selector}")
-        next_button = next_controls.first
-        if (
-            next_button.count() == 0
-            or not next_button.is_visible()
-            or not next_button.is_enabled()
-            or (next_button.get_attribute("aria-disabled") or "").casefold() == "true"
-        ):
-            stop_reason = "下一页按钮不可用，已到末页"
+            status = "single_page"
+            stop_reason = "未配置下一页选择器，仅采集当前页，未验证后续页"
             break
 
-        _validate_next_page_control(next_button, next_selector)
-        next_button.click()
+        clicked = False
         try:
+            next_controls = page.locator(next_selector)
+            if next_controls.count() > 1:
+                raise ValueError(f"下一页选择器必须唯一匹配一个翻页控件：{next_selector}")
+            next_button = next_controls.first
+            if next_button.count() and next_button.is_visible() and (
+                not next_button.is_enabled()
+                or (next_button.get_attribute("aria-disabled") or "").casefold() == "true"
+            ):
+                status = "complete"
+                stop_reason = "下一页按钮不可用，已到末页"
+                break
+            if page_number >= max_pages:
+                stop_reason = f"已达到最大页数限制（{max_pages} 页）"
+                break
+            if not next_button.count() or not next_button.is_visible():
+                stop_reason = "未找到可见的下一页控件，无法确认已到末页"
+                break
+
+            _validate_next_page_control(next_button, next_selector)
+            next_button.click(timeout=5_000)
+            clicked = True
             page.wait_for_function(
-                """async ({selector, previousText, stabilityMs}) => {
+                """async ({selector, previousText, previousDocument, stabilityMs}) => {
                   const table = document.querySelector(selector);
-                  if (!table || !table.innerText.trim()) return false;
+                  if (!table || !table.innerText.trim() ||
+                      table.getAttribute('aria-busy') === 'true') return false;
                   const currentText = table.innerText;
-                  if (currentText === previousText) return false;
+                  const currentDocument = performance.timeOrigin;
+                  if (currentText === previousText &&
+                      currentDocument === previousDocument) return false;
                   await new Promise(resolve => setTimeout(resolve, stabilityMs));
                   const stableTable = document.querySelector(selector);
-                  return !!stableTable && stableTable.innerText === currentText;
+                  return !!stableTable && stableTable.innerText === currentText &&
+                    performance.timeOrigin === currentDocument &&
+                    stableTable.getAttribute('aria-busy') !== 'true';
                 }""",
                 arg={
                     "selector": selector,
-                    "previousText": signature,
+                    "previousText": signature["text"],
+                    "previousDocument": signature["document"],
                     "stabilityMs": 1_000,
                 },
                 timeout=5_000,
             )
         except PlaywrightTimeoutError:
-            stop_reason = "点击下一页后表格内容未变化，已停止以避免重复采集"
+            stop_reason = (
+                "点击下一页后表格内容未变化或未稳定，已停止以避免重复采集"
+                if clicked else "下一页点击超时，已保留已采集数据"
+            )
+            break
+        except PlaywrightError as exc:
+            stop_reason = f"翻页失败，已保留已采集数据：{str(exc).splitlines()[0]}"
             break
 
     if not stop_reason:
         stop_reason = "采集已停止"
 
     return rows, {
+        "status": status,
         "pages_visited": len(source_urls),
         "rows_extracted": len(rows),
         "rows_skipped": rows_skipped,
@@ -211,7 +240,7 @@ def _source_field_name(headers: list[str]) -> str:
     return field_name
 
 
-def _read_table(table: Any) -> tuple[list[str], list[list[str]], str]:
+def _read_table(table: Any) -> tuple[list[str], list[list[str]], dict[str, Any]]:
     data = table.evaluate(_read_table_script())
     return data["headers"], data["rows"], data["signature"]
 
@@ -322,6 +351,6 @@ def _read_table_script() -> str:
         caption: table.caption?.innerText.trim() || '',
         headers: uniqueHeaders,
         rows,
-        signature: table.innerText
+        signature: {text: table.innerText, document: performance.timeOrigin}
       };
     }"""

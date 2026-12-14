@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import csv
+import argparse
 import functools
 import http.server
 import os
+import shlex
 import subprocess
 import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Sequence
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -30,6 +33,7 @@ EXPECTED_ROWS = [
 STOP_AT_LIMIT = "已达到最大页数限制（1 页）"
 STOP_AT_LAST_PAGE = "下一页按钮不可用，已到末页"
 STOP_DUPLICATE = "下一页内容与已采集页面相同，已停止以避免重复采集"
+STOP_SINGLE_PAGE = "未配置下一页选择器，仅采集当前页，未验证后续页"
 SUBMITTED_REQUESTS: list[str] = []
 
 
@@ -126,40 +130,46 @@ def run_export(
     url: str,
     output_path: Path,
     profile_path: Path,
-    max_pages: int,
-    expect_success: bool = True,
+    max_pages: int | None = 1,
+    next_selector: str | None = "#next-page",
+    expected_exit_code: int = 0,
     timeout_seconds: int = 60,
 ) -> subprocess.CompletedProcess[str]:
     environment = os.environ.copy()
     # uv otherwise creates/uses .venv in the checkout; keep test environments
     # in the factory's temporary directory as required by this workspace.
-    environment["UV_PROJECT_ENVIRONMENT"] = str(
-        Path(tempfile.gettempdir()) / "venv"
+    environment.setdefault(
+        "UV_PROJECT_ENVIRONMENT", str(Path(tempfile.gettempdir()) / "venv")
     )
     try:
-        result = subprocess.run(
-            [
-                "uv",
-                "run",
-                "--offline",
-                "--no-sync",
-                "--project",
-                str(PROJECT_ROOT),
-                "browser-pilot",
-                "table-export",
-                url,
-                "--table-selector",
-                "#orders",
-                "--next-selector",
-                "#next-page",
-                "--max-pages",
-                str(max_pages),
+        command = [
+            "uv",
+            "run",
+            "--offline",
+            "--no-sync",
+            "--project",
+            str(PROJECT_ROOT),
+            "browser-pilot",
+            "table-export",
+            url,
+            "--table-selector",
+            "#orders",
+        ]
+        if next_selector is not None:
+            command.extend(("--next-selector", next_selector))
+        if max_pages is not None:
+            command.extend(("--max-pages", str(max_pages)))
+        command.extend(
+            (
                 "--out",
                 str(output_path),
                 "--profile",
                 str(profile_path),
                 "--headless",
-            ],
+            )
+        )
+        result = subprocess.run(
+            command,
             cwd=PROJECT_ROOT,
             check=False,
             input="\n",
@@ -180,12 +190,84 @@ def run_export(
             f"标准输出：\n{captured(exc.stdout)}\n"
             f"标准错误：\n{captured(exc.stderr)}"
         ) from exc
-    if result.returncode and expect_success:
+    if result.returncode != expected_exit_code:
         raise RuntimeError(
-            "表格导出命令失败\n"
+            f"表格导出命令退出码应为 {expected_exit_code}，"
+            f"实际为 {result.returncode}\n"
             f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
         )
     return result
+
+
+def check_result_status(
+    result: subprocess.CompletedProcess[str],
+    *,
+    status_label: str,
+    pages: int,
+    rows: int,
+    output_path: Path,
+    stop_reason: str,
+) -> None:
+    expected = (
+        f"{status_label}：共 {pages} 页、{rows} 行。",
+        f"CSV 文件：{output_path.resolve()}",
+        stop_reason,
+    )
+    for value in expected:
+        if value not in result.stdout:
+            raise AssertionError(f"终端未报告 {value!r}：\n{result.stdout}")
+
+
+def save_cli_evidence(
+    directory: Path,
+    name: str,
+    result: subprocess.CompletedProcess[str],
+    *,
+    base_url: str,
+    private_path: Path,
+) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    redaction = "http://127.0.0.1:<本地临时端口>"
+    private_marker = "<临时 Chromium 配置>"
+    command = shlex.join(result.args).replace(base_url, redaction).replace(
+        str(private_path), private_marker
+    )
+    (directory / f"{name}.command.txt").write_text(command + "\n", encoding="utf-8")
+    for suffix, value in (("stdout", result.stdout), ("stderr", result.stderr)):
+        (directory / f"{name}.{suffix}.txt").write_text(
+            value.replace(base_url, redaction).replace(str(private_path), private_marker),
+            encoding="utf-8",
+        )
+    (directory / f"{name}.exit-code.txt").write_text(
+        f"{result.returncode}\n", encoding="utf-8"
+    )
+
+
+def redact_artifact_urls(directory: Path, base_url: str) -> None:
+    redaction = "http://127.0.0.1:<本地临时端口>"
+    for path in directory.iterdir():
+        if path.is_file() and path.suffix in {".csv", ".md"}:
+            path.write_text(
+                path.read_text(encoding="utf-8").replace(base_url, redaction),
+                encoding="utf-8",
+                newline="",
+            )
+
+
+def capture_synthetic_screenshots(base_url: str, directory: Path) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            for page_number in range(1, 4):
+                page.goto(f"{base_url}/page-{page_number}.html")
+                page.screenshot(
+                    path=directory / f"示例第{page_number}页.png",
+                    full_page=True,
+                )
+        finally:
+            browser.close()
 
 
 def read_csv_rows(output_path: Path) -> tuple[list[str], list[dict[str, str]]]:
@@ -271,8 +353,8 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
             original_url = page.url
 
             environment = os.environ.copy()
-            environment["UV_PROJECT_ENVIRONMENT"] = str(
-                Path(tempfile.gettempdir()) / "venv"
+            environment.setdefault(
+                "UV_PROJECT_ENVIRONMENT", str(Path(tempfile.gettempdir()) / "venv")
             )
             result = subprocess.run(
                 [
@@ -399,6 +481,14 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="用真实 Chromium 验证网页表格导出")
+    parser.add_argument(
+        "--artifacts",
+        type=Path,
+        help="保存脱敏的 CLI 输出、CSV、摘要和合成页面截图",
+    )
+    args = parser.parse_args()
+
     handler = functools.partial(QuietRequestHandler, directory=str(FIXTURE_ROOT))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -406,20 +496,30 @@ def main() -> int:
     try:
         base_url = f"http://127.0.0.1:{server.server_address[1]}"
         with tempfile.TemporaryDirectory(prefix="browser-pilot-table-export-") as temp_dir:
-            output_dir = Path(temp_dir)
+            private_dir = Path(temp_dir)
+            output_dir = args.artifacts.expanduser().resolve() if args.artifacts else private_dir
+            output_dir.mkdir(parents=True, exist_ok=True)
             SUBMITTED_REQUESTS.clear()
 
-            check_current_page_choice(base_url, output_dir)
+            check_current_page_choice(base_url, private_dir)
 
             # 完整三页：通过真实 Chromium 点击两次“下一页”，并核对所有 CSV 字段。
             output_path = output_dir / "完整.csv"
             result = run_export(
                 url=f"{base_url}/page-1.html",
                 output_path=output_path,
-                profile_path=output_dir / "profile-full",
+                profile_path=private_dir / "profile-full",
                 max_pages=10,
             )
             check_preview(result)
+            check_result_status(
+                result,
+                status_label="完整导出",
+                pages=3,
+                rows=7,
+                output_path=output_path,
+                stop_reason=STOP_AT_LAST_PAGE,
+            )
             headers, rows = read_csv_rows(output_path)
             expected_headers = [*EXPECTED_HEADERS, "来源页"]
             if headers != expected_headers:
@@ -461,16 +561,33 @@ def main() -> int:
                     raise AssertionError(f"终端缺少逐页进度：{progress}")
             if STOP_AT_LAST_PAGE not in result.stdout:
                 raise AssertionError(f"终端未说明末页停止原因：\n{result.stdout}")
+            if args.artifacts:
+                save_cli_evidence(
+                    output_dir,
+                    "完整导出",
+                    result,
+                    base_url=base_url,
+                    private_path=private_dir,
+                )
 
             # 页数上限为 1 时，只写起始页两行并明确提示达到上限。
             one_page_path = output_dir / "单页.csv"
             one_page_result = run_export(
                 url=f"{base_url}/page-1.html",
                 output_path=one_page_path,
-                profile_path=output_dir / "profile-one-page",
+                profile_path=private_dir / "profile-one-page",
                 max_pages=1,
+                expected_exit_code=2,
             )
             check_preview(one_page_result)
+            check_result_status(
+                one_page_result,
+                status_label="未完整导出（部分结果）",
+                pages=1,
+                rows=2,
+                output_path=one_page_path,
+                stop_reason=STOP_AT_LIMIT,
+            )
             one_headers, one_rows = read_csv_rows(one_page_path)
             if one_headers != expected_headers or len(one_rows) != 2:
                 raise AssertionError(
@@ -489,14 +606,63 @@ def main() -> int:
             )
             if STOP_AT_LIMIT not in one_page_result.stdout:
                 raise AssertionError(f"终端未说明页数上限停止原因：\n{one_page_result.stdout}")
+            if args.artifacts:
+                save_cli_evidence(
+                    output_dir,
+                    "达到页数限制",
+                    one_page_result,
+                    base_url=base_url,
+                    private_path=private_dir,
+                )
+
+            # 未显式配置分页控件时，CLI 应只导出一页并明确未验证后续页。
+            default_path = output_dir / "默认单页.csv"
+            default_result = run_export(
+                url=f"{base_url}/page-1.html",
+                output_path=default_path,
+                profile_path=private_dir / "profile-default-one-page",
+                max_pages=None,
+                next_selector=None,
+            )
+            check_preview(default_result)
+            check_result_status(
+                default_result,
+                status_label="单页导出（未验证后续页）",
+                pages=1,
+                rows=2,
+                output_path=default_path,
+                stop_reason=STOP_SINGLE_PAGE,
+            )
+            default_headers, default_rows = read_csv_rows(default_path)
+            if default_headers != expected_headers or len(default_rows) != 2:
+                raise AssertionError("默认单页路径应保留表头并输出起始页两行")
+            if [
+                [row[column] for column in EXPECTED_HEADERS] for row in default_rows
+            ] != EXPECTED_ROWS[:2]:
+                raise AssertionError("默认单页路径输出内容与起始页不一致")
+            check_summary(
+                default_path.with_suffix(".summary.md"),
+                pages=1,
+                rows=2,
+                stop_reason=STOP_SINGLE_PAGE,
+            )
+            if args.artifacts:
+                save_cli_evidence(
+                    output_dir,
+                    "默认单页",
+                    default_result,
+                    base_url=base_url,
+                    private_path=private_dir,
+                )
 
             # 表格从第一页切到第二页再回到第一页，网址变化时也不重复写入。
             repeated_path = output_dir / "重复页.csv"
             repeated_result = run_export(
                 url=f"{base_url}/repeat.html",
                 output_path=repeated_path,
-                profile_path=output_dir / "profile-repeat",
+                profile_path=private_dir / "profile-repeat",
                 max_pages=3,
+                expected_exit_code=2,
             )
             repeated_headers, repeated_rows = read_csv_rows(repeated_path)
             expected_repeat_rows = [
@@ -526,8 +692,9 @@ def main() -> int:
             run_export(
                 url=f"{base_url}/async.html",
                 output_path=async_path,
-                profile_path=output_dir / "profile-async",
+                profile_path=private_dir / "profile-async",
                 max_pages=2,
+                expected_exit_code=2,
             )
             async_headers, async_rows = read_csv_rows(async_path)
             async_values = [
@@ -545,6 +712,17 @@ def main() -> int:
                 async_path.with_suffix(".summary.md"),
                 pages=2,
                 rows=3,
+                stop_reason="已达到最大页数限制（2 页）",
+            )
+            check_result_status(
+                # The second page was genuinely collected before the limit exit.
+                subprocess.CompletedProcess(
+                    args=[], returncode=2, stdout="", stderr=""
+                ),
+                status_label="未完整导出（部分结果）",
+                pages=2,
+                rows=3,
+                output_path=async_path,
                 stop_reason="已达到最大页数限制（2 页）",
             )
 

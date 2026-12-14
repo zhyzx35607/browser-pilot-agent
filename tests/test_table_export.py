@@ -56,7 +56,7 @@ def test_table_export_parses_cells_from_a_real_browser_page() -> None:
     assert summary["pages_visited"] == 1
 
 
-def test_table_export_follows_next_page_until_disabled_and_keeps_identical_rows() -> None:
+def test_table_export_follows_next_page_until_disabled_without_repeating_rows() -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
@@ -70,8 +70,8 @@ def test_table_export_follows_next_page_until_disabled_and_keeps_identical_rows(
                 <button id="next" type="button" aria-label="下一页">下一页</button>
                 <script>
                   const pages = [
-                    [['第 1 页', '含有 "引号"']],
-                    [['第 1 页', '含有 "引号"']],
+                    [['第 1 页', '首批']],
+                    [['第 2 页', '含有 "引号"']],
                     [['第 3 页', '第三页']]
                   ];
                   let current = 0;
@@ -103,7 +103,7 @@ def test_table_export_follows_next_page_until_disabled_and_keeps_identical_rows(
         finally:
             browser.close()
 
-    assert [row["名称"] for row in rows] == ["第 1 页", "第 1 页", "第 3 页"]
+    assert [row["名称"] for row in rows] == ["第 1 页", "第 2 页", "第 3 页"]
     assert rows[1]["备注"] == '含有 "引号"'
     assert summary["pages_visited"] == 3
     assert summary["rows_extracted"] == 3
