@@ -33,6 +33,8 @@ uv sync --extra dev
 uv run playwright install chromium
 ```
 
+首次使用环境时需要执行一次 `uv run playwright install chromium`。后续常规烟测会复用已安装的 Chromium，不会重复安装。
+
 完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装 Chromium，因此首次运行前仍需执行上面的浏览器安装命令。
 
 ```sh
@@ -763,7 +765,85 @@ uv run browser-pilot recipe run 表单申请 \
 uv run python scripts/smoke_action_recorder.py
 ```
 
+可另行运行命名配方重放烟测，使用真实 CLI 和 Chromium 执行多步骤表单配方，并核对服务端收到的字段、提取结果 JSON 与 CSV、截图 PNG 及运行报告。烟测在临时目录中生成配方和结果，结束后自动清理：
+
+```sh
+uv run python scripts/smoke_recipe_replay.py
+```
+
 ## 配方与其他命令
+
+### 直接编写和重放 YAML 配方
+
+YAML 配方包含 `steps` 列表，每个步骤只配置一个操作。`navigate` 可以使用 `{{url}}` 接收运行时网址，填写值可以使用 `{{param:名称}}` 接收运行时参数：
+
+```yaml
+name: contact-form
+format: both
+steps:
+  - navigate:
+      url: "{{url}}"
+  - fill:
+      selector: "input[name='email']"
+      value: "{{param:email}}"
+  - click:
+      selector: "button[type='submit']"
+  - wait-for:
+      selector: "#confirmation"
+  - extract:
+      name: confirmation
+      selector: "#confirmation"
+      fields:
+        message: text
+```
+
+可以用命令行参数创建配方。`--fill`、`--click`、`--wait-for` 和 `--extract` 可以重复指定，生成的配方默认保存到配置目录，也可以用 `--out` 写出 YAML 文件：
+
+```sh
+uv run browser-pilot recipe create product-search \
+  --url https://example.test/ \
+  --click "#open-search" \
+  --fill "input[name='q']={{param:query}}" \
+  --wait-for "#search-results" \
+  --extract "#search-results" \
+  --format both \
+  --profile ./browser-profile
+```
+
+将上面的 YAML 示例保存为 `contact-form.yaml` 后，可以导入为命名配方：
+
+```sh
+uv run browser-pilot recipe create --file contact-form.yaml \
+  --name contact-form --profile ./browser-profile
+```
+
+在运行前校验 YAML 文件或配置目录中的命名配方：
+
+```sh
+uv run browser-pilot recipe validate product-search --profile ./browser-profile
+uv run browser-pilot recipe validate contact-form --profile ./browser-profile
+```
+
+重放时，`--url` 覆盖配方的首次导航地址，`--param` 按 `键=值` 替换配方中的 `{{param:键}}`，可以重复指定：
+
+```sh
+uv run browser-pilot recipe replay product-search \
+  --url https://example.test/ \
+  --param "query=blue notebook" \
+  --out results/product-search \
+  --profile ./browser-profile
+```
+
+`recipe replay --export` 用于配方中恰有一个 `extract-table` 步骤的情况。导出路径必须以 `.csv` 或 `.json` 结尾，`--out` 指定运行报告、截图和其他产物目录：
+
+```sh
+uv run browser-pilot recipe replay recipes/products.yaml \
+  --url https://example.test/products \
+  --export results/products.csv \
+  --out results/products-run
+```
+
+重放失败时，在 `--out` 目录查看 `failure.report.md` 和 `failure.png`。报告会列出失败步骤和已经完成的步骤。修正选择器、等待条件或输入值后，重新执行 `recipe validate`，再执行 `recipe replay`。
 
 使用 `edit` 从网页表格创建可重复运行的 YAML 配方：
 
@@ -952,6 +1032,9 @@ uv run pytest -q
 uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_table_export.py
+uv run python scripts/smoke_recipe_replay.py
 ```
+
+配方重放烟测会在临时目录验证表单提交内容，以及 `confirmation.json`、`confirmation.csv`、`application-ready.png`、`application-submitted.png` 和 `report.md`。
 
 GitHub Actions 会运行测试、配方检查以及真实 Chromium 浏览器烟测。

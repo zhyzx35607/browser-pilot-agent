@@ -1,0 +1,41 @@
+name: project-application
+format: both
+steps:
+  - navigate:
+      url: "{{url}}"
+  - fill:
+      selector: "#applicant-name"
+      value: "{{param:applicant_name}}"
+  - fill:
+      selector: "#email"
+      value: "{{param:email}}"
+  - click:
+      selector: "#continue"
+  - wait-for:
+      selector: "#step-two"
+      state: visible
+  - select:
+      selector: "#plan"
+      value: "{{param:plan}}"
+  - fill:
+      selector: "#details"
+      value: "{{param:details}}"
+  - screenshot:
+      name: application-ready
+      full_page: true
+  - click:
+      selector: "#submit"
+  - wait-for:
+      selector: "#confirmation"
+      state: visible
+  - assert:
+      selector: "#confirmation h2"
+      text: "Application received"
+  - extract:
+      name: confirmation
+      selector: "#confirmation-message"
+      fields:
+        message: text
+  - screenshot:
+      name: application-submitted
+      full_page: true
