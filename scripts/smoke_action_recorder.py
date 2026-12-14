@@ -12,8 +12,10 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Callable
 from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,6 +81,10 @@ class FormHandler(BaseHTTPRequestHandler):
         pass
 
 
+class WindowUnavailable(RuntimeError):
+    """The browser window disappeared while an xdotool command was running."""
+
+
 def run_cli(*args: str) -> str:
     result = subprocess.run(
         ["browser-pilot", *args],
@@ -102,40 +108,164 @@ def xdotool(*args: str) -> str:
         check=False,
     )
     if result.returncode:
-        raise RuntimeError(f"xdotool 执行失败：{' '.join(args)}\n{result.stdout}")
+        message = f"xdotool 执行失败：{' '.join(args)}\n{result.stdout}"
+        lowered = result.stdout.lower()
+        if "badwindow" in lowered or "invalid window" in lowered:
+            raise WindowUnavailable(message)
+        raise RuntimeError(message)
     return result.stdout.strip()
+
+
+def _visible_window_ids() -> list[str]:
+    seen: set[str] = set()
+    for window_class in ("chromium", "google-chrome", "chrome"):
+        result = subprocess.run(
+            ["xdotool", "search", "--onlyvisible", "--class", window_class],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if result.returncode != 0:
+            continue
+        seen.update(line.strip() for line in result.stdout.splitlines() if line.strip())
+    if seen:
+        return list(seen)
+
+    result = subprocess.run(
+        ["xdotool", "search", "--onlyvisible", ".*"],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def find_window(title: str | tuple[str, ...] | None = None) -> tuple[str, str] | None:
+    titles = (title,) if isinstance(title, str) else title
+    for window_id in reversed(_visible_window_ids()):
+        result = subprocess.run(
+            ["xdotool", "getwindowname", window_id],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if result.returncode:
+            continue
+        window_title = result.stdout.strip()
+        if titles and not any(candidate in window_title for candidate in titles):
+            continue
+        return window_id, window_title
+    return None
+
+
+def _recording_exit_error(process: subprocess.Popen[str]) -> RuntimeError:
+    output, _ = process.communicate()
+    return RuntimeError(f"录制命令提前退出（{process.returncode}）：\n{output}")
 
 
 def wait_for_window(process: subprocess.Popen[str], title: str) -> str:
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            output, _ = process.communicate()
-            raise RuntimeError(f"录制命令提前退出：\n{output}")
-        result = subprocess.run(
-            ["xdotool", "search", "--onlyvisible", "--name", title],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            return result.stdout.splitlines()[-1]
+            raise _recording_exit_error(process)
+        found = find_window(title)
+        if found is not None:
+            return found[0]
         time.sleep(0.1)
     raise RuntimeError(f"等待 Chromium 窗口超时：{title}")
 
 
-def stop_recording(process: subprocess.Popen[str]) -> str:
-    if process.poll() is None:
-        process.send_signal(signal.SIGINT)
+def focus_window(process: subprocess.Popen[str], title: str | tuple[str, ...]) -> str:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise _recording_exit_error(process)
+        found = find_window(title)
+        if found is None:
+            time.sleep(0.1)
+            continue
+        try:
+            xdotool("windowfocus", "--sync", found[0])
+            return found[0]
+        except WindowUnavailable:
+            time.sleep(0.05)
+    raise RuntimeError(f"等待 Chromium 窗口可用超时：{title}")
+
+
+def run_window_command(
+    process: subprocess.Popen[str], title: str | tuple[str, ...], *args: str
+) -> str:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        focus_window(process, title)
+        try:
+            return xdotool(*args)
+        except WindowUnavailable:
+            time.sleep(0.05)
+    raise RuntimeError(f"Chromium 窗口在执行操作时反复消失：{' '.join(args)}")
+
+
+def close_recording_browser(
+    process: subprocess.Popen[str], titles: tuple[str, ...]
+) -> None:
+    deadline = time.monotonic() + 5
+    while process.poll() is None and time.monotonic() < deadline:
+        found = find_window(titles)
+        if found is None:
+            time.sleep(0.1)
+            continue
+        try:
+            xdotool("windowclose", found[0])
+            return
+        except WindowUnavailable:
+            time.sleep(0.05)
+
+
+def stop_recording(
+    process: subprocess.Popen[str],
+    *,
+    recipe_path: Path | None = None,
+    close_browser: Callable[[], None] | None = None,
+) -> str:
+    close_error: Exception | None = None
+    if process.poll() is None and close_browser is not None:
+        try:
+            close_browser()
+        except Exception as exc:
+            close_error = exc
+
+    output = ""
     try:
-        output, _ = process.communicate(timeout=10)
+        output, _ = process.communicate(timeout=8)
     except subprocess.TimeoutExpired:
-        process.terminate()
-        output, _ = process.communicate(timeout=5)
-        raise RuntimeError(f"录制命令未能正常结束：\n{output}")
-    if process.returncode:
+        if process.poll() is None:
+            try:
+                process.send_signal(signal.SIGINT)
+            except ProcessLookupError:
+                pass
+        try:
+            output, _ = process.communicate(timeout=8)
+        except subprocess.TimeoutExpired:
+            if process.poll() is None:
+                process.terminate()
+            try:
+                output, _ = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                if process.poll() is None:
+                    process.kill()
+                output, _ = process.communicate()
+            if process.returncode is None:
+                raise RuntimeError(f"录制命令未能正常结束：\n{output}")
+
+    if process.returncode and (recipe_path is None or not recipe_path.is_file()):
         raise RuntimeError(f"录制命令失败（{process.returncode}）：\n{output}")
+    if close_error is not None and process.returncode is None:
+        raise RuntimeError(f"关闭录制浏览器失败：{close_error}\n{output}")
     return output
 
 
@@ -149,72 +279,147 @@ def main() -> int:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
+    workspace = Path(tempfile.mkdtemp(prefix="browser-pilot-action-recorder-"))
+    recorder_process: subprocess.Popen[str] | None = None
+    recipe_path: Path | None = None
+    record_output = ""
+    success = False
+    failure: BaseException | None = None
+    recording_failure: BaseException | None = None
     try:
-        with tempfile.TemporaryDirectory(prefix="browser-pilot-action-recorder-") as temp:
-            workspace = Path(temp)
-            profile = workspace / "profile"
-            recipe_name = "smoke-form"
-            recorder_process = subprocess.Popen(
-                [
-                    "browser-pilot",
-                    "recipe",
-                    "record",
-                    recipe_name,
-                    base_url + "/",
-                    "--profile",
-                    str(profile),
-                    "--stop-after",
-                    "40",
-                ],
-                cwd=ROOT,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-            )
+        profile = workspace / "profile"
+        recipe_name = "smoke-form"
+        recipe_path = profile / "recipes" / f"{recipe_name}.json"
+        recording_log = workspace / "recording.log"
+        recorder_process = subprocess.Popen(
+            [
+                "browser-pilot",
+                "recipe",
+                "record",
+                recipe_name,
+                base_url + "/",
+                "--profile",
+                str(profile),
+                "--stop-after",
+                "40",
+            ],
+            cwd=ROOT,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        try:
             try:
-                window_id = wait_for_window(recorder_process, "录制测试")
-                xdotool("windowfocus", "--sync", window_id)
-
-                xdotool("key", "--clearmodifiers", "ctrl+l")
-                xdotool("key", "--clearmodifiers", "F6")
-                xdotool("key", "--clearmodifiers", "Tab")
-                xdotool("key", "--clearmodifiers", "Return")
-                form_deadline = time.monotonic() + 10
-                while time.monotonic() < form_deadline:
-                    title = xdotool("getwindowname", window_id)
-                    if "测试表单" in title:
-                        break
-                    time.sleep(0.1)
-                else:
+                wait_for_window(recorder_process, "录制测试")
+                run_window_command(
+                    recorder_process, "录制测试", "key", "--clearmodifiers", "ctrl+l"
+                )
+                run_window_command(
+                    recorder_process, "录制测试", "key", "--clearmodifiers", "Escape"
+                )
+                run_window_command(
+                    recorder_process, "录制测试", "key", "--clearmodifiers", "Tab"
+                )
+                run_window_command(
+                    recorder_process, "录制测试", "key", "--clearmodifiers", "Return"
+                )
+                try:
+                    wait_for_window(recorder_process, "测试表单")
+                except RuntimeError as exc:
+                    found = find_window()
+                    current_title = found[1] if found is not None else "<窗口已关闭>"
                     raise RuntimeError(
-                        f"浏览器未通过键盘激活链接导航到表单，当前标题：{title}"
-                    )
+                        f"浏览器未通过键盘激活链接导航到表单，当前标题：{current_title}"
+                    ) from exc
 
-                xdotool("key", "--clearmodifiers", "Tab")
-                xdotool("type", "--clearmodifiers", "--delay", "15", "Smoke Applicant")
-                xdotool("key", "--clearmodifiers", "Tab")
-                xdotool("key", "--clearmodifiers", "Home")
-                xdotool("key", "--clearmodifiers", "Down")
-                xdotool("key", "--clearmodifiers", "Down")
-                xdotool("key", "--clearmodifiers", "Return")
-                xdotool(
-                    "keydown", "ctrl", "keydown", "alt", "keydown", "shift",
-                    "key", "s", "keyup", "s", "keyup", "shift",
-                    "keyup", "alt", "keyup", "ctrl",
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Tab"
+                )
+                run_window_command(
+                    recorder_process,
+                    "测试表单",
+                    "type",
+                    "--clearmodifiers",
+                    "--delay",
+                    "15",
+                    "Smoke Applicant",
+                )
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Tab"
+                )
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Home"
+                )
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Down"
+                )
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Down"
+                )
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Return"
+                )
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Escape"
+                )
+                run_window_command(
+                    recorder_process,
+                    "测试表单",
+                    "keydown",
+                    "ctrl",
+                    "keydown",
+                    "alt",
+                    "keydown",
+                    "shift",
+                    "key",
+                    "s",
+                    "keyup",
+                    "s",
+                    "keyup",
+                    "shift",
+                    "keyup",
+                    "alt",
+                    "keyup",
+                    "ctrl",
                 )
                 time.sleep(0.2)
-                xdotool("key", "--clearmodifiers", "Tab")
-                xdotool("key", "--clearmodifiers", "Return")
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Tab"
+                )
+                run_window_command(
+                    recorder_process, "测试表单", "key", "--clearmodifiers", "Return"
+                )
 
                 submission_deadline = time.monotonic() + 10
                 while time.monotonic() < submission_deadline and not server.submissions:
                     time.sleep(0.05)
                 if not server.submissions:
                     raise RuntimeError("真实浏览器操作未提交本地表单")
+            except BaseException as exc:
+                recording_failure = exc
+                raise
             finally:
-                record_output = stop_recording(recorder_process)
+                try:
+                    record_output = stop_recording(
+                        recorder_process,
+                        recipe_path=recipe_path,
+                        close_browser=lambda: close_recording_browser(
+                            recorder_process,
+                            ("录制测试", "测试表单", "提交成功"),
+                        ),
+                    )
+                except BaseException as cleanup_error:
+                    if recording_failure is not None:
+                        print(
+                            f"录制清理失败（保留原始错误）：{cleanup_error}",
+                            file=sys.stderr,
+                        )
+                    else:
+                        raise
+                finally:
+                    recording_log.write_text(record_output, encoding="utf-8")
+                    recording_log.chmod(0o600)
 
-            recipe_path = profile / "recipes" / f"{recipe_name}.json"
             recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
             actions = [next(iter(step)) for step in recipe["steps"]]
             required = {"navigate", "click", "fill", "select", "screenshot"}
@@ -285,10 +490,55 @@ def main() -> int:
             print(f"已验证录制值 {recorded_value} 和编辑后重放值 {edited_value}，方案均为 team。")
             print(f"已验证录制与重放截图：{recorded_screenshot.name}。")
             print(replay_output.strip())
+        except BaseException as exc:
+            failure = exc
+            error_log = workspace / "error.log"
+            error_log.write_text(
+                "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)),
+                encoding="utf-8",
+            )
+            error_log.chmod(0o600)
+            raise
+        success = True
     finally:
+        if recorder_process is not None and recorder_process.poll() is None:
+            try:
+                fallback_output = stop_recording(
+                    recorder_process,
+                    recipe_path=recipe_path,
+                    close_browser=lambda: close_recording_browser(
+                        recorder_process,
+                        ("录制测试", "测试表单", "提交成功"),
+                    ),
+                )
+                if fallback_output:
+                    record_output = f"{record_output}\n{fallback_output}".strip()
+                    recording_log = workspace / "recording.log"
+                    recording_log.write_text(record_output, encoding="utf-8")
+                    recording_log.chmod(0o600)
+            except BaseException as cleanup_error:
+                if failure is None:
+                    failure = cleanup_error
+                    raise
+                print(f"录制子进程清理失败：{cleanup_error}", file=sys.stderr)
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+        if success and failure is None:
+            shutil.rmtree(workspace)
+        else:
+            if failure is not None and not (workspace / "error.log").exists():
+                error_log = workspace / "error.log"
+                error_log.write_text(
+                    "".join(
+                        traceback.format_exception(
+                            type(failure), failure, failure.__traceback__
+                        )
+                    ),
+                    encoding="utf-8",
+                )
+                error_log.chmod(0o600)
+            print(f"录制烟测失败，保留现场目录：{workspace}", file=sys.stderr)
     return 0
 
 
