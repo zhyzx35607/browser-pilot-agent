@@ -75,6 +75,15 @@ def test_waits_for_actual_table_update_not_early_url_or_loading_row(page):
     assert summary["status"] == "complete"
 
 
+def test_disabled_non_pagination_control_is_not_treated_as_end_of_pages(page):
+    page.set_content('''<table id="orders"><tr><th>商品</th></tr>
+      <tr><td>已采集</td></tr></table>
+      <button id="next" type="button" disabled>刷新</button>''')
+
+    with pytest.raises(ValueError, match="明确标注为“下一页”"):
+        extract_table(page, "#orders", next_selector="#next", max_pages=3)
+
+
 @pytest.mark.parametrize(
     ("action", "reason"),
     [

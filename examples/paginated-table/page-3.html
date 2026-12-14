@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>订单管理 · 第 3 页</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #24313d; background: #f5f7fa; }
+    body { margin: 0; }
+    main { max-width: 70rem; margin: 2rem auto; padding: 0 1.25rem; }
+    .eyebrow { color: #617386; font-size: .9rem; }
+    .toolbar, .pagination { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .toolbar { margin: 1.25rem 0; }
+    table { width: 100%; border-collapse: collapse; background: #fff; box-shadow: 0 1px 3px #172b4d1a; }
+    caption { padding: .8rem 1rem; text-align: left; font-weight: 650; }
+    th, td { border-top: 1px solid #dce3ea; padding: .75rem 1rem; text-align: left; vertical-align: top; }
+    th { color: #526477; background: #f8fafc; font-size: .9rem; }
+    td { white-space: pre-line; }
+    .pagination { justify-content: flex-end; margin-top: 1rem; }
+    .pagination span { padding: .5rem .8rem; border: 1px solid #c8d2dd; border-radius: .35rem; background: #fff; }
+    .muted { color: #697a8b; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">销售中心 / 订单管理</p>
+    <h1>订单记录</h1>
+    <div class="toolbar">
+      <p>共 7 条订单记录</p>
+      <p class="muted">更新时间：2026-12-14 09:30</p>
+    </div>
+    <table id="orders">
+      <caption>订单列表 · 第 3 页，共 3 页</caption>
+      <thead>
+        <tr><th scope="col">订单编号</th><th scope="col">下单时间</th><th scope="col">客户</th><th scope="col">商品与备注</th><th scope="col">金额（元）</th><th scope="col">状态</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>ORD-2026-1053</td><td>2026-12-13 09:31</td><td>许岚, 宁波</td><td>蓝染围巾 × 1<br>备注: "生日礼物，请附卡片"</td><td>229.00</td><td>已发货</td></tr>
+        <tr><td>ORD-2026-1054</td><td>2026-12-13 14:05</td><td>黄子墨</td><td>茶点礼盒 × 2&#10;收件地址：杭州市上城区</td><td>198.00</td><td>待确认</td></tr>
+      </tbody>
+    </table>
+    <nav class="pagination" aria-label="订单列表分页">
+      <a href="page-2.html" rel="prev">上一页</a>
+      <span class="muted" aria-current="page">3 / 3</span>
+      <span id="next-page" class="muted" aria-disabled="true">已是最后一页</span>
+    </nav>
+  </main>
+</body>
+</html>

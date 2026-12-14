@@ -115,13 +115,15 @@ def extract_table(
             if next_controls.count() > 1:
                 raise ValueError(f"下一页选择器必须唯一匹配一个翻页控件：{next_selector}")
             next_button = next_controls.first
-            if next_button.count() and next_button.is_visible() and (
-                not next_button.is_enabled()
-                or (next_button.get_attribute("aria-disabled") or "").casefold() == "true"
-            ):
-                status = "complete"
-                stop_reason = "下一页按钮不可用，已到末页"
-                break
+            if next_button.count() and next_button.is_visible():
+                is_disabled = not next_button.is_enabled() or (
+                    (next_button.get_attribute("aria-disabled") or "").casefold() == "true"
+                )
+                if is_disabled:
+                    _validate_next_page_control(next_button, next_selector, for_click=False)
+                    status = "complete"
+                    stop_reason = "下一页按钮不可用，已到末页"
+                    break
             if page_number >= max_pages:
                 stop_reason = f"已达到最大页数限制（{max_pages} 页）"
                 break
@@ -179,8 +181,10 @@ def extract_table(
     }
 
 
-def _validate_next_page_control(control: Any, selector: str) -> None:
-    """Reject submit controls and selectors that do not identify pagination."""
+def _validate_next_page_control(
+    control: Any, selector: str, *, for_click: bool = True
+) -> None:
+    """Reject unsafe click targets and selectors that do not identify pagination."""
     details = control.evaluate(
         """element => {
           const control = element.matches('a, button, input, [role="button"]')
@@ -208,8 +212,9 @@ def _validate_next_page_control(control: Any, selector: str) -> None:
 
     tag = details["tag"]
     control_type = details["type"]
-    if (tag == "button" and control_type != "button") or (
-        tag == "input" and control_type != "button"
+    if for_click and (
+        (tag == "button" and control_type != "button")
+        or (tag == "input" and control_type != "button")
     ):
         raise ValueError(
             f"下一页选择器匹配了表单提交控件，已拒绝点击；"
