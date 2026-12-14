@@ -293,11 +293,13 @@ uv run browser-pilot accessibility-review https://example.com/ \
 
 可通过 `uv run browser-pilot accessibility-review --help` 查看旧命令的完整参数。
 
-运行本地示例网页，并通过真实 CLI 生成和读取检查报告：
+运行本地示例网页，通过真实 CLI 生成报告，并核对问题定位及修复建议：
 
 ```sh
-uv run python scripts/smoke_accessibility_review.py
+python scripts/smoke_accessibility_report.py
 ```
+
+烟测输出默认保存在 `$TMPDIR/browser-pilot-accessibility-report-smoke/`。此检查基于常见页面规则提供修复线索，不能替代完整的无障碍审计。
 
 ## 检查网页失效链接
 
