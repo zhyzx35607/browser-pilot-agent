@@ -28,3 +28,15 @@ uv run python scripts/smoke_visual_compare.py
 ```
 
 两页中的 `data-smoke-change` 属性标记预期变化区域，供端到端冒烟核对：`button-position`、`button-color` 和 `content-height`。
+
+## 直接比较两个网址
+
+保持上面的本地静态服务器运行，在另一个终端使用 `screenshot-compare urls` 直接采集两页并生成差异报告：
+
+```sh
+uv run browser-pilot screenshot-compare urls \
+  http://127.0.0.1:8765/ http://127.0.0.1:8765/v2.html \
+  --out results/visual-urls-compare --viewport 960x640 --launch
+```
+
+报告目录包含前后截图、并排图、差异图和离线 HTML 报告。截图按像素比较，动画、时间戳、随机推荐内容或远程内容的变化可能被标红；固定测试数据、停用动画或等内容稳定后再采集，可以减少无关差异。

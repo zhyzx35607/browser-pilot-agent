@@ -480,6 +480,22 @@ uv run browser-pilot screenshot-compare compare \
 
 比较结果目录会保存 `side-by-side.png`、以红色标出变化像素的 `diff.png`、可离线打开的 `report.html`，以及记录图片尺寸和变化像素数量的 `manifest.json`。命令中的 `--launch` 会在浏览器中打开报告，省略时可手动打开 `report.html`。报告展示两次截图及生成的差异图，也提供前后截图选择框，可分别选择本机保存的前后 PNG，点击“生成差异图”后预览红色高亮结果，再点击“下载差异图 PNG”保存。选图和生成都在当前浏览器中处理，图片不会上传。默认视口为 `1280x800`，默认截取整页；要比较首屏时，两次截图都添加 `--first-screen`，要调整尺寸时两次都使用相同的 `--viewport 宽x高`。
 
+如果改版前后的页面位于不同网址，可以用 `urls` 一次采集两页并生成相同格式的报告，无需先手动保存截图。以下本地演示页面分别展示基线版和改版版。先在一个终端启动静态服务器：
+
+```sh
+python3 -m http.server 8765 --directory examples/visual_compare
+```
+
+在另一个终端运行直接比较命令：
+
+```sh
+uv run browser-pilot screenshot-compare urls \
+  http://127.0.0.1:8765/ http://127.0.0.1:8765/v2.html \
+  --out results/page-change/url-report --viewport 960x640 --launch
+```
+
+`urls` 默认截取整页；添加 `--first-screen` 可只截首屏。需要登录时可传入 `--profile`，`--headed` 会显示浏览器窗口，`--timeout` 可调整每个页面的加载和截图时限。该命令按像素比较，动画、时间戳、随机推荐内容或远程内容的变化也可能被标红并计入变化像素，变化比例不表示语义或严重程度。测试时可固定数据并停用动画，或等页面内容稳定后再采集，以减少无关差异。
+
 拍摄需要登录的网页时，先在目标配置中登录，并在两次截图时指定相同的配置目录：
 
 ```sh
@@ -498,7 +514,7 @@ uv run browser-pilot screenshot-compare compare \
 uv run python scripts/smoke_screenshot_compare.py
 ```
 
-烟测结果保存在 `results/screenshot-compare-smoke/`。运行 `uv run browser-pilot screenshot-compare --help` 可查看子命令参数。该命令对比截图像素，显示可见差异，不会判断变化的语义。
+烟测结果保存在 `results/screenshot-compare-smoke/`。运行 `uv run browser-pilot screenshot-compare --help` 可查看子命令参数。
 
 ## 截取网页并标注重点区域
 

@@ -604,6 +604,47 @@ def build_parser() -> argparse.ArgumentParser:
         "--launch", action="store_true", help="在浏览器中打开生成的对比报告"
     )
 
+    screenshot_compare_urls = screenshot_compare_commands.add_parser(
+        "urls", help="直接截取两个网址并生成视觉差异报告"
+    )
+    screenshot_compare_urls.add_argument(
+        "before_url", metavar="前一版本网址", help="页面改动前的网址"
+    )
+    screenshot_compare_urls.add_argument(
+        "after_url", metavar="后一版本网址", help="页面改动后的网址"
+    )
+    screenshot_compare_urls.add_argument(
+        "--out", type=Path, required=True, metavar="结果目录",
+        help="前后截图、差异图和离线报告的输出目录",
+    )
+    screenshot_compare_urls.add_argument(
+        "--viewport", type=_parse_viewport, default=(1280, 800), metavar="宽x高",
+        help="两个网页使用相同的浏览器视口尺寸（默认：1280x800）",
+    )
+    screenshot_capture = screenshot_compare_urls.add_mutually_exclusive_group()
+    screenshot_capture.add_argument(
+        "--full-page", dest="full_page", action="store_true", default=True,
+        help="截取整个网页（默认）",
+    )
+    screenshot_capture.add_argument(
+        "--first-screen", dest="full_page", action="store_false",
+        help="仅截取视口内的首屏",
+    )
+    screenshot_compare_urls.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+    screenshot_compare_urls.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每个网页的最长加载和截图时限（默认：30000）",
+    )
+    screenshot_compare_urls.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口并沿用登录状态"
+    )
+    screenshot_compare_urls.add_argument(
+        "--launch", action="store_true", help="在浏览器中打开生成的对比报告"
+    )
+
     annotated_capture = commands.add_parser(
         "annotated-capture",
         help="截取网页并添加框选、箭头和文字标注",
@@ -1235,7 +1276,23 @@ def main() -> int:
                 print(f"截图尺寸：{result['dimensions'][0]}x{result['dimensions'][1]}")
                 return 0
 
-            result = compare_screenshots(args.before, args.after, args.out)
+            if args.screenshot_compare_command == "urls":
+                from .screenshot_compare import compare_urls
+
+                result = compare_urls(
+                    args.before_url,
+                    args.after_url,
+                    args.out,
+                    profile=args.profile,
+                    headed=args.headed,
+                    viewport=args.viewport,
+                    full_page=args.full_page,
+                    timeout=args.timeout,
+                )
+                print(f"前一版本网页：{args.before_url}")
+                print(f"后一版本网页：{args.after_url}")
+            else:
+                result = compare_screenshots(args.before, args.after, args.out)
             report = Path(result["report"]).expanduser().resolve()
             print(
                 f"差异图：{Path(result['diff']).expanduser().resolve()}\n"

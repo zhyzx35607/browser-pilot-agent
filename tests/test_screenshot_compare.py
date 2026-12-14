@@ -3,7 +3,11 @@ from pathlib import Path
 
 from PIL import Image
 
-from browser_pilot.screenshot_compare import capture_screenshot, compare_screenshots
+from browser_pilot.screenshot_compare import (
+    capture_screenshot,
+    compare_screenshots,
+    compare_urls,
+)
 
 
 def test_local_page_screenshots_create_openable_comparison_artifacts(tmp_path: Path) -> None:
@@ -71,3 +75,51 @@ def test_crossed_dimensions_do_not_mark_uncovered_corner(tmp_path: Path) -> None
         assert result["dimension_changed"] is True
         with Image.open(result["diff"]) as diff:
             assert diff.getpixel((3, 3)) != (255, 0, 0)
+
+
+def test_compare_urls_captures_both_pages_and_publishes_artifacts(
+    tmp_path: Path,
+) -> None:
+    before_page = tmp_path / "before.html"
+    after_page = tmp_path / "after.html"
+    before_page.write_text(
+        "<title>Before</title><style>body{background:#165dd0}</style>",
+        encoding="utf-8",
+    )
+    after_page.write_text(
+        "<title>After</title><style>body{background:#c03535}</style>",
+        encoding="utf-8",
+    )
+    output = tmp_path / "comparison"
+
+    result = compare_urls(
+        before_page.as_uri(),
+        after_page.as_uri(),
+        output,
+        profile=tmp_path / "browser-profile",
+        viewport=(160, 120),
+    )
+
+    assert result["before_capture"]["title"] == "Before"
+    assert result["after_capture"]["title"] == "After"
+    assert result["before_capture"]["screenshot"] == output / "before.png"
+    assert result["after_capture"]["screenshot"] == output / "after.png"
+    assert result["changed_pixels"] > 0
+    for artifact in (
+        "before.png",
+        "after.png",
+        "diff.png",
+        "side-by-side.png",
+        "report.html",
+        "manifest.json",
+    ):
+        assert (output / artifact).is_file()
+    assert {path.name for path in output.iterdir()} == {
+        "before.png",
+        "after.png",
+        "diff.png",
+        "side-by-side.png",
+        "report.html",
+        "manifest.json",
+    }
+    assert not list(output.glob(".screenshot-compare-*"))
