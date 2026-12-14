@@ -1,4 +1,4 @@
-"""用真实 Chromium 验证分页表格预览、停止条件与 CSV 导出。"""
+"""用真实 Chromium 验证表格选择、CDP 当前页和 CSV 导出。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,11 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = PROJECT_ROOT / "examples" / "table_export"
@@ -224,6 +227,177 @@ def check_preview(result: subprocess.CompletedProcess[str]) -> None:
         raise AssertionError("确认提示应出现在表格预览之后")
 
 
+def check_current_page_choice(base_url: str, output_dir: Path) -> None:
+    profile_path = output_dir / "profile-cdp"
+    active_port_path = profile_path / "DevToolsActivePort"
+    output_path = output_dir / "当前页.csv"
+    first_page_url = f"{base_url}/page-choice.html"
+    browser_process: subprocess.Popen[bytes] | None = None
+
+    with (
+        sync_playwright() as playwright,
+        (output_dir / "chromium-cdp.log").open("w") as log,
+    ):
+        try:
+            browser_process = subprocess.Popen(
+                [
+                    playwright.chromium.executable_path,
+                    "--headless=new",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--no-first-run",
+                    "--remote-debugging-port=0",
+                    "--remote-debugging-address=127.0.0.1",
+                    f"--user-data-dir={profile_path}",
+                    "about:blank",
+                ],
+                stdout=log,
+                stderr=log,
+            )
+            deadline = time.monotonic() + 15
+            while not active_port_path.exists():
+                if browser_process.poll() is not None:
+                    raise AssertionError("CDP Chromium 提前退出")
+                if time.monotonic() >= deadline:
+                    raise AssertionError("CDP Chromium 调试端口启动超时")
+                time.sleep(0.1)
+
+            port = active_port_path.read_text(encoding="utf-8").splitlines()[0]
+            endpoint = f"http://127.0.0.1:{port}"
+            inspector = playwright.chromium.connect_over_cdp(endpoint, timeout=10_000)
+            page = inspector.contexts[0].pages[0]
+            page.goto(first_page_url)
+            original_dom = page.content()
+            original_url = page.url
+
+            environment = os.environ.copy()
+            environment["UV_PROJECT_ENVIRONMENT"] = str(
+                Path(tempfile.gettempdir()) / "venv"
+            )
+            result = subprocess.run(
+                [
+                    "uv",
+                    "run",
+                    "--offline",
+                    "--no-sync",
+                    "--project",
+                    str(PROJECT_ROOT),
+                    "browser-pilot",
+                    "table-export",
+                    "--cdp-url",
+                    endpoint,
+                    "--out",
+                    str(output_path),
+                ],
+                cwd=PROJECT_ROOT,
+                check=False,
+                input="2\n\n",
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=environment,
+                timeout=60,
+            )
+            if result.returncode:
+                raise AssertionError(
+                    "当前 Chromium 页面表格选择失败\n"
+                    f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
+                )
+            expected_headers = [
+                "商品",
+                "订单信息 / 订单编号",
+                "订单信息 / 实付金额（元）",
+                "配送信息 / 收件人",
+                "配送信息 / 地址与备注",
+                "来源页",
+            ]
+            for expected in (
+                "可见表格：",
+                "1. 仓库概览（固定表）",
+                "2. 订单明细（第 1 页）",
+                "表格预览：订单明细（第 1 页）（#orders-table）",
+                "表头：商品 | 订单信息 / 订单编号 | "
+                "订单信息 / 实付金额（元） | 配送信息 / 收件人 | "
+                "配送信息 / 地址与备注",
+                "示例行 1：桂花乌龙茶 | ORD-CN-101 | 128.00 | 林晓 | "
+                "杭州市西湖区\n文三路 18 号",
+                "按 Enter 确认导出",
+            ):
+                if expected not in result.stdout:
+                    raise AssertionError(
+                        f"CDP 表格选择输出缺少 {expected!r}：\n{result.stdout}"
+                    )
+            if not (
+                result.stdout.index("表格预览：")
+                < result.stdout.index("按 Enter 确认导出")
+            ):
+                raise AssertionError("CDP 导出确认必须出现在所选订单表预览之后")
+
+            headers, rows = read_csv_rows(output_path)
+            if headers != expected_headers:
+                raise AssertionError(f"CDP CSV 合并表头不正确：{headers!r}")
+            expected_order_rows = [
+                [
+                    "桂花乌龙茶",
+                    "ORD-CN-101",
+                    "128.00",
+                    "林晓",
+                    "杭州市西湖区\n文三路 18 号",
+                ],
+                [
+                    "青梅蜜饯, 组合装",
+                    "ORD-CN-102",
+                    "56.50",
+                    "周宁",
+                    "礼盒, 请轻放\n送达后短信通知",
+                ],
+            ]
+            actual_order_rows = [
+                [row[column] for column in expected_headers[:-1]] for row in rows
+            ]
+            if actual_order_rows != expected_order_rows:
+                raise AssertionError(
+                    "CDP CSV 中文、逗号、换行或订单内容不正确："
+                    f"{actual_order_rows!r}"
+                )
+            if any(row["来源页"] != first_page_url for row in rows):
+                raise AssertionError("CDP CSV 来源页应均为当前已打开第一页")
+            identifiers = {value for row in rows for value in row.values()}
+            if not {"ORD-CN-101", "ORD-CN-102"}.issubset(identifiers):
+                raise AssertionError(f"当前页 CSV 缺少订单：{identifiers!r}")
+            if {"ORD-CN-103", "ORD-CN-104"} & identifiers:
+                raise AssertionError(f"CSV 包含尚未加载的下一页订单：{identifiers!r}")
+            if "杭州仓" in identifiers:
+                raise AssertionError("CSV 导出了未选择的仓库概览表")
+            csv_text = output_path.read_bytes().decode("utf-8")
+            for expected in (
+                '"青梅蜜饯, 组合装"',
+                '"礼盒, 请轻放\n送达后短信通知"',
+                '"杭州市西湖区\n文三路 18 号"',
+            ):
+                if expected not in csv_text:
+                    raise AssertionError(f"UTF-8 CSV 未按规则保存 {expected!r}")
+            if page.is_closed() or page.url != original_url:
+                raise AssertionError("导出后 Chromium 未保留在原始第一页")
+            if page.content() != original_dom:
+                raise AssertionError("导出前后源页面 DOM 不一致")
+            visible_orders = page.locator("#orders-table tbody").inner_text()
+            if "ORD-CN-101" not in visible_orders or "ORD-CN-102" not in visible_orders:
+                raise AssertionError("导出后浏览器当前页内容发生变化")
+            if "ORD-CN-103" in visible_orders or "ORD-CN-104" in visible_orders:
+                raise AssertionError("浏览器在导出时加载了尚未打开的下一页")
+            if browser_process.poll() is not None:
+                raise AssertionError("导出命令关闭了外部 Chromium")
+        finally:
+            if browser_process is not None and browser_process.poll() is None:
+                browser_process.terminate()
+                try:
+                    browser_process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    browser_process.kill()
+                    browser_process.wait(timeout=5)
+
+
 def main() -> int:
     handler = functools.partial(QuietRequestHandler, directory=str(FIXTURE_ROOT))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -234,6 +408,8 @@ def main() -> int:
         with tempfile.TemporaryDirectory(prefix="browser-pilot-table-export-") as temp_dir:
             output_dir = Path(temp_dir)
             SUBMITTED_REQUESTS.clear()
+
+            check_current_page_choice(base_url, output_dir)
 
             # 完整三页：通过真实 Chromium 点击两次“下一页”，并核对所有 CSV 字段。
             output_path = output_dir / "完整.csv"
