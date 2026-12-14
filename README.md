@@ -9,8 +9,8 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 使用现有 Chromium 登录会话将网页完整打印为 PDF 阅读稿，附带页面标题和来源网址，便于阅读与分享。
 - 批量打开多个网页并截取整页或指定 CSS 元素，生成带缩略图、页面标题、来源网址和采集时间的 HTML/PDF 证据包。
-- 通过 `table-export` 预览指定的 HTML 表格，只点击明确指定的“下一页”控件，并将分页结果导出为 CSV。
-- 保留列顺序、中文、多行内容和空单元格，正确转义逗号与引号；每行记录来源页，摘要说明采集页数、行数和停止原因。
+- 通过 `table-export` 预览网页中已加载的 HTML 表格，可从当前 Chromium 页面交互选择，也可用 CSS 选择器指定，并导出 CSV。
+- 只读取当前已加载的表格内容；分页时仅点击明确指定的“下一页”控件。保留列顺序、中文、多行内容和空单元格，正确转义逗号与引号。
 - 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
 - 使用现有 Chromium 会话检查当前网页的常见可访问性问题，按严重程度展示元素定位信息，并导出 HTML、CSV 或 JSON 报告。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
@@ -45,7 +45,7 @@ uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_table_export.py
 ```
 
-烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出分页表格”。
+烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出网页表格为 CSV”。
 
 也可以通过本地示例网页和真实 Chromium 一键验证截图标注、PNG 保存与原图留存：
 
@@ -631,27 +631,44 @@ uv run browser-pilot read-pack https://example.com/article \
   --out results/reading-pack
 ```
 
-## 导出分页表格
+## 导出网页表格为 CSV
 
-将有权访问的网页地址、HTML 表格选择器、明确的下一页按钮选择器和最大页数传给 `table-export`。命令先显示表头与首批记录预览，按 Enter 确认后开始翻页，输入 n 可取消。它复用 Browser Pilot 的 Playwright 持久化会话；需要登录时可传入 `--profile` 或设置 `BROWSER_PILOT_PROFILE`。
+`table-export` 可打开指定网页，也可通过 `--cdp-url` 连接已启动并开放 CDP 调试端口的 Chromium，处理其中当前页面的表格。省略网页地址并使用 `--cdp-url` 时，可直接从当前 Chromium 页面开始；省略 `--table-selector` 后，命令会列出页面中的 HTML 表格供交互选择。也可以继续用 `--table-selector`（兼容别名 `--selector`）传 CSS 选择器指定唯一表格。
 
-命令只读取所选的 HTML `<table>`，并且只点击明确指定的下一页控件，不会自动遍历链接或触发提交等操作。本地三页示例站的完整运行步骤见 [`examples/table_export/README.md`](examples/table_export/README.md)。
+选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出，输入 `n` 取消。默认只导出该页面当前已加载并呈现的表格数据，不会滚动页面寻找更多行、调用网站接口或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
 
-安装后的 `browser-pilot` 命令入口由 `pyproject.toml` 的 `[project.scripts]` 指向 `browser_pilot.cli:main`，`table-export` 子命令在该 CLI 中注册并分派。安装项目后可通过真实命令检查参数：
+CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
+
+连接当前 Chromium 时，传入浏览器的 CDP 地址，例如：
+
+```sh
+uv run browser-pilot table-export \
+  --cdp-url http://127.0.0.1:9222 \
+  --out orders.csv
+```
+
+如需直接从网页打开并按选择器选表：
+
+```sh
+uv run browser-pilot table-export https://example.com/orders \
+  --table-selector "table.orders" --out orders.csv
+```
+
+若要翻页，可再指定下一页控件和最大页数：
+
+```sh
+uv run browser-pilot table-export https://example.com/orders \
+  --table-selector "table.orders" --next-selector "button.next" \
+  --max-pages 3 --out orders.csv
+```
+
+登录页面可使用已登录的当前 Chromium 会话与 `--cdp-url`；也可复用 Browser Pilot 的持久化会话，通过 `--profile` 指定配置目录或设置 `BROWSER_PILOT_PROFILE`。
+
+本地三页示例站的完整运行步骤见 [`examples/table_export/README.md`](examples/table_export/README.md)。先查看真实 CLI 参数：
 
 ```sh
 uv run browser-pilot table-export --help
 ```
-
-```sh
-uv run browser-pilot table-export https://example.com/orders \
-  --table-selector "table.orders" \
-  --next-selector "button.next" \
-  --max-pages 3 \
-  --out orders.csv
-```
-
-`--max-pages` 包含起始页，默认只采集当前页。多页采集必须提供 `--next-selector`。采集在达到页数上限、下一页按钮不可用或表格内容重复时停止。如果后续页表头与第一页不一致，命令会报错。CSV 保留表格列的原有顺序，并正确处理中文、空单元格、逗号、引号和单元格内换行，末尾追加“来源页”列。输出文件旁会生成同名 `.summary.md` 摘要，记录实际页数、行数、每页来源网址及行数和停止原因。输出文件须使用 `.csv` 扩展名。
 
 在一个终端启动仓库附带的三页中文示例站（表格共 7 条记录，含中文、引号、换行和空单元格）：
 
@@ -667,7 +684,7 @@ uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
   --max-pages 10 --out orders.csv
 ```
 
-确认提示出现后按 Enter 开始采集。正常结果为 7 条记录；`orders.csv` 保存表格和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
+确认表格预览后按 Enter 开始采集。正常结果为 7 条记录；`orders.csv` 保存表头、表格内容和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
 
 默认最多采集一页。如需登录后访问页面，可先用 `--headed` 打开浏览器完成登录，并使用相同的持久化配置目录；用 `--profile` 指定目录，或设置 `BROWSER_PILOT_PROFILE` 环境变量：
 
@@ -682,6 +699,8 @@ uv run browser-pilot table-export https://example.com/orders \
 ```sh
 uv run python scripts/smoke_table_export.py
 ```
+
+烟测会验证预览、CSV 表头与特殊字符、三页导出、单页上限、末页禁用控件、重复页保护、异步加载，以及不会误点表单提交按钮。
 
 ## 录制并重放网页操作
 
