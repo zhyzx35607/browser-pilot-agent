@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -178,6 +179,7 @@ def run_recipe(
     storage_state_file: str | Path | None = None,
     profile: str | Path | None = None,
     params: dict[str, Any] | None = None,
+    rerun_command: str | None = None,
 ) -> dict[str, Any]:
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
     recipe = load_recipe(recipe_path)
@@ -240,12 +242,15 @@ def run_recipe(
                 page = context.new_page()
                 failure_step = None
                 failure_action = None
+                failure_target = None
                 try:
                     for index, step in enumerate(recipe["steps"], start=1):
                         action, raw_config = next(iter(step.items()))
                         failure_step = index
                         failure_action = action
+                        failure_target = _failure_target(action, raw_config)
                         config = _substitute_params(raw_config, params or {}, index)
+                        failure_target = _failure_target(action, config)
                         if action == "navigate":
                             original_target = str(config.get("url", ""))
                             target = original_target
@@ -254,6 +259,7 @@ def run_recipe(
                             target = _substitute_url(target, url)
                             if url and first_navigation and "{{url}}" not in original_target:
                                 target = url
+                            failure_target = target
                             page.goto(target, wait_until=str(config.get("wait_until", "load")))
                             first_navigation = False
                             current_url = page.url
@@ -363,17 +369,45 @@ def run_recipe(
                         screenshot_path.parent.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(screenshot_path), full_page=True)
                 except Exception as exc:
-                    _write_failure_evidence(
-                        page,
-                        output_dir,
-                        recipe_name,
-                        current_url,
-                        failure_step,
-                        failure_action,
-                        exc,
-                        step_reports,
-                        completed_actions,
-                    )
+                    exc.failure_recipe_name = recipe_name
+                    exc.failure_step = failure_step
+                    exc.failure_action = failure_action
+                    exc.failure_target = failure_target
+                    try:
+                        suggested_rerun = rerun_command or _suggest_rerun_command(
+                            recipe_path,
+                            out,
+                            url,
+                            headed,
+                            output_file,
+                            session,
+                            storage_state_file,
+                            profile,
+                            params,
+                        )
+                        suggested_rerun, redacted_params = _redact_rerun_command(
+                            suggested_rerun
+                        )
+                        exc.failure_rerun_command = suggested_rerun
+                        report_path, screenshot_path = _write_failure_evidence(
+                            page,
+                            output_dir,
+                            recipe_name,
+                            recipe_path,
+                            current_url,
+                            failure_step,
+                            failure_action,
+                            failure_target,
+                            exc,
+                            step_reports,
+                            completed_actions,
+                            suggested_rerun,
+                            redacted_params,
+                        )
+                        exc.failure_report_path = report_path
+                        exc.failure_screenshot_path = screenshot_path
+                    except Exception:
+                        pass
                     raise
             finally:
                 context.close()
@@ -700,13 +734,17 @@ def _write_failure_evidence(
     page: Page,
     output_dir: Path,
     recipe_name: str,
+    recipe_path: str | Path,
     current_url: str,
     failed_step: int | None,
     failed_action: str | None,
+    failed_target: str | None,
     error: Exception,
     completed_steps: list[str],
     completed_actions: list[str],
-) -> None:
+    rerun_command: str,
+    redacted_params: bool = False,
+) -> tuple[Path | None, Path | None]:
     screenshot_path = output_dir / "failure.png"
     screenshot_saved = False
     page_url = current_url
@@ -723,37 +761,184 @@ def _write_failure_evidence(
         except OSError:
             pass
 
-    failed_step_description = (
-        f"step {failed_step} ({failed_action})"
-        if failed_step is not None
-        else "before the first step"
-    )
     lines = [
-        f"# Browser Pilot run: {recipe_name}",
+        f"# 配方执行失败：{recipe_name}",
         "",
-        "- Status: failed",
-        f"- Page: {page_url or '(not navigated)'}",
-        f"- Failed step: {failed_step_description}",
-        f"- Error: {type(error).__name__}: {error}",
+        "- 状态：失败",
+        f"- 配方名称：{recipe_name}",
+        "- 配方文件：" + str(recipe_path),
+        f"- 当前网址：{page_url or '（尚未打开网页）'}",
+        f"- 失败步骤：第 {failed_step} 步（{_failure_action_label(failed_action or '')}）"
+        if failed_step is not None
+        else "- 失败步骤：启动或首步之前",
+        f"- 失败目标：{failed_target or '（未识别）'}",
+        f"- 原始错误：{error}",
+        f"- 失败截图：{screenshot_path if screenshot_saved else '（截图未能保存）'}",
         "",
-        "## Completed steps",
+        "## 修正后手动重新运行",
+        "",
+        "请先修正配方并确认已完成步骤的影响，再执行以下命令；程序不会自动重放可能提交数据的步骤。",
         "",
         *(
-            f"- {action}: {step}"
+            ["以下敏感参数值已隐藏，请在重试前将 `REPLACE_ME` 替换为实际值。", ""]
+            if redacted_params
+            else []
+        ),
+        "```sh",
+        rerun_command,
+        "```",
+        "",
+        "## 已完成步骤",
+        "",
+        *(
+            f"- 第 {step.split('.', 1)[0]} 步（{_failure_action_label(action)}）："
+            f"{_failure_step_description(action, step)}"
             for action, step in zip(completed_actions, completed_steps)
         ),
         "",
     ]
     if screenshot_saved:
-        lines.extend(
-            ["## Failure screenshot", "", "![Failure screenshot](failure.png)", ""]
-        )
+        lines.extend(["![失败现场截图](failure.png)", ""])
     try:
-        (output_dir / "failure.report.md").write_text(
-            "\n".join(lines), encoding="utf-8"
-        )
+        report_path = output_dir / "failure.report.md"
+        report_path.write_text("\n".join(lines), encoding="utf-8")
     except OSError:
-        pass
+        report_path = None
+    return report_path, screenshot_path if screenshot_saved else None
+
+
+def _failure_action_label(action: str) -> str:
+    return {
+        "navigate": "导航",
+        "fill": "填写",
+        "select": "选择",
+        "click": "点击",
+        "wait-for": "等待",
+        "assert": "断言",
+        "extract": "提取",
+        "extract-table": "提取表格",
+        "screenshot": "截图",
+    }.get(action, action)
+
+
+def _failure_step_description(action: str, step: str) -> str:
+    _, _, detail = step.partition(". ")
+    if action == "navigate":
+        return detail.replace("Navigated to ", "已导航至 ", 1)
+    if action == "fill":
+        return detail.replace("Filled ", "已填写元素 ", 1)
+    if action == "select":
+        _, separator, selector = detail.rpartition(" in ")
+        return f"已在元素 {selector} 中选择选项" if separator else "已完成选项选择"
+    if action == "click":
+        return detail.replace("Clicked ", "已点击元素 ", 1)
+    if action == "wait-for":
+        prefix = "Waited for "
+        if detail.startswith(prefix):
+            selector, separator, state = detail[len(prefix):].rpartition(" (")
+            if separator and state.endswith(")"):
+                state = state[:-1]
+                state_label = {
+                    "attached": "已挂载",
+                    "detached": "已卸载",
+                    "visible": "可见",
+                    "hidden": "隐藏",
+                }.get(state, state)
+                return f"已等待元素 {selector}，直至其状态为“{state_label}”"
+        return "已完成等待操作"
+    if action == "assert":
+        return "已通过断言"
+    if action == "extract":
+        match = re.match(r"Extracted (\d+) rows as (.+)", detail)
+        if match:
+            return f"已提取 {match.group(1)} 行，格式为 {match.group(2)}"
+        return "已完成数据提取"
+    if action == "extract-table":
+        match = re.match(
+            r"Extracted (\d+) rows from (\d+) page\(s\), skipped (\d+) empty rows",
+            detail,
+        )
+        if match:
+            rows, pages, skipped = match.groups()
+            return f"已从 {pages} 个页面提取 {rows} 行，跳过 {skipped} 行空记录"
+        return "已完成表格提取"
+    if action == "screenshot":
+        return detail.replace("Saved screenshot ", "已保存截图：", 1)
+    return "操作已完成"
+
+
+def _redact_rerun_command(command: str) -> tuple[str, bool]:
+    try:
+        arguments = shlex.split(command)
+    except ValueError:
+        return command, False
+
+    redacted = False
+    index = 0
+    while index < len(arguments):
+        if arguments[index] == "--param" and index + 1 < len(arguments):
+            arguments[index + 1], was_redacted = _redact_param_argument(
+                arguments[index + 1]
+            )
+            redacted = redacted or was_redacted
+            index += 2
+            continue
+        if arguments[index].startswith("--param="):
+            parameter = arguments[index][len("--param="):]
+            arguments[index] = "--param=" + _redact_param_argument(parameter)[0]
+            redacted = redacted or _redact_param_argument(parameter)[1]
+        index += 1
+    return shlex.join(arguments), redacted
+
+
+def _redact_param_argument(argument: str) -> tuple[str, bool]:
+    name, separator, _ = argument.partition("=")
+    if separator and re.search(
+        r"password|passwd|secret|token|api[_-]?key|access[_-]?key|auth|credential|cookie",
+        name,
+        re.IGNORECASE,
+    ):
+        return f"{name}=REPLACE_ME", True
+    return argument, False
+
+
+def _failure_target(action: str, config: dict[str, Any]) -> str:
+    if action == "navigate":
+        return str(config.get("url") or "")
+    if "selector" in config:
+        return str(config["selector"])
+    if action == "screenshot":
+        return str(config.get("name") or "当前页面")
+    return "当前页面"
+
+
+def _suggest_rerun_command(
+    recipe_path: str | Path,
+    out: str | Path,
+    url: str | None,
+    headed: bool,
+    output_file: str | Path | None,
+    session: str | None,
+    storage_state_file: str | Path | None,
+    profile: str | Path | None,
+    params: dict[str, Any] | None,
+) -> str:
+    command = ["browser-pilot", "recipe", "replay", str(recipe_path), "--out", str(out)]
+    if url is not None:
+        command.extend(["--url", url])
+    if session is not None:
+        command.extend(["--session", session])
+    if storage_state_file is not None:
+        command.extend(["--storage-state", str(storage_state_file)])
+    if profile is not None:
+        command.extend(["--profile", str(profile)])
+    for name, value in (params or {}).items():
+        command.extend(["--param", f"{name}={value}"])
+    if output_file is not None:
+        command.extend(["--export", str(output_file)])
+    if headed:
+        command.append("--headed")
+    return shlex.join(command)
 
 
 def _write_report(

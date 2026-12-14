@@ -861,7 +861,44 @@ uv run browser-pilot recipe replay recipes/products.yaml \
   --out results/products-run
 ```
 
-重放失败时，在 `--out` 目录查看 `failure.report.md` 和 `failure.png`。报告会列出失败步骤和已经完成的步骤。修正选择器、等待条件或输入值后，重新执行 `recipe validate`，再执行 `recipe replay`。
+执行失败时，终端会显示配方名称、步骤序号、操作目标、原始错误，以及本地现场报告和截图路径。程序不会自动重放已完成的步骤；修正后手动重新运行前，请先确认先前的点击或提交是否已生效，避免重复提交。
+
+可从仓库根目录运行下面的离线示例，观察过期断言如何失败，再重放修正版。页面使用本地 `file://` 地址，无需启动 HTTP 服务：
+
+```sh
+PAGE="file://$(pwd)/examples/recipe-failure/index.html"
+OUT="${TMPDIR:-/tmp}/browser-pilot-recipe-failure"
+
+if uv run browser-pilot recipe replay examples/recipe-failure/outdated.yaml \
+  --url "$PAGE" --out "$OUT/outdated"; then
+  echo "预期过期配方失败，但它运行成功了。" >&2
+  exit 1
+else
+  status=$?
+  if [ "$status" -ne 2 ]; then
+    echo "过期配方以意外状态码 $status 退出。" >&2
+    exit "$status"
+  fi
+fi
+```
+
+过期配方预期以状态码 `2` 失败。打开 `$OUT/outdated/failure.report.md` 查看失败步骤和已完成步骤；本例应在第 2 步（断言）因按钮文案已更新而失败。报告链接到 `$OUT/outdated/failure.png`，可查看失败时的页面状态。截图保存在本机，可能包含个人信息、登录后页面内容或表单数据；分享或提交前请先检查，必要时遮盖敏感信息。确认失败原因后，校验并重放修正版：
+
+```sh
+uv run browser-pilot recipe validate examples/recipe-failure/corrected.yaml
+uv run browser-pilot recipe replay examples/recipe-failure/corrected.yaml \
+  --url "$PAGE" --out "$OUT/corrected"
+```
+
+修正版预期以状态码 `0` 完成，成功报告位于 `$OUT/corrected/report.md`。以上命令均从仓库根目录运行，产物保存在 `${TMPDIR:-/tmp}/browser-pilot-recipe-failure`。
+
+也可以运行自动检查，让程序启动本地示例站点，并通过真实 Chromium 验证失败现场和修正后的页面结果：
+
+```sh
+uv run python scripts/smoke_recipe_failure_scene.py
+```
+
+检查产物保存在临时目录，退出后会自动清理；手动运行上面的命令则保留产物，方便查看报告和截图。
 
 使用 `edit` 从网页表格创建可重复运行的 YAML 配方：
 

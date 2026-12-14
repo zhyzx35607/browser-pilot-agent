@@ -1,0 +1,7 @@
+name: 番茄罗勒汤-过期配方
+steps:
+  - navigate:
+      url: "{{url}}"
+  - assert:
+      selector: "#open-recipe"
+      text: "立即开始烹饪"

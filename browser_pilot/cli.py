@@ -14,7 +14,13 @@ import yaml
 from playwright.sync_api import Error as PlaywrightError
 
 from .form_templates import cli as form_templates_cli
-from .runner import RecipeError, load_recipe, run_recipe
+from .runner import (
+    RecipeError,
+    _failure_action_label,
+    _failure_step_description,
+    load_recipe,
+    run_recipe,
+)
 
 
 class ChineseHelpFormatter(argparse.HelpFormatter):
@@ -1196,6 +1202,7 @@ def main() -> int:
                 session=args.session,
                 storage_state_file=args.storage_state,
                 profile=args.profile,
+                rerun_command=_current_rerun_command(),
             )
         elif args.command == "extract":
             output_file = args.out.expanduser().resolve()
@@ -1208,6 +1215,7 @@ def main() -> int:
                 session=args.session,
                 storage_state_file=args.storage_state,
                 profile=args.profile,
+                rerun_command=_current_rerun_command(),
             )
         elif args.command == "edit":
             from .table_editor import create_table_recipe
@@ -1838,7 +1846,37 @@ def main() -> int:
         ValueError,
         OSError,
     ) as exc:
-        print(f"browser-pilot 错误：{exc}", file=sys.stderr)
+        recipe_name = getattr(exc, "failure_recipe_name", None)
+        if recipe_name is None:
+            print(f"browser-pilot 错误：{exc}", file=sys.stderr)
+        else:
+            print(f"配方执行失败：{recipe_name}", file=sys.stderr)
+            failed_step = getattr(exc, "failure_step", None)
+            failed_action = getattr(exc, "failure_action", None)
+            if failed_step is None:
+                print("失败位置：启动或首步之前", file=sys.stderr)
+            else:
+                action_label = _failure_action_label(str(failed_action or ""))
+                print(f"失败步骤：第 {failed_step} 步（{action_label}）", file=sys.stderr)
+            print(
+                f"失败目标：{getattr(exc, 'failure_target', None) or '（未识别）'}",
+                file=sys.stderr,
+            )
+            print(f"原始错误：{exc}", file=sys.stderr)
+        report_path = getattr(exc, "failure_report_path", None)
+        if report_path is not None:
+            print(f"失败现场报告：{report_path}", file=sys.stderr)
+        elif recipe_name is not None:
+            print("失败现场报告未能保存。", file=sys.stderr)
+        screenshot_path = getattr(exc, "failure_screenshot_path", None)
+        if screenshot_path is not None:
+            print(f"失败现场截图：{screenshot_path}", file=sys.stderr)
+        elif recipe_name is not None:
+            print("失败现场截图未能保存；请查看报告中的说明。", file=sys.stderr)
+        rerun_command = getattr(exc, "failure_rerun_command", None)
+        if rerun_command is not None:
+            print("可手动执行以下脱敏命令重试（不会自动执行）：", file=sys.stderr)
+            print(rerun_command, file=sys.stderr)
         return 2
 
 
@@ -1957,6 +1995,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
                 headed=args.headed,
                 session=args.session,
                 storage_state_file=args.storage_state,
+                rerun_command=_current_rerun_command(),
             )
         else:
             result = run_recipe(
@@ -1970,6 +2009,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
                 session=args.session,
                 storage_state_file=args.storage_state,
                 profile=args.profile,
+                rerun_command=_current_rerun_command(),
             )
         _print_named_recipe_result(result)
         return 0
@@ -1987,6 +2027,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             session=args.session,
             storage_state_file=args.storage_state,
             profile=args.profile,
+            rerun_command=_current_rerun_command(),
         )
         _print_named_recipe_result(result)
         return 0
@@ -2060,7 +2101,14 @@ def _resolve_recipe_target(target: str, store: object) -> Path:
 def _print_named_recipe_result(result: dict[str, object]) -> None:
     print(f"任务配方已完成：{result['recipe']}")
     for step in result.get("step_results", []):
-        print(f"{step['step']}. {step['result']}")
+        step_number = step["step"]
+        action = str(step["action"])
+        detail = _failure_step_description(
+            action, f"{step_number}. {step['result']}"
+        )
+        print(
+            f"第 {step_number} 步（{_failure_action_label(action)}）：{detail}"
+        )
     if result.get("extracted"):
         print("提取结果：")
         print(json.dumps(result["extracted"], ensure_ascii=False, indent=2))
@@ -2075,6 +2123,10 @@ def _parse_recipe_params(values: list[str]) -> dict[str, str]:
             raise ValueError(f"参数格式须为 键=值：{value}")
         params[name.strip()] = content
     return params
+
+
+def _current_rerun_command() -> str:
+    return shlex.join(["browser-pilot", *sys.argv[1:]])
 
 
 def _apply_recipe_edits(recipe: dict[str, object], edits: list[str]) -> None:
