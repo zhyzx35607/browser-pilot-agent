@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Serve the local accessibility fixture and verify real CLI HTML/CSV reports."""
+"""启动本地无障碍示例页，并验证 CLI 生成的 HTML/CSV 报告。"""
 
 from __future__ import annotations
 
 import argparse
 import csv
-import shutil
+import html
+import os
 import socket
 import subprocess
 import sys
@@ -23,16 +24,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--out", type=Path,
-        default=Path("results/accessibility-review-smoke/report.html"),
+        default=Path(os.environ.get("TMPDIR", tempfile.gettempdir()))
+        / "browser-pilot-accessibility-report-smoke/report.html",
         help="HTML 报告输出路径（同时生成 CSV）",
     )
     args = parser.parse_args()
 
-    cli = shutil.which("browser-pilot")
-    if cli:
-        cli_prefix = [cli]
-    else:
-        cli_prefix = [sys.executable, "-m", "browser_pilot.cli"]
+    cli_prefix = [sys.executable, "-m", "browser_pilot.cli"]
 
     output = args.out.expanduser()
     if not output.is_absolute():
@@ -73,18 +71,11 @@ def main() -> int:
                 f"{base_url}/fixture.html", "--severity", "all",
                 "--out", str(output), "--profile", profile,
             ]
-            result = None
-            for command_name in ("accessibility-report", "accessibility-review"):
-                result = subprocess.run(
-                    cli_prefix + [command_name, *command_args],
-                    cwd=ROOT, capture_output=True, text=True,
-                )
-                if result.returncode == 0:
-                    break
-                if command_name != "accessibility-report" or "invalid choice" not in result.stderr:
-                    result.check_returncode()
-            else:
-                result.check_returncode()
+            result = subprocess.run(
+                cli_prefix + ["accessibility-report", *command_args],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            result.check_returncode()
 
         if not html_path.is_file() or html_path.stat().st_size == 0:
             raise RuntimeError(f"未生成 HTML 报告：{html_path}")
@@ -95,9 +86,9 @@ def main() -> int:
             reader = csv.DictReader(report_file)
             rows = list(reader)
             fields = set(reader.fieldnames or ())
-        required_fields = {"issue", "selector", "region", "region_label"}
+        required_fields = {"issue", "selector", "region", "region_label", "help"}
         if not required_fields.issubset(fields):
-            raise RuntimeError("CSV 清单缺少问题、定位或区域字段")
+            raise RuntimeError("CSV 清单缺少问题、定位、区域或修复建议字段")
 
         fixture_ids = _fixture_ids(FIXTURE_DIR / "fixture.html")
         expected_targets = {
@@ -120,6 +111,16 @@ def main() -> int:
                 targets = ", ".join(f"#{element_id}" for element_id in sorted(missing_targets))
                 raise RuntimeError(f"{issue} 未定位到示例元素：{targets}")
 
+        expected_hints = {
+            "missing-image-alt": "为有意义的图片添加准确的 alt",
+            "unnamed-control": "添加关联的 <label>",
+            "low-contrast": "提高文字与背景的颜色对比度",
+        }
+        for issue, hint in expected_hints.items():
+            issue_rows = rows_by_issue.get(issue, [])
+            if not issue_rows or not all(hint in row.get("help", "") for row in issue_rows):
+                raise RuntimeError(f"{issue} 缺少预期的修复建议：{hint}")
+
         html_report = html_path.read_text(encoding="utf-8")
         required_html = (
             'id="issue-filter"',
@@ -138,6 +139,9 @@ def main() -> int:
             for element_id in element_ids:
                 if f"#{element_id}" not in html_report:
                     raise RuntimeError(f"HTML 报告缺少元素定位：#{element_id}")
+        for hint in expected_hints.values():
+            if html.escape(hint) not in html_report:
+                raise RuntimeError(f"HTML 报告缺少修复建议：{hint}")
 
         print(f"可访问性检查烟测通过：共 {len(rows)} 条，HTML {html_path}，CSV {csv_path}")
     finally:
