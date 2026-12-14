@@ -219,15 +219,22 @@ def build_parser() -> argparse.ArgumentParser:
             "示例：browser-pilot table-export https://example.com/orders "
             "--table-selector '#orders' --next-selector '#next-page' "
             "--max-pages 20 --out orders.csv\n"
+            "连接当前 Chromium 页面并交互选择表格："
+            "browser-pilot table-export --cdp-url http://127.0.0.1:9222 "
+            "--out orders.csv\n"
             "登录后可用 --profile 指定共用的 Chromium 配置目录。"
         ),
     )
     table_export.add_argument(
-        "url", metavar="网页地址", help="包含 HTML 表格的网页地址"
+        "url", nargs="?", metavar="网页地址", help="包含 HTML 表格的网页地址"
     )
     table_export.add_argument(
         "--table-selector", "--selector", "--table", dest="table_selector",
-        metavar="CSS选择器", required=True, help="目标 HTML 表格的 CSS 选择器",
+        metavar="CSS选择器", help="目标 HTML 表格的 CSS 选择器",
+    )
+    table_export.add_argument(
+        "--cdp-url", metavar="调试地址",
+        help="连接已打开的 Chromium 并选择当前页面中的可见表格",
     )
     table_export.add_argument(
         "--out", type=Path, default=Path("table-export.csv"),
@@ -1439,17 +1446,34 @@ def main() -> int:
             print(f"行级结果报告：{result['report']}")
             return 1 if any(row["status"] == "failed" for row in result["rows"]) else 0
         elif args.command == "table-export":
-            from .table_export.command import run_table_export
+            if args.cdp_url:
+                if args.url:
+                    raise ValueError("使用 --cdp-url 时不能再指定网页地址")
+                if args.next_selector or args.max_pages != 1:
+                    raise ValueError("连接当前页面时只导出已加载数据，不支持翻页选项")
+                from .table_export.command import run_table_export_from_cdp
 
-            result = run_table_export(
-                args.url,
-                args.out,
-                selector=args.table_selector,
-                next_selector=args.next_selector,
-                max_pages=args.max_pages,
-                headed=args.headed,
-                profile=args.profile,
-            )
+                result = run_table_export_from_cdp(
+                    args.cdp_url,
+                    args.out,
+                    selector=args.table_selector,
+                )
+            else:
+                if not args.url:
+                    raise ValueError("请指定网页地址，或使用 --cdp-url 连接当前页面")
+                if not args.table_selector:
+                    raise ValueError("使用网页地址时必须指定 --table-selector")
+                from .table_export.command import run_table_export
+
+                result = run_table_export(
+                    args.url,
+                    args.out,
+                    selector=args.table_selector,
+                    next_selector=args.next_selector,
+                    max_pages=args.max_pages,
+                    headed=args.headed,
+                    profile=args.profile,
+                )
             print(
                 f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
             )
