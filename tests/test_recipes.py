@@ -39,3 +39,16 @@ def test_local_form_recipe_parses_two_step_workflow() -> None:
         "extract",
         "screenshot",
     ]
+
+
+def test_extract_article_recipe_maps_page_content_and_source_url() -> None:
+    recipe = load_recipe(RECIPES / "extract-article.yaml")
+
+    assert recipe["steps"][0]["navigate"]["url"] == "{{url}}"
+    assert actions(recipe) == ["navigate", "extract-table"]
+    extraction = recipe["steps"][1]["extract-table"]
+    assert extraction["columns"] == {
+        "title": ".title",
+        "body": ".body",
+        "source_url": {"selector": ".source a", "attribute": "href"},
+    }

@@ -1,0 +1,14 @@
+name: article
+steps:
+  - navigate:
+      url: "{{url}}"
+  - extract-table:
+      name: article
+      selector: "#article-record"
+      row_selector: "tbody tr"
+      columns:
+        title: ".title"
+        body: ".body"
+        source_url:
+          selector: ".source a"
+          attribute: href

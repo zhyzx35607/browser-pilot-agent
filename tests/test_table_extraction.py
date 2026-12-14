@@ -48,3 +48,22 @@ def test_extract_cli_exports_rows_and_final_page_screenshot(
     report = output.with_suffix(".report.md").read_text(encoding="utf-8")
     assert "products: 4 rows extracted, 1 skipped, 2 page(s) visited" in report
     assert "![Final page screenshot](products.png)" in report
+
+
+def test_extract_cli_reports_invalid_output_extension_in_chinese(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "browser-pilot",
+            "extract",
+            str(EXAMPLES / "table_recipe.yaml"),
+            "--out",
+            str(tmp_path / "products.txt"),
+        ],
+    )
+
+    assert main() == 2
+    assert "提取结果文件扩展名必须是 .csv 或 .json" in capsys.readouterr().err
