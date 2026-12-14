@@ -106,11 +106,6 @@ def xdotool(*args: str) -> str:
     return result.stdout.strip()
 
 
-def click_at(window_id: str, x: int, y: int) -> None:
-    xdotool("mousemove", "--sync", "--window", window_id, str(x), str(y))
-    xdotool("click", "1")
-
-
 def wait_for_window(process: subprocess.Popen[str], title: str) -> str:
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
@@ -180,7 +175,10 @@ def main() -> int:
                 window_id = wait_for_window(recorder_process, "录制测试")
                 xdotool("windowfocus", "--sync", window_id)
 
-                click_at(window_id, 55, 110)
+                xdotool("key", "--clearmodifiers", "ctrl+l")
+                xdotool("key", "--clearmodifiers", "F6")
+                xdotool("key", "--clearmodifiers", "Tab")
+                xdotool("key", "--clearmodifiers", "Return")
                 form_deadline = time.monotonic() + 10
                 while time.monotonic() < form_deadline:
                     title = xdotool("getwindowname", window_id)
@@ -188,11 +186,13 @@ def main() -> int:
                         break
                     time.sleep(0.1)
                 else:
-                    raise RuntimeError("浏览器未通过真实链接导航到表单")
+                    raise RuntimeError(
+                        f"浏览器未通过键盘激活链接导航到表单，当前标题：{title}"
+                    )
 
-                click_at(window_id, 100, 140)
+                xdotool("key", "--clearmodifiers", "Tab")
                 xdotool("type", "--clearmodifiers", "--delay", "15", "Smoke Applicant")
-                click_at(window_id, 50, 200)
+                xdotool("key", "--clearmodifiers", "Tab")
                 xdotool("key", "--clearmodifiers", "Home")
                 xdotool("key", "--clearmodifiers", "Down")
                 xdotool("key", "--clearmodifiers", "Down")
@@ -203,7 +203,8 @@ def main() -> int:
                     "keyup", "alt", "keyup", "ctrl",
                 )
                 time.sleep(0.2)
-                click_at(window_id, 60, 230)
+                xdotool("key", "--clearmodifiers", "Tab")
+                xdotool("key", "--clearmodifiers", "Return")
 
                 submission_deadline = time.monotonic() + 10
                 while time.monotonic() < submission_deadline and not server.submissions:
