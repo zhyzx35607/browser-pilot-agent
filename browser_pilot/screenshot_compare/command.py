@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -120,7 +121,9 @@ def compare_screenshots(
             before_row_width = (
                 before_image.width if row_start < before_image.height else 0
             )
-            after_row_width = after_image.width if row_start < after_image.height else 0
+            after_row_width = (
+                after_image.width if row_start < after_image.height else 0
+            )
             if before_row_width != after_row_width:
                 draw.rectangle(
                     (
@@ -197,6 +200,57 @@ def compare_screenshots(
         image.close()
     return {**metrics, "report": report, "manifest": manifest_path}
 
+
+def compare_urls(
+    before_url: str,
+    after_url: str,
+    output_dir: str | Path,
+    *,
+    profile: str | Path | None = None,
+    headed: bool = False,
+    viewport: Viewport = DEFAULT_VIEWPORT,
+    full_page: bool = True,
+    timeout: int = 30_000,
+) -> dict[str, Any]:
+    """Capture two URLs with matching settings and compare their screenshots."""
+    if not before_url.strip() or not after_url.strip():
+        raise ValueError("前后网址不能为空")
+    width, height = _validate_viewport(viewport)
+    if timeout < 1:
+        raise ValueError("超时毫秒数须为正整数")
+
+    output = Path(output_dir).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="browser-pilot-visual-diff-") as temporary:
+        temporary_dir = Path(temporary)
+        before_capture = capture_screenshot(
+            before_url,
+            temporary_dir / "before.png",
+            profile=profile,
+            headed=headed,
+            viewport=(width, height),
+            full_page=full_page,
+            timeout=timeout,
+        )
+        after_capture = capture_screenshot(
+            after_url,
+            temporary_dir / "after.png",
+            profile=profile,
+            headed=headed,
+            viewport=(width, height),
+            full_page=full_page,
+            timeout=timeout,
+        )
+        comparison = compare_screenshots(
+            before_capture["screenshot"], after_capture["screenshot"], output
+        )
+    before_capture["screenshot"] = comparison["before"]
+    after_capture["screenshot"] = comparison["after"]
+    return {
+        **comparison,
+        "before_capture": before_capture,
+        "after_capture": after_capture,
+    }
 
 def _copy_unless_same(source: Path, destination: Path) -> None:
     if source != destination:
