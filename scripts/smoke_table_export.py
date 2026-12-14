@@ -239,6 +239,8 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
         (output_dir / "chromium-cdp.log").open("w") as log,
     ):
         try:
+            browser_environment = os.environ.copy()
+            browser_environment["TMPDIR"] = "."
             browser_process = subprocess.Popen(
                 [
                     playwright.chromium.executable_path,
@@ -253,6 +255,8 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
                 ],
                 stdout=log,
                 stderr=log,
+                cwd=output_dir,
+                env=browser_environment,
             )
             deadline = time.monotonic() + 15
             while not active_port_path.exists():

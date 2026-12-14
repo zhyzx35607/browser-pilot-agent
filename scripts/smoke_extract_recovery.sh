@@ -10,6 +10,7 @@ if [[ ! -d "$tmp_root" || ! -w "$tmp_root" ]]; then
   exit 2
 fi
 tmp_root="$(cd -- "$tmp_root" && pwd -P)"
+browser_cache="${PLAYWRIGHT_BROWSERS_PATH:-${HOME:-/root}/.cache/ms-playwright}"
 
 command -v uv >/dev/null || {
   printf 'uv is required to run this smoke test.\n' >&2
@@ -17,9 +18,11 @@ command -v uv >/dev/null || {
 }
 
 export TMPDIR="$tmp_root"
-export UV_CACHE_DIR="${UV_CACHE_DIR:-$tmp_root/uv-cache}"
-export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-$tmp_root/venv}"
-export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${HOME:-/root}/.cache/ms-playwright}"
+export UV_CACHE_DIR="$tmp_root/uv-cache"
+export UV_PROJECT_ENVIRONMENT="$tmp_root/venv"
+export HOME="$tmp_root/home"
+export PLAYWRIGHT_BROWSERS_PATH="$browser_cache"
+mkdir -p -- "$HOME"
 
 uv sync --extra dev --project "$project_root"
 
@@ -36,7 +39,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-output_dir="${SMOKE_EXTRACT_RECOVERY_OUT_DIR:-$project_root/results/extract-recovery-smoke}"
+output_dir="${SMOKE_EXTRACT_RECOVERY_OUT_DIR:-$tmp_root/browser-pilot-extract-recovery-output}"
 if [[ "$output_dir" != /* ]]; then
   output_dir="$project_root/$output_dir"
 fi

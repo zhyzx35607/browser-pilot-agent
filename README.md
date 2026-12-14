@@ -1,6 +1,6 @@
 # Browser Pilot 浏览器任务助手
 
-Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务，支持复用本机 Chromium 登录会话。它适合采集本人有权访问的网页内容、填写表单、下载附件和检查页面变化。
+Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器任务：从已加载网页提取表格或指定字段、填写表单、下载附件并检查页面变化；也支持复用本机 Chromium 登录会话。请仅用于本人有权访问和操作的网页。
 
 ## 功能亮点
 
@@ -17,7 +17,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行重复浏览器任务
 - 在浏览器会话中收藏当前页面并添加中文备注；之后可通过 `bookmark list` 查看收藏，用 `bookmark open` 在真实 Chromium 中重新打开，也可按编号删除。
 - 在真实浏览器中录制页面跳转、点击、文本输入、下拉选择、等待和截图，编辑选择器或输入值后保存为命名配方；可预览、导出独立 Playwright 脚本并逐步查看重放结果。
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
-- 使用 YAML 配方重复执行页面导航、表格提取和截图。
+- 使用 YAML 配方重复执行页面导航、等待、点击、填写、字段或表格提取和截图；提取结果可保存为 CSV 或 JSON。
 - 在真实 Chromium 中手工登录后，将 Playwright Cookie 与本地存储保存为 `storage_state` 文件，查看保存路径和网站域名，并在后续任务中恢复登录状态。
 - 保存桌面与手机视觉基线，改版后生成含滑动对比和差异高亮的离线报告。
 - 在现有浏览器会话中截取网页，用框选、箭头和文字标注重点，保存标注 PNG 并保留原图供后续编辑。
@@ -32,6 +32,14 @@ export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run playwright install chromium
 ```
+
+完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装 Chromium，因此首次运行前仍需执行上面的浏览器安装命令。
+
+```sh
+bash scripts/smoke_extract_recovery.sh
+```
+
+默认提取结果保存在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output/extracted.json`；可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定输出目录。
 
 一键验证表单字段地图会打开本地示例表单，通过真实 CLI 扫描字段，并在真实 Chromium 中点击字段地图定位长页面中的控件。
 
@@ -761,18 +769,28 @@ uv run python scripts/smoke_action_recorder.py
 
 ```sh
 uv run browser-pilot edit https://example.com/products --out products.yaml
-uv run browser-pilot extract products.yaml --out products.csv
+uv run browser-pilot extract products.yaml --out results/products.csv
 ```
 
-配方支持页面导航、等待元素、点击、填写、字段提取、表格提取和截图。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
+`extract` 接收 YAML 配方文件，必需的 `--out` 是 CSV 或 JSON **结果文件路径**（扩展名必须是 `.csv` 或 `.json`，不是输出目录）。配方可用 `extract-table` 配置表格选择器、行选择器和列映射，也可用 `extract` 读取指定元素的文本或属性；还支持导航、等待、点击、填写和截图。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
 
-可用一条命令启动本地 HTTP 样例站，通过真实 Chromium 执行正式 `extract` 命令，并核对结果中的标题、正文和来源网址与页面内容一致：
+例如，仓库中的 [`recipes/extract-article.yaml`](recipes/extract-article.yaml) 会从包含 `#article-record` 表格的页面读取标题、正文及来源链接。`--url` 可覆盖配方的首次导航网址：
+
+```sh
+uv run browser-pilot extract recipes/extract-article.yaml \
+  --url https://example.com/article \
+  --out results/article.json
+```
+
+需要查看浏览器执行过程时添加 `--headed`。需要登录的页面可使用 `--session 名称`，或用 `--storage-state state.json` 加载 Playwright 状态文件；两者不能同时指定。`--profile` 指定已保存会话所在的配置目录，也可通过 `BROWSER_PILOT_PROFILE` 环境变量设置。
+
+也可用一条命令启动本地 HTTP 样例站，通过真实 Chromium 执行正式 `extract` 命令，并核对结果中的标题、正文和来源网址与页面内容一致：
 
 ```sh
 bash scripts/smoke_extract_recovery.sh
 ```
 
-脚本不访问外部站点，也不会安装浏览器；请先按“安装与快速运行”安装项目依赖，并确保 Playwright Chromium 已按上述方式安装。默认提取结果保存在 `results/extract-recovery-smoke/`。
+该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用已安装的 Playwright Chromium。如果尚未安装浏览器，请先按“安装与快速运行”执行 `uv run playwright install chromium`。默认 JSON 结果写入 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output/extracted.json`，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 更改输出目录。
 
 使用 `form-fill` 根据 JSON 或 CSV 填写表单，默认保留页面供人工检查：
 
