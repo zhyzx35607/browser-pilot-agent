@@ -1,0 +1,15 @@
+name: 番茄罗勒汤-修正版
+steps:
+  - navigate:
+      url: "{{url}}"
+  - assert:
+      selector: "#open-recipe"
+      text: "查看步骤"
+  - click:
+      selector: "#open-recipe"
+  - wait-for:
+      selector: "#recipe-steps"
+      state: visible
+  - assert:
+      selector: "#steps-title"
+      text: "制作步骤"

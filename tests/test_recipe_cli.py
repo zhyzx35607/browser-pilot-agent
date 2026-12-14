@@ -49,7 +49,9 @@ def test_recipe_create_and_validate_named_yaml(tmp_path: Path, monkeypatch, caps
     assert "有效" in capsys.readouterr().out
 
 
-def test_recipe_replay_runs_yaml_and_writes_extraction(tmp_path: Path, monkeypatch) -> None:
+def test_recipe_replay_runs_yaml_and_writes_extraction(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
     page = tmp_path / "search.html"
     page.write_text(
         "<input id='query' value=''>"
@@ -103,6 +105,11 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(tmp_path: Path, monkeypat
     extracted = json.loads((output_dir / "query-value.json").read_text(encoding="utf-8"))
     assert extracted == [{"text": "blue=green"}]
     assert (output_dir / "report.md").is_file()
+    output = capsys.readouterr().out
+    assert "第 1 步（导航）" in output
+    assert "第 2 步（填写）" in output
+    assert "第 5 步（提取）" in output
+    assert "Navigated to " not in output
 
 
 def test_recipe_replay_keeps_report_and_screenshot_under_out_with_export(
@@ -161,7 +168,7 @@ def test_recipe_replay_keeps_report_and_screenshot_under_out_with_export(
 
 
 def test_recipe_replay_failure_keeps_completed_step_evidence(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, capsys
 ) -> None:
     page = tmp_path / "failure.html"
     page.write_text("<main>Ready</main>", encoding="utf-8")
@@ -187,11 +194,114 @@ def test_recipe_replay_failure_keeps_completed_step_evidence(
         str(recipe_path),
         "--out",
         str(output_dir),
+        "--param",
+        "password=top-secret",
     ) == 2
 
     report = (output_dir / "failure.report.md").read_text(encoding="utf-8")
-    assert "Status: failed" in report
-    assert "Failed step: step 2 (assert)" in report
-    assert "1. Navigated to " in report
+    assert "- 状态：失败" in report
+    assert "- 配方名称：failure" in report
+    assert "- 失败步骤：第 2 步（断言）" in report
+    assert "- 失败目标：main" in report
+    assert "1. Navigated to " not in report
+    assert "已导航至 " in report
+    assert "browser-pilot recipe replay" in report
+    assert "--out" in report and str(output_dir) in report
+    assert "password=REPLACE_ME" in report
+    assert "top-secret" not in report
+    assert not (output_dir / "report.md").exists()
     screenshot = output_dir / "failure.png"
     assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    error_output = capsys.readouterr().err
+    assert "配方执行失败：failure" in error_output
+    assert "失败步骤：第 2 步（断言）" in error_output
+    assert "失败目标：main" in error_output
+    assert "原始错误：" in error_output and "实际为 'Ready'" in error_output
+    assert str(output_dir / "failure.report.md") in error_output
+    report_command = report.split("```sh\n", 1)[1].split("\n```", 1)[0]
+    assert "可手动执行以下脱敏命令重试（不会自动执行）：" in error_output
+    assert report_command in error_output
+    assert "password=REPLACE_ME" in error_output
+    assert "top-secret" not in error_output
+
+
+def test_recipe_missing_parameter_keeps_target_and_screenshot_without_report(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    page = tmp_path / "form.html"
+    page.write_text("<input id='query'>", encoding="utf-8")
+    recipe_path = tmp_path / "form.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "参数缺失示例",
+                "steps": [
+                    {"navigate": {"url": page.as_uri()}},
+                    {"fill": {"selector": "#query", "value": "{{param:query}}"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "failed-run"
+    output_dir.mkdir()
+    (output_dir / "failure.report.md").mkdir()
+
+    assert run_cli(
+        monkeypatch, "recipe", "replay", str(recipe_path), "--out", str(output_dir)
+    ) == 2
+
+    error_output = capsys.readouterr().err
+    assert "失败步骤：第 2 步（填写）" in error_output
+    assert "失败目标：#query" in error_output
+    assert "第 2 步需要参数 'query'" in error_output
+    assert "失败现场报告未能保存。" in error_output
+    assert f"失败现场截图：{output_dir / 'failure.png'}" in error_output
+    assert (output_dir / "failure.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_recipe_replay_failure_evidence_error_does_not_replace_original(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    page = tmp_path / "failure.html"
+    page.write_text("<main>Ready</main>", encoding="utf-8")
+    recipe_path = tmp_path / "failure.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "failure",
+                "steps": [
+                    {"navigate": {"url": page.as_uri()}},
+                    {"assert": {"selector": "main", "text": "Expected"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    output_dir = tmp_path / "failed-run"
+    output_dir.mkdir()
+    (output_dir / "failure.png").mkdir()
+
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "replay",
+        str(recipe_path),
+        "--out",
+        str(output_dir),
+        "--param",
+        "password=top-secret",
+    ) == 2
+
+    report = (output_dir / "failure.report.md").read_text(encoding="utf-8")
+    error_output = capsys.readouterr().err
+    assert "原始错误：" in error_output
+    assert "实际为 'Ready'" in error_output
+    assert "失败现场报告：" in error_output
+    assert "失败现场截图未能保存；请查看报告中的说明。" in error_output
+    assert "（截图未能保存）" in report
+    assert "实际为 'Ready'" in report
+    assert "可手动执行以下脱敏命令重试（不会自动执行）：" in error_output
+    assert "password=REPLACE_ME" in error_output
+    assert "top-secret" not in error_output
