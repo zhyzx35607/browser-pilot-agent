@@ -12,7 +12,7 @@ def run_cli(monkeypatch, *arguments: str) -> int:
     return main()
 
 
-def test_recipe_create_and_validate_named_yaml(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_recipe_create_and_validate_named_json(tmp_path: Path, monkeypatch, capsys) -> None:
     profile = tmp_path / "profile"
 
     result = run_cli(
@@ -30,8 +30,8 @@ def test_recipe_create_and_validate_named_yaml(tmp_path: Path, monkeypatch, caps
         str(profile),
     )
 
-    recipe_path = profile / "recipes" / "lookup.yaml"
-    recipe = yaml.safe_load(recipe_path.read_text(encoding="utf-8"))
+    recipe_path = profile / "recipes" / "lookup.json"
+    recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
     assert result == 0
     assert [next(iter(step)) for step in recipe["steps"]] == [
         "navigate",

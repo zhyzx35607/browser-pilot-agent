@@ -19,15 +19,24 @@ class RecipeError(ValueError):
 
 
 def load_recipe(path: str | Path) -> dict[str, Any]:
-    """Read a YAML recipe and validate every step before browser startup."""
+    """Read a YAML or JSON recipe and validate every step before browser startup."""
     recipe_path = Path(path)
-    try:
-        data = yaml.safe_load(recipe_path.read_text(encoding="utf-8"))
-    except yaml.YAMLError as exc:
-        raise RecipeError(f"配方文件 {recipe_path} 的 YAML 格式无效：{exc}") from exc
+    text = recipe_path.read_text(encoding="utf-8")
+    if recipe_path.suffix.lower() == ".json":
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise RecipeError(f"配方文件 {recipe_path} 的 JSON 格式无效：{exc}") from exc
+        content_type = "JSON"
+    else:
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise RecipeError(f"配方文件 {recipe_path} 的 YAML 格式无效：{exc}") from exc
+        content_type = "YAML"
 
     if not isinstance(data, dict):
-        raise RecipeError("配方内容必须是 YAML 映射")
+        raise RecipeError(f"配方内容必须是 {content_type} 对象")
     steps = data.get("steps")
     if not isinstance(steps, list) or not steps:
         raise RecipeError("配方必须包含非空的 'steps' 步骤列表")

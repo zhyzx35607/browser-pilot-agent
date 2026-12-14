@@ -47,8 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    run = commands.add_parser("run", help="运行 YAML 浏览器任务")
-    run.add_argument("recipe", type=Path, help="YAML 任务文件路径")
+    run = commands.add_parser("run", help="运行 YAML 或 JSON 浏览器任务")
+    run.add_argument("recipe", type=Path, help="YAML 或 JSON 任务文件路径")
     run.add_argument("--url", help="覆盖任务中的首次导航地址")
     run.add_argument(
         "--out", type=Path, default=Path("results"), help="结果文件目录"
@@ -185,10 +185,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     extract = commands.add_parser(
         "extract",
-        help="按 YAML 配方提取网页表格并导出",
-        description="启动 Chromium 打开网页，按 YAML 配方提取表格并导出 CSV 或 JSON。",
+        help="按 YAML 或 JSON 配方提取网页表格并导出",
+        description="启动 Chromium 打开网页，按 YAML 或 JSON 配方提取表格并导出 CSV 或 JSON。",
     )
-    extract.add_argument("recipe", type=Path, help="YAML 提取配方文件路径")
+    extract.add_argument("recipe", type=Path, help="YAML 或 JSON 提取配方文件路径")
     extract.add_argument(
         "--out", type=Path, required=True, help="CSV 或 JSON 提取结果文件路径"
     )
@@ -384,16 +384,16 @@ def build_parser() -> argparse.ArgumentParser:
         "create", help="从网页操作参数创建命名配方"
     )
     recipe_create.add_argument(
-        "name", nargs="?", metavar="名称或YAML路径",
-        help="配方名称；也可提供已有 YAML 文件路径",
+        "name", nargs="?", metavar="名称或配方路径",
+        help="配方名称；也可提供已有 YAML 或 JSON 文件路径",
     )
     recipe_create.add_argument(
         "--name", dest="recipe_name", metavar="名称",
-        help="从 YAML 文件创建时指定命名配方名称",
+        help="从 YAML 或 JSON 文件创建时指定命名配方名称",
     )
     recipe_create.add_argument(
         "--file", "--from", "--recipe", dest="source", type=Path,
-        metavar="YAML路径", help="导入已有 YAML 配方",
+        metavar="配方路径", help="导入已有 YAML 或 JSON 配方",
     )
     recipe_create.add_argument(
         "--url", metavar="网页地址", help="创建首个 navigate 步骤的地址",
@@ -432,10 +432,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_validate = recipe_commands.add_parser(
-        "validate", help="校验命名配方或 YAML 配方文件"
+        "validate", help="校验命名配方或 YAML/JSON 配方文件"
     )
     recipe_validate.add_argument(
-        "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
+        "target", metavar="名称或配方路径", help="命名配方名称或 YAML/JSON 文件路径"
     )
     recipe_validate.add_argument(
         "--profile", type=Path, metavar="配置目录",
@@ -511,10 +511,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_replay = recipe_commands.add_parser(
-        "replay", help="重放命名配方或 YAML 配方文件"
+        "replay", help="重放命名配方或 YAML/JSON 配方文件"
     )
     recipe_replay.add_argument(
-        "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
+        "target", metavar="名称或配方路径", help="命名配方名称或 YAML/JSON 文件路径"
     )
     recipe_replay.add_argument("--url", metavar="网页地址", help="覆盖首次导航地址")
     recipe_replay_session = recipe_replay.add_mutually_exclusive_group()
@@ -2043,7 +2043,9 @@ def _build_recipe_from_args(
 
     if source_path is None and positional is not None:
         positional_path = Path(positional).expanduser()
-        if positional_path.is_file() and positional_path.suffix.lower() in {".yaml", ".yml"}:
+        if positional_path.is_file() and positional_path.suffix.lower() in {
+            ".yaml", ".yml", ".json"
+        }:
             source_path = positional_path.resolve()
 
     if source_path is not None:
@@ -2053,7 +2055,7 @@ def _build_recipe_from_args(
             else recipe.get("name") or source_path.stem
         )
         if args.recipe_name and positional and Path(positional).expanduser().resolve() != source_path:
-            raise ValueError("导入 YAML 时只能通过位置参数或 --name 指定新配方名称")
+            raise ValueError("导入配方文件时只能通过位置参数或 --name 指定新配方名称")
         return str(name), recipe, source_path
 
     name = args.recipe_name or positional
@@ -2093,7 +2095,7 @@ def _resolve_recipe_target(target: str, store: object) -> Path:
     candidate = Path(target).expanduser()
     if candidate.is_file():
         return candidate.resolve()
-    if candidate.suffix.lower() in {".yaml", ".yml"} or candidate.parent != Path("."):
+    if candidate.suffix.lower() in {".yaml", ".yml", ".json"} or candidate.parent != Path("."):
         raise FileNotFoundError(f"找不到配方文件：{candidate}")
     return store.resolve(target)  # type: ignore[attr-defined]
 

@@ -732,50 +732,39 @@ uv run python scripts/smoke_table_export.py
 
 ## 录制并重放网页操作
 
-`recipe record` 会启动真实 Chromium 会话，并在网页右上角显示步骤编辑器。照常浏览网页时，Browser Pilot 会将导航、点击、文本输入和下拉选择记录为可读步骤；快捷键 `Ctrl+Alt+Shift+S` 添加截图，`Ctrl+Alt+Shift+W` 添加等待，`Ctrl+Alt+Shift+A` 添加验证，`Ctrl+Alt+Shift+E` 提取悬停或聚焦元素的文本。可以在面板中修改每步 JSON、选择器和值或删除步骤，再保存为命名配方。配方也可在命令行查看和编辑。填表值保存在 `fill` 或 `select` 步骤的 `value` 字段中，可将固定值改成 `{{param:变量名}}`，之后用 `--param` 传入本次运行的值。关闭浏览器或在终端按 `Ctrl+C` 会自动保存当前步骤。
+`recipe record` 会在真实 Chromium 中录制网页操作，浏览器默认可见；添加 `--headless` 可隐藏浏览器。右上角编辑面板可检查、修改或删除步骤并保存配方，快捷键 `Ctrl+Alt+Shift+S` 添加截图，`Ctrl+Alt+Shift+W` 添加等待，`Ctrl+Alt+Shift+A` 添加验证，`Ctrl+Alt+Shift+E` 提取悬停或聚焦元素的文本。面板中的步骤以 JSON 显示；命名配方保存为 JSON 文件，默认位于配置目录的 `recipes/` 子目录。关闭浏览器或在终端按 `Ctrl+C` 会自动保存当前步骤。录制会把表单填写值写入配方；请使用虚构数据，并在分享配方前检查或移除敏感值。
 
-先启动仓库附带的本地表单站点：
+在仓库根目录启动只在本机提供静态文件的演示表单：
 
 ```sh
-python3 examples/recorder/server.py
+python3 -m http.server 8765 --bind 127.0.0.1 \
+  --directory examples/recipe-recording
 ```
 
-在另一个终端开始录制。`--profile` 指定的目录会同时保存登录会话和命名配方；省略时可设置 `BROWSER_PILOT_PROFILE`：
+在另一个终端开始录制并保存命名配方：
 
 ```sh
-uv run browser-pilot recipe record 表单申请 http://127.0.0.1:8765/ \
+uv run browser-pilot recipe record 表单演示 http://127.0.0.1:8765/ \
   --profile ./browser-profile
 ```
 
-在表单中填写姓名、邮箱、类别和详情并提交。步骤面板会显示录制结果；点“停止录制”后确认并编辑步骤，再点“保存配方”。随后可在终端查看和运行：
+在浏览器中填写演示字段并提交，再从步骤面板停止录制、检查步骤并保存配方。查看步骤并无头重放：
 
 ```sh
-uv run browser-pilot recipe list --profile ./browser-profile
-uv run browser-pilot recipe show 表单申请 --profile ./browser-profile
-
-# 修改第 2 步的选择器和值，步骤编号从 1 开始。
-uv run browser-pilot recipe edit 表单申请 \
-  --set '2.selector=input[name="name"]' \
-  --set '2.value=林青' \
-  --profile ./browser-profile
-
-# 预览脚本；添加 --out 可导出为独立 Playwright Python 文件。
-uv run browser-pilot recipe script 表单申请 --profile ./browser-profile
-uv run browser-pilot recipe script 表单申请 \
-  --profile ./browser-profile --out 表单申请.py
-
-# 用新值重放任务；--param 可重复指定，--url 可覆盖起始网址。
-DEMO_EMAIL="$(printf '%s@%s' demo example.test)"
-uv run browser-pilot recipe run 表单申请 \
-  --url http://127.0.0.1:8765/ \
-  --param 姓名="林青" \
-  --param "邮箱=${DEMO_EMAIL}" \
-  --param 类别=research \
-  --param 详情="由录制任务重新提交的申请。" \
-  --profile ./browser-profile --out examples/recorder/results
+uv run browser-pilot recipe show 表单演示 --profile ./browser-profile
+uv run browser-pilot recipe run 表单演示 \
+  --profile ./browser-profile --out ./results/recipe-recording
 ```
 
-重放时终端会逐步显示执行结果，`results/report.md` 保存运行报告；示例站将实际收到的字段写入 `results/recorder-fixture/submission.json`。导出的脚本通过 `uv run python 表单申请.py` 运行，也会逐步显示结果并将截图保存在 `results/`。运行完成后可用 `uv run browser-pilot recipe delete 表单申请 --profile ./browser-profile` 删除配方。录制、编辑、导出脚本和重放的完整本地表单示例见 [`examples/recipe_recorder/README.md`](examples/recipe_recorder/README.md)。
+`recipe run` 默认无头运行；添加 `--headed` 可显示 Chromium。成功运行的报告写入 `--out` 指定目录下的 `report.md`；失败时查看 `failure.report.md` 和可用的 `failure.png`，定位失败步骤并检查当时页面。演示表单只在浏览器本地显示确认信息，不会发送或保存表单字段。录制、保存、重放及排查选择器和服务问题的完整指南见 [`examples/recipe-recording/README.md`](examples/recipe-recording/README.md)。
+
+如需用参数替换配方中的填表值，可编辑相应 `fill` 或 `select` 步骤，把 `value` 改成 `{{param:变量名}}`，再用 `--param 变量名=值` 传入运行时的值。例如：
+
+```sh
+uv run browser-pilot recipe run 表单演示 \
+  --param 主题="本地演示" \
+  --profile ./browser-profile
+```
 
 以下精简端到端烟测通过真实 CLI 和 Chromium 录制“打开首页、跳转表单、填写并提交”，再立即运行已保存任务并核对服务端收到的字段：
 

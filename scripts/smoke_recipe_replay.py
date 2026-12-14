@@ -122,7 +122,7 @@ def create_and_validate_recipe(profile: Path) -> None:
     )
     require_success(created, "create")
 
-    recipe_file = profile / "recipes" / f"{RECIPE_NAME}.yaml"
+    recipe_file = profile / "recipes" / f"{RECIPE_NAME}.json"
     if not recipe_file.is_file():
         raise RuntimeError(f"created recipe was not saved: {recipe_file}")
 

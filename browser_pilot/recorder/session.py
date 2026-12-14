@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -79,7 +80,15 @@ def capture_session(
                 delete=False,
             ) as temporary_file:
                 temporary_path = Path(temporary_file.name)
-                temporary_file.write(serialize_recipe(recipe_name, steps))
+                if path.suffix.lower() == ".json":
+                    content = json.dumps(
+                        {"name": recipe_name, "steps": steps},
+                        ensure_ascii=False,
+                        indent=2,
+                    ) + "\n"
+                else:
+                    content = serialize_recipe(recipe_name, steps)
+                temporary_file.write(content)
             temporary_path.chmod(0o600)
             temporary_path.replace(path)
         finally:
