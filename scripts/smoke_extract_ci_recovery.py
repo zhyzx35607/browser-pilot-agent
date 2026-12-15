@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -68,9 +69,11 @@ class ArticleHandler(BaseHTTPRequestHandler):
       if (loaded) return;
       loaded = true;
       window.requestAnimationFrame(() => {{
-        document.querySelector("#article-record tbody").insertAdjacentHTML(
-          "beforeend", {json.dumps(deferred_rows, ensure_ascii=False)}
-        );
+        window.requestAnimationFrame(() => {{
+          document.querySelector("#article-record tbody").insertAdjacentHTML(
+            "beforeend", {json.dumps(deferred_rows, ensure_ascii=False)}
+          );
+        }});
       }});
     }});
   </script>
@@ -182,6 +185,7 @@ def recipe_contents() -> str:
 
 
 def run_cli(command: list[str], environment: dict[str, str]) -> None:
+    print(f"$ {shlex.join(command)}", flush=True)
     result = subprocess.run(
         command,
         cwd=ROOT,
@@ -193,10 +197,19 @@ def run_cli(command: list[str], environment: dict[str, str]) -> None:
         timeout=120,
         check=False,
     )
+    for stream_name, stream in (
+        ("stdout", result.stdout),
+        ("stderr", result.stderr),
+    ):
+        print(f"--- {stream_name} ---", flush=True)
+        if stream:
+            print(stream, end="" if stream.endswith("\n") else "\n", flush=True)
+        else:
+            print("<空>", flush=True)
+    print(f"--- exit code: {result.returncode} ---", flush=True)
     if result.returncode:
         raise RuntimeError(
-            f"命令退出码为 {result.returncode}：{command!r}\n"
-            f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
+            f"命令失败：{shlex.join(command)}（退出码 {result.returncode}）"
         )
 
 
