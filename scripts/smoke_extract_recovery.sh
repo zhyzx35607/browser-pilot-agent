@@ -39,11 +39,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-output_dir="${SMOKE_EXTRACT_RECOVERY_OUT_DIR:-$tmp_root/browser-pilot-extract-recovery-output}"
-if [[ "$output_dir" != /* ]]; then
-  output_dir="$project_root/$output_dir"
+if [[ -n "${SMOKE_EXTRACT_RECOVERY_OUT_DIR:-}" ]]; then
+  output_dir="$SMOKE_EXTRACT_RECOVERY_OUT_DIR"
+  if [[ "$output_dir" != /* ]]; then
+    output_dir="$project_root/$output_dir"
+  fi
+  mkdir -p -- "$output_dir"
+else
+  output_dir="$(mktemp -d "$tmp_root/browser-pilot-extract-recovery-output.XXXXXX")"
 fi
-mkdir -p -- "$output_dir"
 output_file="$output_dir/extracted.json"
 
 port_file="$work_dir/http.port"

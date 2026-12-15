@@ -6,6 +6,7 @@ import argparse
 import functools
 import http.server
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -215,7 +216,9 @@ def main() -> int:
     if not output.is_absolute():
         output = ROOT / output
     output = output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
     profile = output / "browser-profile"
     if not (EXAMPLE / "index.html").is_file() or not (EXAMPLE / "v2.html").is_file():
         raise RuntimeError(f"演示页尚未准备好：{EXAMPLE}")
