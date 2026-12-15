@@ -955,6 +955,31 @@ uv run browser-pilot recipe history open <运行记录ID> --profile "$BROWSER_PI
 
 `history list` 按开始时间倒序列出记录；`show` 查看步骤、状态和产物，`open` 优先打开 `run.html`、`run.md`、`report.html` 或 `report.md`，没有这些文件时回退到 `run.json`。回放命令也应传入 `--profile "$BROWSER_PILOT_PROFILE"`，或使用同名的 `BROWSER_PILOT_PROFILE` 环境变量，以便记录写入预期的配置目录。
 
+#### 运行本地表单配方示例
+
+下面的示例通过 `file://` 直接打开本地页面，提交逻辑也在页面内完成，无需启动 HTTP 服务。先安装项目依赖，并确认环境已有可由 Playwright 启动的 Chromium。
+
+```sh
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+uv sync --extra dev
+
+PROFILE="${TMPDIR:-/tmp}/browser-pilot-recipe-run-profile"
+OUT="${TMPDIR:-/tmp}/browser-pilot-recipe-run-output"
+uv run browser-pilot recipe validate examples/recipe_run_artifacts/request.yaml
+uv run browser-pilot recipe replay examples/recipe_run_artifacts/request.yaml \
+  --url "file://$(pwd)/examples/recipe_run_artifacts/request.html" \
+  --profile "$PROFILE" --out "$OUT"
+```
+
+成功回放会在 `$OUT` 下生成 `report.md`、`confirmation.json`、`confirmation.csv`、`request-ready.png` 和 `request-submitted.png`。终端会显示运行记录 ID。先查看最近记录，再复制 ID 传给 `show` 或 `open`。
+
+```sh
+uv run browser-pilot recipe history list --profile "$PROFILE"
+uv run browser-pilot recipe history show <运行记录ID> --profile "$PROFILE"
+uv run browser-pilot recipe history show <运行记录ID> --json --profile "$PROFILE"
+uv run browser-pilot recipe history open <运行记录ID> --profile "$PROFILE"
+```
+
 使用 `edit` 从网页表格创建可重复运行的 YAML 配方：
 
 ```sh

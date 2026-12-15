@@ -353,7 +353,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_manager = commands.add_parser(
-        "recipe", help="录制、查看、执行或删除命名任务配方"
+        "recipe", help="录制、查看、执行或删除命名配方，并查看运行记录"
     )
     recipe_commands = recipe_manager.add_subparsers(
         dest="recipe_command", required=True

@@ -1,0 +1,40 @@
+name: local-contact-request
+format: both
+steps:
+  - navigate:
+      url: "{{url}}"
+  - fill:
+      selector: "#requester"
+      value: "Jordan Lee"
+  - fill:
+      selector: "#email"
+      value: "jordan@example.test"
+  - select:
+      selector: "#topic"
+      value: "billing"
+  - fill:
+      selector: "#message"
+      value: "Please send me an updated invoice."
+  - screenshot:
+      name: request-ready
+      full_page: true
+  - click:
+      selector: "#submit-request"
+  - wait-for:
+      selector: "#confirmation"
+      state: visible
+  - assert:
+      selector: "#confirmation-title"
+      text: "Request received"
+  - extract:
+      name: confirmation
+      selector: "#confirmation-message"
+      fields:
+        status:
+          attribute: data-status
+        request_id:
+          attribute: data-request-id
+        message: text
+  - screenshot:
+      name: request-submitted
+      full_page: true

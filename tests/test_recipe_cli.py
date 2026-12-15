@@ -1,6 +1,7 @@
 import json
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 import yaml
 
@@ -112,6 +113,97 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
     assert "Navigated to " not in output
 
 
+def test_recipe_replay_run_can_be_listed_shown_and_opened_from_history(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    page = tmp_path / "history.html"
+    page.write_text("<main>Saved run</main>", encoding="utf-8")
+    recipe_path = tmp_path / "history.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "history",
+                "steps": [
+                    {"navigate": {"url": page.as_uri()}},
+                    {"assert": {"selector": "main", "text": "Saved run"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "output"
+    profile = tmp_path / "profile"
+
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "replay",
+        str(recipe_path),
+        "--out",
+        str(output_dir),
+        "--profile",
+        str(profile),
+    ) == 0
+
+    replay_output = capsys.readouterr().out
+    run_id_prefix = "运行记录 ID："
+    run_record_prefix = "运行记录："
+    run_id = next(
+        line.removeprefix(run_id_prefix)
+        for line in replay_output.splitlines()
+        if line.startswith(run_id_prefix)
+    )
+    run_record = Path(
+        next(
+            line.removeprefix(run_record_prefix)
+            for line in replay_output.splitlines()
+            if line.startswith(run_record_prefix)
+        )
+    )
+    assert run_record == output_dir / "runs" / run_id / "run.json"
+    assert run_record.is_file()
+
+    assert run_cli(
+        monkeypatch, "recipe", "history", "list", "--profile", str(profile)
+    ) == 0
+    history_output = capsys.readouterr().out
+    assert run_id in history_output
+    assert str(profile / "run_history" / run_id / "run.json") in history_output
+
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "history",
+        "show",
+        run_id,
+        "--json",
+        "--profile",
+        str(profile),
+    ) == 0
+    displayed_record = json.loads(capsys.readouterr().out)
+    assert displayed_record["run_id"] == run_id
+    assert displayed_record["recipe"] == "history"
+
+    opened_urls: list[str] = []
+    monkeypatch.setattr(
+        "browser_pilot.cli.webbrowser.open",
+        lambda url: opened_urls.append(url) or True,
+    )
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "history",
+        "open",
+        run_id,
+        "--profile",
+        str(profile),
+    ) == 0
+    assert len(opened_urls) == 1
+    opened_path = Path(unquote(urlparse(opened_urls[0]).path))
+    assert opened_path.is_file()
+    assert opened_path.is_relative_to(profile / "run_history" / run_id)
+
+
 def test_recipe_replay_keeps_report_and_screenshot_under_out_with_export(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -212,6 +304,18 @@ def test_recipe_replay_failure_keeps_completed_step_evidence(
     assert not (output_dir / "report.md").exists()
     screenshot = output_dir / "failure.png"
     assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    run_records = list((output_dir / "runs").glob("*/run.json"))
+    assert len(run_records) == 1
+    run_record_path = run_records[0]
+    run_record = json.loads(run_record_path.read_text(encoding="utf-8"))
+    assert run_record["status"] == "failed"
+    assert run_record["page_title"] == ""
+    assert [step["status"] for step in run_record["steps"]] == ["success", "failed"]
+    assert run_record["steps"][1]["screenshot"] == "failure.png"
+    assert (run_record_path.parent / "failure.report.md").is_file()
+    assert (run_record_path.parent / "failure.png").read_bytes().startswith(
+        b"\x89PNG\r\n\x1a\n"
+    )
     error_output = capsys.readouterr().err
     assert "配方执行失败：failure" in error_output
     assert "失败步骤：第 2 步（断言）" in error_output
