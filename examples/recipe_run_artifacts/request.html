@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Contact request</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        color: #1e293b;
+        background: #eef3f7;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        padding: 48px 20px;
+      }
+
+      main {
+        width: min(100%, 620px);
+        margin: 0 auto;
+        padding: 36px;
+        border: 1px solid #d7e0e8;
+        border-radius: 18px;
+        background: #fff;
+        box-shadow: 0 18px 50px rgb(30 41 59 / 9%);
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.8rem;
+      }
+
+      .intro {
+        margin: 0 0 28px;
+        color: #526276;
+        line-height: 1.5;
+      }
+
+      form {
+        display: grid;
+        gap: 18px;
+      }
+
+      label {
+        display: grid;
+        gap: 7px;
+        font-weight: 650;
+      }
+
+      input,
+      select,
+      textarea {
+        width: 100%;
+        padding: 11px 12px;
+        border: 1px solid #b9c7d5;
+        border-radius: 8px;
+        color: inherit;
+        background: #fff;
+        font: inherit;
+      }
+
+      textarea {
+        min-height: 110px;
+        resize: vertical;
+      }
+
+      button {
+        justify-self: start;
+        padding: 12px 18px;
+        border: 0;
+        border-radius: 8px;
+        color: #fff;
+        background: #176b62;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      #confirmation {
+        margin-top: 24px;
+        padding: 20px;
+        border: 1px solid #a8d5c3;
+        border-radius: 12px;
+        background: #effaf4;
+      }
+
+      #confirmation h2 {
+        margin: 0 0 8px;
+        font-size: 1.2rem;
+      }
+
+      #confirmation-message {
+        margin: 0;
+        color: #285b49;
+        line-height: 1.5;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Contact support</h1>
+      <p class="intro">Send a local sample request. This page stores nothing and makes no network requests.</p>
+
+      <form id="request-form">
+        <label for="requester">
+          Your name
+          <input id="requester" name="requester" autocomplete="name" required>
+        </label>
+
+        <label for="email">
+          Email address
+          <input id="email" name="email" type="email" autocomplete="email" required>
+        </label>
+
+        <label for="topic">
+          Request topic
+          <select id="topic" name="topic">
+            <option value="general">General question</option>
+            <option value="billing">Billing</option>
+            <option value="technical">Technical support</option>
+          </select>
+        </label>
+
+        <label for="message">
+          How can we help?
+          <textarea id="message" name="message" required></textarea>
+        </label>
+
+        <button id="submit-request" type="submit">Send request</button>
+      </form>
+
+      <section id="confirmation" aria-live="polite" hidden>
+        <h2 id="confirmation-title">Request received</h2>
+        <p id="confirmation-message" data-status="received" data-request-id="REQ-2048"></p>
+      </section>
+    </main>
+
+    <script>
+      document.querySelector("#request-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const requester = document.querySelector("#requester").value.trim();
+        const message = document.querySelector("#confirmation-message");
+        message.textContent = `Thanks, ${requester}. Your request was recorded locally.`;
+        document.querySelector("#confirmation").hidden = false;
+      });
+    </script>
+  </body>
+</html>

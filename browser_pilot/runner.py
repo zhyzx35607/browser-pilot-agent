@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import csv
+import html
 import json
 import re
 import shlex
+import shutil
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import yaml
 from playwright.sync_api import Page, sync_playwright
+
+from .browser_session import browser_profile_path
 
 
 class RecipeError(ValueError):
@@ -182,12 +187,41 @@ def run_recipe(
     rerun_command: str | None = None,
 ) -> dict[str, Any]:
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
-    recipe = load_recipe(recipe_path)
+    recipe_file = Path(recipe_path).expanduser()
     output_dir = Path(out)
     output_dir.mkdir(parents=True, exist_ok=True)
-    recipe_name = str(recipe.get("name") or Path(recipe_path).stem)
+    run_id = uuid.uuid4().hex
     started = datetime.now(timezone.utc)
+    recipe_name = recipe_file.stem
     current_url = ""
+    page_title = ""
+    recipe: dict[str, Any]
+    try:
+        recipe = load_recipe(recipe_file)
+        recipe_name = str(recipe.get("name") or recipe_file.stem)
+    except Exception as exc:
+        finished = datetime.now(timezone.utc)
+        record_path, _, _ = _write_run_record(
+            output_dir=output_dir,
+            run_id=run_id,
+            recipe_name=recipe_name,
+            recipe_path=recipe_file,
+            status="failed",
+            started=started,
+            finished=finished,
+            page_title=page_title,
+            page_url=current_url,
+            step_records=[],
+            artifacts=[],
+            report_path=None,
+            screenshot_path=None,
+            error=exc,
+            rerun_command=None,
+            profile=profile,
+        )
+        setattr(exc, "failure_run_id", run_id)
+        setattr(exc, "failure_record_path", record_path)
+        raise
     extracted: dict[str, list[dict[str, Any]]] = {}
     extraction_stats: dict[str, dict[str, int]] = {}
     extraction_counts: dict[str, dict[str, int]] = {}
@@ -195,6 +229,7 @@ def run_recipe(
     final_screenshot: Path | None = None
     screenshots_to_capture: list[Path] = []
     step_reports: list[str] = []
+    step_records: list[dict[str, Any]] = []
     completed_actions: list[str] = []
     first_navigation = True
 
@@ -249,8 +284,18 @@ def run_recipe(
                         failure_step = index
                         failure_action = action
                         failure_target = _failure_target(action, raw_config)
+                        step_records.append(
+                            {
+                                "step": index,
+                                "action": action,
+                                "status": "running",
+                                "target": failure_target,
+                                "artifacts": [],
+                            }
+                        )
                         config = _substitute_params(raw_config, params or {}, index)
                         failure_target = _failure_target(action, config)
+                        step_records[-1]["target"] = failure_target
                         if action == "navigate":
                             original_target = str(config.get("url", ""))
                             target = original_target
@@ -307,6 +352,7 @@ def run_recipe(
                                 path = output_dir / f"{_safe_name(name)}.{output_format}"
                                 _write_rows(path, rows, output_format)
                                 artifacts.append(path.name)
+                                step_records[-1]["artifacts"].append(str(path))
                             step_reports.append(
                                 f"{index}. Extracted {len(rows)} rows as {', '.join(formats)}"
                             )
@@ -340,6 +386,7 @@ def run_recipe(
                                 artifacts.append(
                                     str(path) if requested_output is not None else path.name
                                 )
+                                step_records[-1]["artifacts"].append(str(path))
 
                             if requested_output is not None and output_sidecars:
                                 screenshot_path = requested_output.with_suffix(".png")
@@ -349,6 +396,8 @@ def run_recipe(
                                 artifacts.append(screenshot_path.name)
                             screenshots_to_capture.append(screenshot_path)
                             final_screenshot = screenshot_path
+                            step_records[-1]["screenshot"] = str(screenshot_path)
+                            step_records[-1]["artifacts"].append(str(screenshot_path))
                             step_reports.append(
                                 f"{index}. Extracted {stats['rows_extracted']} rows from "
                                 f"{stats['pages_visited']} page(s), skipped {stats['rows_skipped']} empty rows"
@@ -362,13 +411,48 @@ def run_recipe(
                                 path=str(path), full_page=bool(config.get("full_page", True))
                             )
                             artifacts.append(path.name)
+                            step_records[-1]["screenshot"] = str(path)
+                            step_records[-1]["artifacts"].append(str(path))
                             step_reports.append(f"{index}. Saved screenshot {path.name}")
                         completed_actions.append(action)
+                        step_records[-1]["status"] = "success"
+                        step_records[-1]["result"] = step_reports[-1].removeprefix(
+                            f"{index}. "
+                        )
                     current_url = page.url
+                    try:
+                        page_title = page.title()
+                    except Exception:
+                        page_title = ""
                     for screenshot_path in screenshots_to_capture:
                         screenshot_path.parent.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(screenshot_path), full_page=True)
                 except Exception as exc:
+                    try:
+                        current_url = page.url or current_url
+                    except Exception:
+                        pass
+                    try:
+                        page_title = page.title()
+                    except Exception:
+                        page_title = ""
+                    for record in step_records:
+                        if record.get("status") == "running":
+                            record["status"] = "failed"
+                            record["error"] = str(exc)
+                    for pending_index in range(len(step_records) + 1, len(recipe["steps"]) + 1):
+                        pending_step = recipe["steps"][pending_index - 1]
+                        pending_action = next(iter(pending_step))
+                        step_records.append(
+                            {
+                                "step": pending_index,
+                                "action": pending_action,
+                                "status": "pending",
+                                "target": _failure_target(
+                                    pending_action, pending_step[pending_action]
+                                ),
+                            }
+                        )
                     exc.failure_recipe_name = recipe_name
                     exc.failure_step = failure_step
                     exc.failure_action = failure_action
@@ -406,8 +490,40 @@ def run_recipe(
                         )
                         exc.failure_report_path = report_path
                         exc.failure_screenshot_path = screenshot_path
+                        if failure_step and failure_step <= len(step_records):
+                            failed_record = step_records[failure_step - 1]
+                            if report_path is not None:
+                                failed_record["artifacts"].append(str(report_path))
+                            if screenshot_path is not None:
+                                failed_record["screenshot"] = str(screenshot_path)
+                                failed_record["artifacts"].append(str(screenshot_path))
                     except Exception:
                         pass
+                    finished = datetime.now(timezone.utc)
+                    record_path, _, _ = _write_run_record(
+                        output_dir=output_dir,
+                        run_id=run_id,
+                        recipe_name=recipe_name,
+                        recipe_path=recipe_file,
+                        status="failed",
+                        started=started,
+                        finished=finished,
+                        page_title=page_title,
+                        page_url=current_url,
+                        step_records=step_records,
+                        artifacts=_failure_artifacts(
+                            getattr(exc, "failure_report_path", None),
+                            getattr(exc, "failure_screenshot_path", None),
+                            artifacts,
+                        ),
+                        report_path=getattr(exc, "failure_report_path", None),
+                        screenshot_path=getattr(exc, "failure_screenshot_path", None),
+                        error=exc,
+                        rerun_command=getattr(exc, "failure_rerun_command", None),
+                        profile=profile,
+                    )
+                    exc.failure_run_id = run_id
+                    exc.failure_record_path = record_path
                     raise
             finally:
                 context.close()
@@ -431,7 +547,27 @@ def run_recipe(
         extraction_stats,
         final_screenshot,
     )
+    record_path, _, _ = _write_run_record(
+        output_dir=output_dir,
+        run_id=run_id,
+        recipe_name=recipe_name,
+        recipe_path=recipe_file,
+        status="success",
+        started=started,
+        finished=finished,
+        page_title=page_title,
+        page_url=current_url,
+        step_records=step_records,
+        artifacts=[*artifacts, str(report_path)],
+        report_path=report_path,
+        screenshot_path=final_screenshot,
+        error=None,
+        rerun_command=rerun_command,
+        profile=profile,
+    )
     return {
+        "run_id": run_id,
+        "run_record": str(record_path),
         "recipe": recipe_name,
         "url": current_url,
         "extracted": extracted,
@@ -452,6 +588,172 @@ def run_recipe(
         "artifacts": [str(output_dir / artifact) for artifact in artifacts],
         "report": str(report_path),
     }
+
+
+def _write_run_record(
+    *,
+    output_dir: Path,
+    run_id: str,
+    recipe_name: str,
+    recipe_path: Path,
+    status: str,
+    started: datetime,
+    finished: datetime,
+    page_title: str,
+    page_url: str,
+    step_records: list[dict[str, Any]],
+    artifacts: list[str | Path],
+    report_path: Path | None,
+    screenshot_path: Path | None,
+    error: Exception | None,
+    rerun_command: str | None,
+    profile: str | Path | None,
+) -> tuple[Path, Path | None, Path | None]:
+    """Persist a run record and archive its files alongside the record."""
+    run_directory = output_dir / "runs" / run_id
+    record_directories = [run_directory]
+    if profile is not None:
+        from .browser_session import browser_profile_path
+
+        record_directories.append(
+            browser_profile_path(profile) / "run_history" / run_id
+        )
+
+    artifact_values: list[str | Path] = [*artifacts]
+    artifact_values.extend(
+        value
+        for value in (report_path, screenshot_path)
+        if value is not None
+    )
+    for step in step_records:
+        step_artifacts = step.get("artifacts")
+        if isinstance(step_artifacts, list):
+            artifact_values.extend(
+                value for value in step_artifacts if isinstance(value, (str, Path))
+            )
+        step_screenshot = step.get("screenshot")
+        if isinstance(step_screenshot, (str, Path)):
+            artifact_values.append(step_screenshot)
+
+    artifact_sources: list[Path] = []
+    seen_sources: set[Path] = set()
+    for value in artifact_values:
+        source = _resolve_run_artifact(value, output_dir)
+        if source is None or source in seen_sources:
+            continue
+        seen_sources.add(source)
+        artifact_sources.append(source)
+
+    artifact_names: dict[Path, str] = {}
+    used_names = {"run.json"}
+    for source in artifact_sources:
+        name = source.name or "artifact"
+        if name in used_names:
+            stem = source.stem or "artifact"
+            suffix = source.suffix
+            index = 2
+            while f"{stem}-{index}{suffix}" in used_names:
+                index += 1
+            name = f"{stem}-{index}{suffix}"
+        used_names.add(name)
+        artifact_names[source] = name
+
+    for directory in record_directories:
+        directory.mkdir(parents=True, exist_ok=True)
+        for source, name in artifact_names.items():
+            shutil.copy2(source, directory / name)
+
+    def archived_reference(value: object) -> str | None:
+        if not isinstance(value, (str, Path)):
+            return None
+        source = _resolve_run_artifact(value, output_dir)
+        if source is None:
+            return None
+        return artifact_names.get(source)
+
+    stored_steps: list[dict[str, Any]] = []
+    for step in step_records:
+        stored_step = dict(step)
+        step_artifacts = step.get("artifacts")
+        if isinstance(step_artifacts, list):
+            stored_step["artifacts"] = [
+                reference
+                for value in step_artifacts
+                if (reference := archived_reference(value)) is not None
+            ]
+        screenshot_reference = archived_reference(step.get("screenshot"))
+        if screenshot_reference is not None:
+            stored_step["screenshot"] = screenshot_reference
+        else:
+            stored_step.pop("screenshot", None)
+        stored_steps.append(stored_step)
+
+    record = {
+        "run_id": run_id,
+        "recipe": recipe_name,
+        "recipe_path": str(recipe_path),
+        "status": status,
+        "started_at": started.isoformat(),
+        "finished_at": finished.isoformat(),
+        "page_title": page_title,
+        "url": page_url,
+        "steps": stored_steps,
+        "artifacts": list(artifact_names.values()),
+        "report": archived_reference(report_path),
+        "screenshot": archived_reference(screenshot_path),
+        "error": str(error) if error is not None else None,
+        "rerun_command": rerun_command,
+    }
+    if error is not None:
+        record.update(
+            {
+                "failure_step": getattr(error, "failure_step", None),
+                "failure_action": getattr(error, "failure_action", None),
+                "failure_target": getattr(error, "failure_target", None),
+            }
+        )
+
+    record_path = run_directory / "run.json"
+    serialized_record = json.dumps(record, ensure_ascii=False, indent=2) + "\n"
+    for directory in record_directories:
+        (directory / "run.json").write_text(serialized_record, encoding="utf-8")
+
+    return (
+        record_path,
+        record_path.parent / record["report"] if record["report"] else None,
+        record_path.parent / record["screenshot"] if record["screenshot"] else None,
+    )
+
+
+def _resolve_run_artifact(value: str | Path, output_dir: Path) -> Path | None:
+    raw_path = Path(value).expanduser()
+    if raw_path.is_absolute():
+        candidate = raw_path
+    else:
+        resolved_raw_path = raw_path.resolve()
+        resolved_output_dir = output_dir.resolve()
+        if resolved_raw_path.is_relative_to(resolved_output_dir):
+            candidate = raw_path
+        elif (output_dir / raw_path).is_file():
+            candidate = output_dir / raw_path
+        else:
+            candidate = raw_path
+    try:
+        resolved_candidate = candidate.resolve()
+    except (OSError, RuntimeError):
+        return None
+    return resolved_candidate if resolved_candidate.is_file() else None
+
+
+def _failure_artifacts(
+    report_path: Path | None,
+    screenshot_path: Path | None,
+    artifacts: list[str],
+) -> list[str | Path]:
+    return [
+        *artifacts,
+        *(path for path in (report_path, screenshot_path) if path is not None),
+    ]
 
 
 def _extract_table(

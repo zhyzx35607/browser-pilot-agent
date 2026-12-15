@@ -36,17 +36,16 @@ sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
 
 ### 首次安装
 
-安装项目依赖并下载 Chromium：
+安装项目依赖；浏览器运行时必须由开发机或 CI 环境预先提供。本文档和烟测只复用已有的可用 Playwright Chromium，不负责下载浏览器：
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
-uv run playwright install chromium
 ```
 
-首次使用环境时需要执行一次 `uv run playwright install chromium`。后续常规烟测会复用已安装的 Chromium，不会重复安装。
+首次使用环境时，请先确认预置的 Chromium 可以由 Playwright 启动；后续常规烟测会复用同一运行时。
 
-完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装 Chromium，因此首次运行前仍需执行上面的浏览器安装命令。
+完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装浏览器，因此运行前请确认环境已经预置并可启动 Chromium。
 
 ### 最小冒烟
 
@@ -60,7 +59,7 @@ bash scripts/smoke_extract_recovery.sh
 uv run python scripts/smoke_ci_recipe_recovery.py
 ```
 
-若烟测报告找不到浏览器，请先按上文安装 Chromium，再重试。`smoke_ci_recipe_recovery.py` 的配方回放临时报告会随烟测结束清理；`smoke_extract_recovery.sh` 每次默认创建唯一的 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 目录，提取结果和报告分别写入其中的 `extracted.json` 与 `extracted.report.md`，避免并发烟测互相覆盖。可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录以便保留产物。
+若烟测报告找不到浏览器，请检查环境是否已预置可启动的 Chromium，并确认 Playwright 可以访问该运行时后重试。`smoke_ci_recipe_recovery.py` 的配方回放临时报告会随烟测结束清理；`smoke_extract_recovery.sh` 每次默认创建唯一的 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 目录，提取结果和报告分别写入其中的 `extracted.json` 与 `extracted.report.md`，避免并发烟测互相覆盖。可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录以便保留产物。
 
 ### 失败恢复
 
@@ -827,6 +826,8 @@ uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
 ```
 
+多步骤项目申请配方的依赖安装、参数、手动回放和产物查看方式见 [`examples/recipe_replay/README.md`](examples/recipe_replay/README.md)。
+
 ## 配方与其他命令
 
 ### 直接编写和重放 YAML 配方
@@ -938,6 +939,47 @@ uv run python scripts/smoke_recipe_failure_scene.py
 
 检查产物保存在临时目录，退出后会自动清理；手动运行上面的命令则保留产物，方便查看报告和截图。
 
+### 查看最近运行记录
+
+配方运行会在 `--out` 目录保存主记录 `${OUT}/runs/<运行记录ID>/run.json`；指定 `--profile` 时，还会在该浏览器配置目录的 `run_history/<运行记录ID>/run.json` 保存一份可查询的历史记录。成功产物通常包括 `report.md`、提取结果和截图；失败产物包括 `failure.report.md` 与 `failure.png`。
+
+为便于查询，可在回放时显式使用同一个浏览器配置目录：
+
+```sh
+export BROWSER_PILOT_PROFILE="./browser-profile"
+uv run browser-pilot recipe history list --profile "$BROWSER_PILOT_PROFILE"
+uv run browser-pilot recipe history show <运行记录ID> --profile "$BROWSER_PILOT_PROFILE"
+uv run browser-pilot recipe history show <运行记录ID> --json --profile "$BROWSER_PILOT_PROFILE"
+uv run browser-pilot recipe history open <运行记录ID> --profile "$BROWSER_PILOT_PROFILE"
+```
+
+`history list` 按开始时间倒序列出记录；`show` 查看步骤、状态和产物，`open` 优先打开 `run.html`、`run.md`、`report.html` 或 `report.md`，没有这些文件时回退到 `run.json`。回放命令也应传入 `--profile "$BROWSER_PILOT_PROFILE"`，或使用同名的 `BROWSER_PILOT_PROFILE` 环境变量，以便记录写入预期的配置目录。
+
+#### 运行本地表单配方示例
+
+下面的示例通过 `file://` 直接打开本地页面，提交逻辑也在页面内完成，无需启动 HTTP 服务。先安装项目依赖，并确认环境已有可由 Playwright 启动的 Chromium。
+
+```sh
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+uv sync --extra dev
+
+PROFILE="${TMPDIR:-/tmp}/browser-pilot-recipe-run-profile"
+OUT="${TMPDIR:-/tmp}/browser-pilot-recipe-run-output"
+uv run browser-pilot recipe validate examples/recipe_run_artifacts/request.yaml
+uv run browser-pilot recipe replay examples/recipe_run_artifacts/request.yaml \
+  --url "file://$(pwd)/examples/recipe_run_artifacts/request.html" \
+  --profile "$PROFILE" --out "$OUT"
+```
+
+成功回放会在 `$OUT` 下生成 `report.md`、`confirmation.json`、`confirmation.csv`、`request-ready.png` 和 `request-submitted.png`。终端会显示运行记录 ID。先查看最近记录，再复制 ID 传给 `show` 或 `open`。
+
+```sh
+uv run browser-pilot recipe history list --profile "$PROFILE"
+uv run browser-pilot recipe history show <运行记录ID> --profile "$PROFILE"
+uv run browser-pilot recipe history show <运行记录ID> --json --profile "$PROFILE"
+uv run browser-pilot recipe history open <运行记录ID> --profile "$PROFILE"
+```
+
 使用 `edit` 从网页表格创建可重复运行的 YAML 配方：
 
 ```sh
@@ -963,7 +1005,7 @@ uv run browser-pilot extract recipes/extract-article.yaml \
 bash scripts/smoke_extract_recovery.sh
 ```
 
-该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用已安装的 Playwright Chromium。如果尚未安装浏览器，请先按“安装与快速运行”执行 `uv run playwright install chromium`。每次默认在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 下创建独立目录写入 JSON 结果，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录。
+该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用环境中已预置的 Playwright Chromium，不负责准备浏览器运行时。每次默认在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 下创建独立目录写入 JSON 结果，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录。
 
 ### 本次 CI 故障记录
 
@@ -1125,12 +1167,11 @@ uv run browser-pilot form-map "$form_url" --interactive \
 
 ### 快速回归
 
-适合本地改动后的快速检查；首次运行前先完成上面的首次安装：
+适合本地改动后的快速检查；首次运行前先完成上面的依赖安装，并确认环境已预置可用的 Chromium：
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
-uv run playwright install chromium
 uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_table_export.py
@@ -1141,7 +1182,7 @@ uv run python scripts/smoke_recipe_replay.py
 
 ### 完整 CI 等价验证（Ubuntu）
 
-下面的命令与 GitHub Actions 的浏览器验证步骤保持一致，需要 Ubuntu/Linux 上的 `sudo`、`xvfb` 和前置条件中列出的系统依赖：
+下面的命令与 GitHub Actions 的浏览器验证步骤保持一致，需要 Ubuntu/Linux 上的 `sudo`、`xvfb`、前置条件中列出的系统依赖，以及由 Ubuntu/CI 环境预置的可用 Chromium 运行时：
 
 ```sh
 sudo apt-get update
@@ -1149,9 +1190,7 @@ sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
 
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
-export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
 uv sync --extra dev
-uv run playwright install --with-deps chromium
 
 uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
