@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import csv
+import html
 import json
 import re
 import shlex
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import yaml
 from playwright.sync_api import Page, sync_playwright
+
+from .browser_session import browser_profile_path
 
 
 class RecipeError(ValueError):
@@ -182,12 +186,41 @@ def run_recipe(
     rerun_command: str | None = None,
 ) -> dict[str, Any]:
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
-    recipe = load_recipe(recipe_path)
+    recipe_file = Path(recipe_path).expanduser()
     output_dir = Path(out)
     output_dir.mkdir(parents=True, exist_ok=True)
-    recipe_name = str(recipe.get("name") or Path(recipe_path).stem)
+    run_id = uuid.uuid4().hex
     started = datetime.now(timezone.utc)
+    recipe_name = recipe_file.stem
     current_url = ""
+    page_title = ""
+    recipe: dict[str, Any]
+    try:
+        recipe = load_recipe(recipe_file)
+        recipe_name = str(recipe.get("name") or recipe_file.stem)
+    except Exception as exc:
+        finished = datetime.now(timezone.utc)
+        record_path, _, _ = _write_run_record(
+            output_dir=output_dir,
+            run_id=run_id,
+            recipe_name=recipe_name,
+            recipe_path=recipe_file,
+            status="failed",
+            started=started,
+            finished=finished,
+            page_title=page_title,
+            page_url=current_url,
+            step_records=[],
+            artifacts=[],
+            report_path=None,
+            screenshot_path=None,
+            error=exc,
+            rerun_command=None,
+            profile=profile,
+        )
+        setattr(exc, "failure_run_id", run_id)
+        setattr(exc, "failure_record_path", record_path)
+        raise
     extracted: dict[str, list[dict[str, Any]]] = {}
     extraction_stats: dict[str, dict[str, int]] = {}
     extraction_counts: dict[str, dict[str, int]] = {}
@@ -195,6 +228,7 @@ def run_recipe(
     final_screenshot: Path | None = None
     screenshots_to_capture: list[Path] = []
     step_reports: list[str] = []
+    step_records: list[dict[str, Any]] = []
     completed_actions: list[str] = []
     first_navigation = True
 
@@ -249,8 +283,17 @@ def run_recipe(
                         failure_step = index
                         failure_action = action
                         failure_target = _failure_target(action, raw_config)
+                        step_records.append(
+                            {
+                                "step": index,
+                                "action": action,
+                                "status": "running",
+                                "target": failure_target,
+                            }
+                        )
                         config = _substitute_params(raw_config, params or {}, index)
                         failure_target = _failure_target(action, config)
+                        step_records[-1]["target"] = failure_target
                         if action == "navigate":
                             original_target = str(config.get("url", ""))
                             target = original_target
@@ -364,11 +407,44 @@ def run_recipe(
                             artifacts.append(path.name)
                             step_reports.append(f"{index}. Saved screenshot {path.name}")
                         completed_actions.append(action)
+                        step_records[-1]["status"] = "success"
+                        step_records[-1]["result"] = step_reports[-1].removeprefix(
+                            f"{index}. "
+                        )
                     current_url = page.url
+                    try:
+                        page_title = page.title()
+                    except Exception:
+                        page_title = ""
                     for screenshot_path in screenshots_to_capture:
                         screenshot_path.parent.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(screenshot_path), full_page=True)
                 except Exception as exc:
+                    try:
+                        current_url = page.url or current_url
+                    except Exception:
+                        pass
+                    try:
+                        page_title = page.title()
+                    except Exception:
+                        page_title = ""
+                    for record in step_records:
+                        if record.get("status") == "running":
+                            record["status"] = "failed"
+                            record["error"] = str(exc)
+                    for pending_index in range(len(step_records) + 1, len(recipe["steps"]) + 1):
+                        pending_step = recipe["steps"][pending_index - 1]
+                        pending_action = next(iter(pending_step))
+                        step_records.append(
+                            {
+                                "step": pending_index,
+                                "action": pending_action,
+                                "status": "pending",
+                                "target": _failure_target(
+                                    pending_action, pending_step[pending_action]
+                                ),
+                            }
+                        )
                     exc.failure_recipe_name = recipe_name
                     exc.failure_step = failure_step
                     exc.failure_action = failure_action
@@ -408,6 +484,31 @@ def run_recipe(
                         exc.failure_screenshot_path = screenshot_path
                     except Exception:
                         pass
+                    finished = datetime.now(timezone.utc)
+                    record_path, _, _ = _write_run_record(
+                        output_dir=output_dir,
+                        run_id=run_id,
+                        recipe_name=recipe_name,
+                        recipe_path=recipe_file,
+                        status="failed",
+                        started=started,
+                        finished=finished,
+                        page_title=page_title,
+                        page_url=current_url,
+                        step_records=step_records,
+                        artifacts=_failure_artifacts(
+                            output_dir,
+                            getattr(exc, "failure_report_path", None),
+                            getattr(exc, "failure_screenshot_path", None),
+                        ),
+                        report_path=getattr(exc, "failure_report_path", None),
+                        screenshot_path=getattr(exc, "failure_screenshot_path", None),
+                        error=exc,
+                        rerun_command=getattr(exc, "failure_rerun_command", None),
+                        profile=profile,
+                    )
+                    exc.failure_run_id = run_id
+                    exc.failure_record_path = record_path
                     raise
             finally:
                 context.close()

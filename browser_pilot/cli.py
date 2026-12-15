@@ -380,6 +380,39 @@ def build_parser() -> argparse.ArgumentParser:
         help="配方所在的浏览器配置目录",
     )
 
+    recipe_history = recipe_commands.add_parser(
+        "history", help="查看命名配方的运行记录"
+    )
+    history_commands = recipe_history.add_subparsers(
+        dest="history_command", required=True
+    )
+    history_list = history_commands.add_parser(
+        "list", help="列出运行记录"
+    )
+    history_list.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="运行记录所在的浏览器配置目录",
+    )
+    history_show = history_commands.add_parser(
+        "show", help="查看运行记录详情"
+    )
+    history_show.add_argument("run_id", metavar="运行记录ID", help="运行记录 ID")
+    history_show.add_argument(
+        "--json", action="store_true", help="以 JSON 输出完整运行记录"
+    )
+    history_show.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="运行记录所在的浏览器配置目录",
+    )
+    history_open = history_commands.add_parser(
+        "open", help="在浏览器中打开运行记录"
+    )
+    history_open.add_argument("run_id", metavar="运行记录ID", help="运行记录 ID")
+    history_open.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="运行记录所在的浏览器配置目录",
+    )
+
     recipe_create = recipe_commands.add_parser(
         "create", help="从网页操作参数创建命名配方"
     )
@@ -1883,6 +1916,45 @@ def main() -> int:
 def _run_named_recipe_command(args: argparse.Namespace) -> int:
     from .recipe_recorder import RecipeStore, run_named_recipe
 
+    if args.recipe_command == "history":
+        from .run_history import RunHistoryStore
+
+        history = RunHistoryStore(args.profile)
+        if args.history_command == "list":
+            records = history.list()
+            if not records:
+                print("当前浏览器配置中没有已保存的运行记录。")
+                return 0
+            for record in records:
+                print(
+                    f"{record.run_id} | {record.recipe} | {record.status} | "
+                    f"{record.started_at} - {record.finished_at} | "
+                    f"{record.step_count} 步 | {record.record_path}"
+                )
+            return 0
+
+        if args.history_command == "show":
+            record = history.get(args.run_id)
+            if args.json:
+                print(json.dumps(record, ensure_ascii=False, indent=2, default=str))
+                return 0
+            _print_run_history_detail(record, args.run_id)
+            return 0
+
+        if args.history_command == "open":
+            path = history.open(args.run_id).expanduser().resolve()
+            try:
+                opened = webbrowser.open(path.as_uri())
+            except (OSError, webbrowser.Error):
+                opened = False
+            if opened:
+                print(f"已打开运行记录：{path}")
+            else:
+                print(f"无法自动打开运行记录，请用浏览器打开：{path}")
+            return 0
+
+        raise ValueError(f"未知运行记录命令：{args.history_command}")
+
     store = RecipeStore(args.profile)
     if args.recipe_command == "list":
         recipes = store.list()
@@ -2113,6 +2185,42 @@ def _print_named_recipe_result(result: dict[str, object]) -> None:
         print("提取结果：")
         print(json.dumps(result["extracted"], ensure_ascii=False, indent=2))
     print(f"执行报告：{result['report']}")
+    run_id = result.get("run_id")
+    run_record = result.get("run_record") or result.get("record_path")
+    if run_id:
+        print(f"运行记录 ID：{run_id}")
+    if run_record:
+        print(f"运行记录：{run_record}")
+
+
+def _print_run_history_detail(record: dict[str, object], run_id: str) -> None:
+    print(f"运行记录：{record.get('run_id') or run_id}")
+    print(f"任务配方：{record.get('recipe', '')}")
+    print(f"状态：{record.get('status', 'unknown')}")
+    if record.get("started_at"):
+        print(f"开始时间：{record['started_at']}")
+    if record.get("finished_at"):
+        print(f"结束时间：{record['finished_at']}")
+    steps = record.get("steps")
+    if isinstance(steps, list):
+        print(f"步骤数：{len(steps)}")
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            number = step.get("step", "?")
+            action = step.get("action", "")
+            status = step.get("status", "")
+            detail = step.get("result") or step.get("error") or ""
+            suffix = f"：{detail}" if detail else ""
+            print(f"第 {number} 步（{_failure_action_label(str(action))}）：{status}{suffix}")
+    artifacts = record.get("artifacts")
+    if isinstance(artifacts, list) and artifacts:
+        print("产物：")
+        for artifact in artifacts:
+            print(f"- {artifact}")
+    report = record.get("report")
+    if report:
+        print(f"执行报告：{report}")
 
 
 def _parse_recipe_params(values: list[str]) -> dict[str, str]:

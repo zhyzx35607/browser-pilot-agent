@@ -827,6 +827,8 @@ uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
 ```
 
+多步骤项目申请配方的依赖安装、参数、手动回放和产物查看方式见 [`examples/recipe_replay/README.md`](examples/recipe_replay/README.md)。
+
 ## 配方与其他命令
 
 ### 直接编写和重放 YAML 配方
