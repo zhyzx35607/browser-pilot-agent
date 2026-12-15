@@ -486,11 +486,30 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_show = recipe_commands.add_parser(
-        "show", aliases=["preview"], help="预览命名配方的操作步骤"
+        "show", help="显示命名配方的原始操作步骤"
     )
     recipe_show.add_argument("name", metavar="名称", help="配方名称")
     recipe_show.add_argument(
         "--profile", type=Path, metavar="配置目录", help="配方所在的浏览器配置目录"
+    )
+
+    recipe_preview = recipe_commands.add_parser(
+        "preview", help="预览命名配方或 YAML 配方的参数替换和操作"
+    )
+    recipe_preview.add_argument(
+        "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
+    )
+    recipe_preview.add_argument(
+        "--param", action="append", default=[], metavar="键=值",
+        help="替换配方中的 {{param:键}}，可重复指定",
+    )
+    recipe_preview.add_argument("--url", metavar="网页地址", help="覆盖首次导航地址")
+    recipe_preview.add_argument(
+        "--json", action="store_true", help="以 JSON 输出预览和参数状态"
+    )
+    recipe_preview.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="命名配方所在的配置目录",
     )
 
     recipe_edit = recipe_commands.add_parser(
@@ -2008,10 +2027,27 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
         print(json.dumps(recipe["steps"], ensure_ascii=False, indent=2))
         return 0
 
-    if args.recipe_command in {"show", "preview"}:
+    if args.recipe_command == "show":
         recipe = store.get(args.name)
         print(f"任务配方：{recipe.get('name', args.name)}")
         print(json.dumps(recipe["steps"], ensure_ascii=False, indent=2))
+        return 0
+
+    if args.recipe_command == "preview":
+        from .recipe_preview import parse_recipe_params, prepare_recipe_preview
+
+        recipe_path = _resolve_recipe_target(args.target, store)
+        recipe = load_recipe(recipe_path)
+        preview = prepare_recipe_preview(
+            recipe,
+            parse_recipe_params(args.param),
+            url=args.url,
+            recipe_name=str(recipe.get("name") or recipe_path.stem),
+        )
+        if args.json:
+            print(json.dumps(preview.as_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(preview.render())
         return 0
 
     if args.recipe_command == "script":
@@ -2234,13 +2270,9 @@ def _print_run_history_detail(record: dict[str, object], run_id: str) -> None:
 
 
 def _parse_recipe_params(values: list[str]) -> dict[str, str]:
-    params: dict[str, str] = {}
-    for value in values:
-        name, separator, content = value.partition("=")
-        if not separator or not name.strip():
-            raise ValueError(f"参数格式须为 键=值：{value}")
-        params[name.strip()] = content
-    return params
+    from .recipe_preview import parse_recipe_params
+
+    return parse_recipe_params(values)
 
 
 def _current_rerun_command() -> str:
