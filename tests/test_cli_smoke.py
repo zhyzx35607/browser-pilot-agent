@@ -18,8 +18,8 @@ def test_demo_cli_writes_report_export_and_screenshots(tmp_path: Path) -> None:
 
     output_dir = tmp_path / "demo"
     report = output_dir / "report.md"
-    assert "Completed local-form." in result.stdout
-    assert f"Report: {report}" in result.stdout
+    assert "已完成配方 local-form。" in result.stdout
+    assert f"执行报告：{report}" in result.stdout
     report_text = report.read_text(encoding="utf-8")
     assert "# Browser Pilot run: local-form" in report_text
     assert "11. Extracted 1 rows as json, csv" in report_text

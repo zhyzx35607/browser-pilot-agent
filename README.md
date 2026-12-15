@@ -27,7 +27,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 
 ### 前置条件
 
-需要 Python 3.10 或更新版本、`uv`，以及可运行 Chromium 的环境。Linux 上运行 CI 等价验证时，还需要 PDF 文本检查、虚拟显示和桌面交互依赖：
+需要 Python 3.10 或更新版本和 `uv`。本地浏览器验证会复用已预置的 Playwright Chromium，优先使用 `PLAYWRIGHT_BROWSERS_PATH` 指定的目录，未设置时使用 `/root/.cache/ms-playwright`。Linux 上还需要 PDF 文本检查、虚拟显示和桌面交互依赖。GitHub 托管 CI 的运行环境由仓库现有工作流准备。
 
 ```sh
 sudo apt-get update
@@ -36,14 +36,14 @@ sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
 
 ### 首次安装
 
-安装项目依赖；浏览器运行时必须由开发机或 CI 环境预先提供。本文档和烟测只复用已有的可用 Playwright Chromium，不负责下载浏览器：
+安装项目依赖。本地烟测和完整验证复用已预置的 Playwright Chromium。
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 ```
 
-首次使用环境时，请先确认预置的 Chromium 可以由 Playwright 启动；后续常规烟测会复用同一运行时。
+本地验证会读取已配置的 `PLAYWRIGHT_BROWSERS_PATH`；未配置时使用 `/root/.cache/ms-playwright` 中预置的 Chromium。
 
 完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装浏览器，因此运行前请确认环境已经预置并可启动 Chromium。
 
@@ -987,7 +987,7 @@ uv run browser-pilot edit https://example.com/products --out products.yaml
 uv run browser-pilot extract products.yaml --out results/products.csv
 ```
 
-`extract` 接收 YAML 配方文件，必需的 `--out` 是 CSV 或 JSON **结果文件路径**（扩展名必须是 `.csv` 或 `.json`，不是输出目录）。配方可用 `extract-table` 配置表格选择器、行选择器和列映射，也可用 `extract` 读取指定元素的文本或属性；还支持导航、等待、点击、填写和截图。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
+`extract` 接收 YAML 配方文件，必需的 `--out` 指定 CSV 或 JSON **结果文件路径**，扩展名须为 `.csv` 或 `.json`。配方须包含且仅包含一个 `extract-table` 步骤，并配置 `selector` 和非空 `columns` 映射，可通过 `row_selector` 指定数据行。配方还可包含 `extract` 字段提取、导航、等待、点击、填写和截图步骤，`--out` 导出其中的表格提取结果，并在同一目录生成同名 `.png` 截图和 `.report.md` 报告。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
 
 例如，仓库中的 [`recipes/extract-article.yaml`](recipes/extract-article.yaml) 会从包含 `#article-record` 表格的页面读取标题、正文及来源链接。`--url` 可覆盖配方的首次导航网址：
 
@@ -1007,7 +1007,7 @@ bash scripts/smoke_extract_recovery.sh
 
 该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用环境中已预置的 Playwright Chromium，不负责准备浏览器运行时。每次默认在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 下创建独立目录写入 JSON 结果，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录。
 
-需要单独运行 CI 提取恢复烟测时，也可使用。脚本会启动本地网页，分别通过真实 CLI 执行配方回放与 `extract`，并核对两次输出中的标题、正文和来源网址：
+CI 提取恢复烟测可单独运行。脚本会启动本地网页，表格先呈现一行，再由滚动事件延迟加载两行。真实 CLI 分别执行配方回放与 `extract`，并核对三行数据中的标题、正文和来源网址，同时确认两种运行方式导出的结果一致。
 
 ```sh
 uv run python scripts/smoke_extract_ci_recovery.py
@@ -1015,9 +1015,9 @@ uv run python scripts/smoke_extract_ci_recovery.py
 
 ### 本次 CI 故障记录
 
-本次修复追踪到以下失败作业：Run `49380757253`（job `151978462704`）、Run `49367899883`（job `151932497432`）和 Run `49354971087`（job `151886171553`）。三次均停在 `Test recipes and browser-pilot extract smoke` 步骤；网页日志只保留了 `The process '/usr/bin/git' failed with exit code 128` 和 Node.js 20 弃用提示，没有可用的 Python 或浏览器堆栈，因此没有把 `git` 退出码误判为配方根因。
+本次修复追踪到 Run `49380757253`（job `151978462704`）、Run `49367899883`（job `151932497432`）和 Run `49354971087`（job `151886171553`）。GitHub 完整日志因 HTTP 403 权限限制无法读取。可见状态显示主步骤 `Test recipes and browser-pilot extract smoke` 以 exit 1 结束，之后的 post-checkout 清理步骤出现 git exit 128。现有记录无法证明 checkout 清理错误是主步骤失败的原因。
 
-在隔离 `$TMPDIR` 中按工作流安装依赖后，裸 `python` 可能绕过 `UV_PROJECT_ENVIRONMENT`，无法导入 CI 需要的 Playwright；改用 `uv run python` 后，配方回放、浏览器提取恢复、表单填写和页面监控均可复现通过。完整等价命令见下文，最近一次本地结果为 `68 passed`，下载专项为 `3 passed`。
+本地复现发现，懒加载滚动事件与行数检查不同步。滚动触发后，页面异步渲染新行；等待事件完成渲染后，再执行配方 `lazy_load.wait_ms` 并检查行数，才能稳定读到新增数据。恢复烟测现验证初始行和滚动加载的两行，并逐项核对标题、正文和来源网址。完整本地验证清单见下文，当前全量验证结果仍在收集。
 
 使用 `form-fill` 根据 JSON 或 CSV 填写表单，默认保留页面供人工检查：
 
@@ -1186,9 +1186,9 @@ uv run python scripts/smoke_recipe_replay.py
 
 配方重放烟测会在临时目录验证表单提交内容，以及 `confirmation.json`、`confirmation.csv`、`application-ready.png`、`application-submitted.png` 和 `report.md`。
 
-### 完整 CI 等价验证（Ubuntu）
+### 完整本地验证（Ubuntu）
 
-下面的命令与 GitHub Actions 的浏览器验证步骤保持一致，需要 Ubuntu/Linux 上的 `sudo`、`xvfb`、前置条件中列出的系统依赖，以及由 Ubuntu/CI 环境预置的可用 Chromium 运行时：
+下面的命令会在 Ubuntu 本地运行 GitHub Actions 中的测试和浏览器烟测步骤，需要 `sudo`、`xvfb` 和前置条件中列出的系统依赖。浏览器复用已预置的运行时，路径使用现有的 `PLAYWRIGHT_BROWSERS_PATH`，未设置时默认为 `/root/.cache/ms-playwright`。GitHub 托管 CI 的环境和浏览器准备由仓库现有工作流负责。
 
 ```sh
 sudo apt-get update
@@ -1196,6 +1196,7 @@ sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
 
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/root/.cache/ms-playwright}"
 uv sync --extra dev
 
 uv run python scripts/smoke_action_recorder.py
@@ -1216,6 +1217,7 @@ uv run browser-pilot extract examples/table_recipe.yaml \
 test -s "${TMPDIR:-/tmp}/products.csv"
 test -s "${TMPDIR:-/tmp}/products.png"
 bash scripts/smoke_extract_recovery.sh
+uv run python scripts/smoke_extract_ci_recovery.py
 uv run python scripts/smoke_table_export.py
 uv run python scripts/smoke-form-fill.py
 uv run python scripts/smoke-page-watch.py

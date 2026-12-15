@@ -879,7 +879,13 @@ def _scroll_lazy_rows(
     unchanged_scrolls = 0
     previous_count = table.locator(row_selector).count()
     for _ in range(max_scrolls):
-        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        page.evaluate(
+            """async () => {
+                window.scrollTo(0, document.body.scrollHeight);
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+            }"""
+        )
         if wait_ms:
             page.wait_for_timeout(wait_ms)
         current_count = table.locator(row_selector).count()

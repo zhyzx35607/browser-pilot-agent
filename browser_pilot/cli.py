@@ -193,12 +193,16 @@ def build_parser() -> argparse.ArgumentParser:
             "--out 导出 CSV 或 JSON；同时在同一目录生成同名 .png 截图和 .report.md 报告。"
         ),
     )
-    extract.add_argument("recipe", type=Path, help="YAML 提取配方文件路径")
     extract.add_argument(
-        "--out", type=Path, required=True,
+        "recipe", type=Path, metavar="配方文件", help="YAML 提取配方文件路径"
+    )
+    extract.add_argument(
+        "--out", type=Path, required=True, metavar="结果文件",
         help="CSV 或 JSON 结果路径（扩展名须为 .csv 或 .json）；另生成同名 .png 截图和 .report.md 报告",
     )
-    extract.add_argument("--url", help="覆盖配方中的首次导航网页地址")
+    extract.add_argument(
+        "--url", metavar="网页地址", help="覆盖配方中的首次导航网页地址"
+    )
     extract.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
@@ -1867,14 +1871,14 @@ def main() -> int:
             from .demo import run_demo
 
             result = run_demo(headed=args.headed, out=args.out)
-        print(f"Completed {result['recipe']}. Report: {result['report']}")
+        print(f"已完成配方 {result['recipe']}。执行报告：{result['report']}")
         for name, counts in result.get("extraction_counts", {}).items():
             print(
-                f"Extracted {counts['extracted']} rows from {name}; "
-                f"skipped {counts['skipped']} rows"
+                f"从 {name} 提取 {counts['extracted']} 行，"
+                f"跳过 {counts['skipped']} 行"
             )
         for artifact in result.get("artifacts", []):
-            print(f"Saved {artifact}")
+            print(f"已保存：{artifact}")
         return 0
     except (
         RecipeError,
