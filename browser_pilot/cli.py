@@ -186,13 +186,23 @@ def build_parser() -> argparse.ArgumentParser:
     extract = commands.add_parser(
         "extract",
         help="按 YAML 配方提取网页表格并导出",
-        description="启动 Chromium 打开网页，按 YAML 配方提取表格并导出 CSV 或 JSON。",
+        description=(
+            "启动 Chromium 打开网页并按 YAML 配方提取表格。配方须包含且仅包含一个 "
+            "extract-table 步骤，并配置 selector 和非空 columns 映射，例如 "
+            "extract-table: {selector: '#items', columns: {name: 'td:nth-child(1)'}}。"
+            "--out 导出 CSV 或 JSON；同时在同一目录生成同名 .png 截图和 .report.md 报告。"
+        ),
     )
-    extract.add_argument("recipe", type=Path, help="YAML 提取配方文件路径")
     extract.add_argument(
-        "--out", type=Path, required=True, help="CSV 或 JSON 提取结果文件路径"
+        "recipe", type=Path, metavar="配方文件", help="YAML 提取配方文件路径"
     )
-    extract.add_argument("--url", help="覆盖配方中的首次导航网页地址")
+    extract.add_argument(
+        "--out", type=Path, required=True, metavar="结果文件",
+        help="CSV 或 JSON 结果路径（扩展名须为 .csv 或 .json）；另生成同名 .png 截图和 .report.md 报告",
+    )
+    extract.add_argument(
+        "--url", metavar="网页地址", help="覆盖配方中的首次导航网页地址"
+    )
     extract.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
@@ -449,7 +459,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     recipe_create.add_argument(
         "--extract", action="append", default=[], metavar="CSS选择器",
-        help="追加读取元素文本的 extract 步骤；可重复指定",
+        help="追加读取匹配元素的 extract 步骤（默认字段：text、href）；可重复指定",
     )
     recipe_create.add_argument(
         "--format", choices=("json", "csv", "both"), default="json",
@@ -540,7 +550,7 @@ def build_parser() -> argparse.ArgumentParser:
     recipe_run.add_argument(
         "--export", "--output-file", dest="output_file", type=Path,
         metavar="CSV或JSON路径",
-        help="将唯一的 extract-table 步骤直接导出到 CSV 或 JSON 文件",
+        help="直接导出唯一的 extract-table 步骤；扩展名须为 .csv 或 .json，截图和报告仍写入 --out",
     )
 
     recipe_replay = recipe_commands.add_parser(
@@ -569,7 +579,7 @@ def build_parser() -> argparse.ArgumentParser:
     recipe_replay.add_argument(
         "--export", "--output-file", dest="output_file", type=Path,
         metavar="CSV或JSON路径",
-        help="将唯一的 extract-table 步骤直接导出到 CSV 或 JSON 文件",
+        help="直接导出唯一的 extract-table 步骤；扩展名须为 .csv 或 .json，截图和报告仍写入 --out",
     )
     recipe_replay.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
     recipe_replay.add_argument(
@@ -1861,14 +1871,14 @@ def main() -> int:
             from .demo import run_demo
 
             result = run_demo(headed=args.headed, out=args.out)
-        print(f"Completed {result['recipe']}. Report: {result['report']}")
+        print(f"已完成配方 {result['recipe']}。执行报告：{result['report']}")
         for name, counts in result.get("extraction_counts", {}).items():
             print(
-                f"Extracted {counts['extracted']} rows from {name}; "
-                f"skipped {counts['skipped']} rows"
+                f"从 {name} 提取 {counts['extracted']} 行，"
+                f"跳过 {counts['skipped']} 行"
             )
         for artifact in result.get("artifacts", []):
-            print(f"Saved {artifact}")
+            print(f"已保存：{artifact}")
         return 0
     except (
         RecipeError,

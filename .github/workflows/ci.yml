@@ -43,6 +43,7 @@ jobs:
           test -s "${TMPDIR:-/tmp}/products.csv"
           test -s "${TMPDIR:-/tmp}/products.png"
           bash scripts/smoke_extract_recovery.sh
+          uv run python scripts/smoke_extract_ci_recovery.py
           uv run python scripts/smoke_table_export.py
           uv run python scripts/smoke-form-fill.py
           uv run python scripts/smoke-page-watch.py
