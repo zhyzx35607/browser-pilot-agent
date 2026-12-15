@@ -25,7 +25,18 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 
 ## 安装与快速运行
 
-需要 Python 3.10 或更新版本，以及 `uv`。安装依赖并下载 Chromium：
+### 前置条件
+
+需要 Python 3.10 或更新版本、`uv`，以及可运行 Chromium 的环境。Linux 上运行 CI 等价验证时，还需要 PDF 文本检查、虚拟显示和桌面交互依赖：
+
+```sh
+sudo apt-get update
+sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
+```
+
+### 首次安装
+
+安装项目依赖并下载 Chromium：
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
@@ -37,6 +48,8 @@ uv run playwright install chromium
 
 完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装 Chromium，因此首次运行前仍需执行上面的浏览器安装命令。
 
+### 最小冒烟
+
 ```sh
 bash scripts/smoke_extract_recovery.sh
 ```
@@ -44,12 +57,29 @@ bash scripts/smoke_extract_recovery.sh
 也可用一条命令验证配方回放与提取失败恢复。该脚本复用现有烟测，通过正式 CLI 和真实 Playwright Chromium 操作本地示例网页；依赖、缓存和临时文件放在 `$TMPDIR`，不会下载浏览器：
 
 ```sh
-python scripts/smoke_ci_recipe_recovery.py
+uv run python scripts/smoke_ci_recipe_recovery.py
 ```
 
-若烟测报告找不到浏览器，请先按上文安装 Chromium，再重试。若配方或提取断言失败，命令会显示失败输出；配方回放的临时报告会随烟测结束清理，提取结果及报告则保存在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output/extracted.json` 和 `extracted.report.md`，可检查后重跑。
+若烟测报告找不到浏览器，请先按上文安装 Chromium，再重试。`smoke_ci_recipe_recovery.py` 的配方回放临时报告会随烟测结束清理；`smoke_extract_recovery.sh` 每次默认创建唯一的 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 目录，提取结果和报告分别写入其中的 `extracted.json` 与 `extracted.report.md`，避免并发烟测互相覆盖。可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录以便保留产物。
 
-默认提取结果保存在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output/extracted.json`；可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定输出目录。
+### 失败恢复
+
+- 先记录命令退出码和 stderr，再根据输出中的路径查看现场产物；不要只重复执行失败命令。
+- 配方回放失败时，查看 `failure.report.md` 和 `failure.png`，确认失败步骤、已完成步骤以及页面当时的状态。截图可能包含登录信息或表单数据，分享前请检查并遮盖敏感内容。
+- Browser Pilot 不会自动重放已完成步骤。重新运行前先确认先前的点击或提交是否已经生效，避免重复提交。
+- 修正 YAML 后先校验，再手动重放；下面的命令演示如何保留提取烟测产物：
+
+```sh
+uv run browser-pilot recipe validate examples/recipe-failure/corrected.yaml
+uv run browser-pilot recipe replay examples/recipe-failure/corrected.yaml \
+  --url "file://$(pwd)/examples/recipe-failure/index.html" \
+  --out "${TMPDIR:-/tmp}/browser-pilot-recipe-failure/corrected"
+
+SMOKE_EXTRACT_RECOVERY_OUT_DIR="$PWD/results/extract-recovery" \
+  bash scripts/smoke_extract_recovery.sh
+```
+
+完整的过期配方失败现场示例见[配方与其他命令](#配方与其他命令)。
 
 一键验证表单字段地图会打开本地示例表单，通过真实 CLI 扫描字段，并在真实 Chromium 中点击字段地图定位长页面中的控件。
 
@@ -933,7 +963,13 @@ uv run browser-pilot extract recipes/extract-article.yaml \
 bash scripts/smoke_extract_recovery.sh
 ```
 
-该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用已安装的 Playwright Chromium。如果尚未安装浏览器，请先按“安装与快速运行”执行 `uv run playwright install chromium`。默认 JSON 结果写入 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output/extracted.json`，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 更改输出目录。
+该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用已安装的 Playwright Chromium。如果尚未安装浏览器，请先按“安装与快速运行”执行 `uv run playwright install chromium`。每次默认在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 下创建独立目录写入 JSON 结果，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录。
+
+### 本次 CI 故障记录
+
+本次修复追踪到以下失败作业：Run `49380757253`（job `151978462704`）、Run `49367899883`（job `151932497432`）和 Run `49354971087`（job `151886171553`）。三次均停在 `Test recipes and browser-pilot extract smoke` 步骤；网页日志只保留了 `The process '/usr/bin/git' failed with exit code 128` 和 Node.js 20 弃用提示，没有可用的 Python 或浏览器堆栈，因此没有把 `git` 退出码误判为配方根因。
+
+在隔离 `$TMPDIR` 中按工作流安装依赖后，裸 `python` 可能绕过 `UV_PROJECT_ENVIRONMENT`，无法导入 CI 需要的 Playwright；改用 `uv run python` 后，配方回放、浏览器提取恢复、表单填写和页面监控均可复现通过。完整等价命令见下文，最近一次本地结果为 `68 passed`，下载专项为 `3 passed`。
 
 使用 `form-fill` 根据 JSON 或 CSV 填写表单，默认保留页面供人工检查：
 
@@ -1087,11 +1123,14 @@ uv run browser-pilot form-map "$form_url" --interactive \
 
 ## 开发与验证
 
+### 快速回归
+
+适合本地改动后的快速检查；首次运行前先完成上面的首次安装：
+
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run playwright install chromium
-uv run pytest -q
 uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_table_export.py
@@ -1100,4 +1139,44 @@ uv run python scripts/smoke_recipe_replay.py
 
 配方重放烟测会在临时目录验证表单提交内容，以及 `confirmation.json`、`confirmation.csv`、`application-ready.png`、`application-submitted.png` 和 `report.md`。
 
-GitHub Actions 会运行测试、配方检查以及真实 Chromium 浏览器烟测。
+### 完整 CI 等价验证（Ubuntu）
+
+下面的命令与 GitHub Actions 的浏览器验证步骤保持一致，需要 Ubuntu/Linux 上的 `sudo`、`xvfb` 和前置条件中列出的系统依赖：
+
+```sh
+sudo apt-get update
+sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
+
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
+export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
+uv sync --extra dev
+uv run playwright install --with-deps chromium
+
+uv run python scripts/smoke_action_recorder.py
+uv run python scripts/smoke_recipe_replay.py
+uv run python scripts/smoke_recipe_failure_scene.py
+xvfb-run -a uv run python scripts/smoke_saved_sessions.py
+uv run python scripts/smoke_responsive_previews.py
+uv run python scripts/smoke_screenshot_gallery.py
+uv run python scripts/smoke_visual_compare.py
+uv run python scripts/smoke_screenshot_compare.py
+uv run python scripts/smoke_accessibility_report.py
+uv run python scripts/smoke_annotated_capture.py
+uv run pytest -q
+uv run python scripts/smoke_session_bookmarks.py
+uv run python scripts/smoke_page_compare.py --launch
+uv run browser-pilot extract examples/table_recipe.yaml \
+  --out "${TMPDIR:-/tmp}/products.csv"
+test -s "${TMPDIR:-/tmp}/products.csv"
+test -s "${TMPDIR:-/tmp}/products.png"
+bash scripts/smoke_extract_recovery.sh
+uv run python scripts/smoke_table_export.py
+uv run python scripts/smoke-form-fill.py
+uv run python scripts/smoke-page-watch.py
+uv run python scripts/smoke-linked-downloads.py
+uv run python -m pytest tests/test_download_selection.py -q
+uv run python scripts/smoke-download-collector.py
+```
+
+GitHub Actions 会运行测试、配方检查以及真实 Chromium 浏览器烟测；本地只需针对改动范围运行快速回归，遇到 CI 专属问题再执行完整清单。
