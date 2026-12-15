@@ -6,15 +6,14 @@
 
 ## 安装依赖
 
-在仓库根目录执行以下命令。`uv sync --extra dev` 安装项目及开发依赖，`playwright install chromium` 下载真实浏览器运行时。
+在仓库根目录执行以下命令。`uv sync --extra dev` 安装项目及开发依赖；运行配方前，环境必须预先提供可启动的 Playwright Chromium。本文档和烟测复用已有运行时，不负责下载浏览器。
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
-uv run playwright install chromium
 ```
 
-如果环境中已经安装过 Chromium，后续运行可以跳过浏览器下载。配方校验只读取 YAML，不会启动浏览器：
+请先确认预置的 Chromium 可以由 Playwright 启动。配方校验只读取 YAML，不会启动浏览器：
 
 ```sh
 uv run browser-pilot recipe validate examples/recipe_replay/application.yaml
@@ -86,6 +85,17 @@ application-submitted.png
 ```
 
 `confirmation.json` 和 `confirmation.csv` 都应包含 `Application received`。`application-ready.png` 是提交前的完整页面，`application-submitted.png` 是确认页截图。`report.md` 记录每个步骤的状态和产物链接。
+
+如果回放时指定了 `--profile`，同一条记录还会保存到 `<PROFILE>/run_history/<运行记录ID>/run.json`，其中 `<PROFILE>` 是该次回放使用的浏览器配置目录。回放成功或失败后，终端会打印运行记录 ID；使用同一个配置目录即可查看最近记录：
+
+```sh
+export BROWSER_PILOT_PROFILE="./browser-profile"
+uv run browser-pilot recipe history list --profile "$BROWSER_PILOT_PROFILE"
+uv run browser-pilot recipe history show <运行记录ID> --profile "$BROWSER_PILOT_PROFILE"
+uv run browser-pilot recipe history open <运行记录ID> --profile "$BROWSER_PILOT_PROFILE"
+```
+
+`history show` 也支持 `--json`。`history open` 会优先打开 `run.html`、`run.md`、`report.html` 或 `report.md`，最后回退到 `run.json`。
 
 烟测脚本使用临时目录并在结束时清理，因此不会留下可供后续查看的固定路径。需要保留某次记录时，请使用手动回放的 `--out` 指向仓库外的固定目录，例如 `results/recipe-replay`，然后打开该目录中的 `report.md`。截图和表单内容可能包含个人信息，分享前请检查文件内容。
 
