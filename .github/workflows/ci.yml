@@ -9,6 +9,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
@@ -21,32 +22,64 @@ jobs:
           sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
       - name: Test recipes and browser-pilot extract smoke
         run: |
+          set -euo pipefail
           export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
           export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
           export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
           uv sync --extra dev
           uv run playwright install --with-deps chromium
-          uv run python scripts/smoke_action_recorder.py
-          uv run python scripts/smoke_recipe_replay.py
-          uv run python scripts/smoke_recipe_failure_scene.py
-          xvfb-run -a uv run python scripts/smoke_saved_sessions.py
-          uv run python scripts/smoke_responsive_previews.py
-          uv run python scripts/smoke_screenshot_gallery.py
-          uv run python scripts/smoke_visual_compare.py
-          uv run python scripts/smoke_screenshot_compare.py
-          uv run python scripts/smoke_accessibility_report.py
-          uv run python scripts/smoke_annotated_capture.py
-          uv run pytest -q
-          uv run python scripts/smoke_session_bookmarks.py
-          uv run python scripts/smoke_page_compare.py --launch
-          uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"
-          test -s "${TMPDIR:-/tmp}/products.csv"
-          test -s "${TMPDIR:-/tmp}/products.png"
-          bash scripts/smoke_extract_recovery.sh
-          uv run python scripts/smoke_extract_ci_recovery.py
-          uv run python scripts/smoke_table_export.py
-          uv run python scripts/smoke-form-fill.py
-          uv run python scripts/smoke-page-watch.py
-          uv run python scripts/smoke-linked-downloads.py
-          uv run python -m pytest tests/test_download_selection.py -q
-          uv run python scripts/smoke-download-collector.py
+          ci_logs="${TMPDIR:-/tmp}/browser-pilot-ci-logs"
+          mkdir -p "$ci_logs"
+          (
+            set -e
+            uv run python scripts/smoke_action_recorder.py
+            uv run python scripts/smoke_recipe_replay.py
+            uv run python scripts/smoke_recipe_failure_scene.py
+            xvfb-run -a uv run python scripts/smoke_saved_sessions.py
+            uv run python scripts/smoke_responsive_previews.py
+            uv run python scripts/smoke_screenshot_gallery.py
+          ) >"$ci_logs/recipes.log" 2>&1 &
+          recipes_pid=$!
+          (
+            set -e
+            uv run python scripts/smoke_visual_compare.py
+            uv run python scripts/smoke_screenshot_compare.py
+            uv run python scripts/smoke_accessibility_report.py
+            uv run python scripts/smoke_annotated_capture.py
+            uv run python scripts/smoke_session_bookmarks.py
+            uv run python scripts/smoke_page_compare.py --launch
+            uv run python scripts/smoke-form-fill.py
+            uv run python scripts/smoke-page-watch.py
+            uv run python scripts/smoke-linked-downloads.py
+            uv run python -m pytest tests/test_download_selection.py -q
+            uv run python scripts/smoke-download-collector.py
+          ) >"$ci_logs/browser-features.log" 2>&1 &
+          browser_features_pid=$!
+          (
+            set -e
+            uv run pytest -q
+            uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"
+            test -s "${TMPDIR:-/tmp}/products.csv"
+            test -s "${TMPDIR:-/tmp}/products.png"
+            bash scripts/smoke_extract_recovery.sh
+            uv run python scripts/smoke_extract_ci_recovery.py
+            uv run python scripts/smoke_table_export.py
+          ) >"$ci_logs/tests-and-extract.log" 2>&1 &
+          tests_and_extract_pid=$!
+          failed=0
+          for group in recipes browser-features tests-and-extract; do
+            case "$group" in
+              recipes) pid="$recipes_pid" ;;
+              browser-features) pid="$browser_features_pid" ;;
+              tests-and-extract) pid="$tests_and_extract_pid" ;;
+            esac
+            if wait "$pid"; then
+              printf '检查组通过：%s\n' "$group"
+            else
+              status=$?
+              printf '检查组失败：%s（退出码 %s）\n' "$group" "$status"
+              failed=1
+            fi
+            cat "$ci_logs/$group.log"
+          done
+          test "$failed" -eq 0
