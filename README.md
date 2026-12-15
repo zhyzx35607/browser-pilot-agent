@@ -1007,6 +1007,12 @@ bash scripts/smoke_extract_recovery.sh
 
 该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用环境中已预置的 Playwright Chromium，不负责准备浏览器运行时。每次默认在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 下创建独立目录写入 JSON 结果，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录。
 
+需要单独运行 CI 提取恢复烟测时，也可使用。脚本会启动本地网页，分别通过真实 CLI 执行配方回放与 `extract`，并核对两次输出中的标题、正文和来源网址：
+
+```sh
+uv run python scripts/smoke_extract_ci_recovery.py
+```
+
 ### 本次 CI 故障记录
 
 本次修复追踪到以下失败作业：Run `49380757253`（job `151978462704`）、Run `49367899883`（job `151932497432`）和 Run `49354971087`（job `151886171553`）。三次均停在 `Test recipes and browser-pilot extract smoke` 步骤；网页日志只保留了 `The process '/usr/bin/git' failed with exit code 128` 和 Node.js 20 弃用提示，没有可用的 Python 或浏览器堆栈，因此没有把 `git` 退出码误判为配方根因。
