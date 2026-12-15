@@ -891,6 +891,56 @@ uv run browser-pilot recipe replay product-search \
   --profile ./browser-profile
 ```
 
+### 参数化本地配方：从冷启动到运行记录
+
+下面的示例只访问仓库中的本地页面，不需要账号或外网。首次在干净的 Linux 环境运行时，从仓库根目录安装系统工具、Python 依赖和 Playwright Chromium；若机器已经有可启动的 Chromium，可跳过浏览器安装命令：
+
+```sh
+sudo apt-get update
+sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+uv sync --extra dev
+uv run playwright install --with-deps chromium
+```
+
+示例配方 `examples/recipe_input_preview/recipe.yaml` 会填写搜索词与密码框，再从本地页面提取结果。先记录配方校验和，然后分别预览并运行两组参数：
+
+```sh
+RECIPE="examples/recipe_input_preview/recipe.yaml"
+PAGE="file://$(pwd)/examples/recipe_input_preview/index.html"
+PROFILE="${TMPDIR:-/tmp}/browser-pilot-input-preview-profile"
+OUT="${TMPDIR:-/tmp}/browser-pilot-input-preview-runs"
+RECIPE_SHA="$(sha256sum "$RECIPE")"
+
+uv run browser-pilot recipe preview "$RECIPE" --url "$PAGE" \
+  --param "query=blue notebook" --param "api_token=DEMO_TOKEN_BLUE"
+uv run browser-pilot recipe replay "$RECIPE" --url "$PAGE" \
+  --param "query=blue notebook" --param "api_token=DEMO_TOKEN_BLUE" \
+  --profile "$PROFILE" --out "$OUT/blue"
+
+uv run browser-pilot recipe preview "$RECIPE" --url "$PAGE" \
+  --param "query=red notebook" --param "api_token=DEMO_TOKEN_RED"
+uv run browser-pilot recipe replay "$RECIPE" --url "$PAGE" \
+  --param "query=red notebook" --param "api_token=DEMO_TOKEN_RED" \
+  --profile "$PROFILE" --out "$OUT/red"
+
+cat "$OUT/blue/search-result.json"
+cat "$OUT/red/search-result.json"
+test "$(sha256sum "$RECIPE")" = "$RECIPE_SHA"
+```
+
+两个 JSON 结果分别包含“搜索结果：blue notebook”和“搜索结果：red notebook”，而校验和检查确认原配方文件未被改写。预览会标记 `api_token` 为敏感参数并隐藏其值；运行记录中的重试命令也会将这类参数替换为 `REPLACE_ME`。示例令牌仅为虚构数据；不要把真实密钥作为 `--param` 传入，因为命令行参数可能出现在本机进程列表或 shell 历史中。运行产物和配置目录同样可能包含页面数据，请妥善保管。
+
+每次成功执行后，终端会显示运行记录 ID。产物位于 `$OUT/blue` 和 `$OUT/red`，配置目录中的可查询历史位于 `$PROFILE/run_history/`；可列出记录、查看指定记录，或在支持的桌面环境中打开记录：
+
+```sh
+uv run browser-pilot recipe history list --profile "$PROFILE"
+RUN_ID="从列表复制要查看的运行记录 ID"
+uv run browser-pilot recipe history show "$RUN_ID" --profile "$PROFILE"
+uv run browser-pilot recipe history show "$RUN_ID" --json --profile "$PROFILE"
+uv run browser-pilot recipe history open "$RUN_ID" --profile "$PROFILE"
+```
+
 `recipe replay --export` 用于配方中恰有一个 `extract-table` 步骤的情况。导出路径必须以 `.csv` 或 `.json` 结尾，`--out` 指定运行报告、截图和其他产物目录：
 
 ```sh

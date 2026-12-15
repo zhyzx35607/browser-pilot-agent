@@ -113,6 +113,81 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
     assert "Navigated to " not in output
 
 
+def test_parameterized_local_recipe_changes_results_without_mutating_recipe_or_leaking_secret(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repository = Path(__file__).resolve().parents[1]
+    example = repository / "examples" / "recipe_input_preview"
+    recipe_path = example / "recipe.yaml"
+    page = example / "index.html"
+    original_recipe = recipe_path.read_bytes()
+    profile = tmp_path / "profile"
+    output_root = tmp_path / "runs"
+    input_sets = (
+        ("first", "blue notebook", "private-demo-token-first"),
+        ("second", "red notebook", "private-demo-token-second"),
+    )
+    extracted_messages: list[str] = []
+
+    for run_name, query, token in input_sets:
+        assert run_cli(
+            monkeypatch,
+            "recipe",
+            "preview",
+            str(recipe_path),
+            "--url",
+            page.as_uri(),
+            "--param",
+            f"query={query}",
+            "--param",
+            f"api_token={token}",
+        ) == 0
+        preview_output = capsys.readouterr().out
+        assert query in preview_output
+        assert "搜索结果：" not in preview_output
+        assert "api_token：已填写（敏感值已隐藏）" in preview_output
+        assert token not in preview_output
+
+        run_output = output_root / run_name
+        assert run_cli(
+            monkeypatch,
+            "recipe",
+            "replay",
+            str(recipe_path),
+            "--url",
+            page.as_uri(),
+            "--param",
+            f"query={query}",
+            "--param",
+            f"api_token={token}",
+            "--profile",
+            str(profile),
+            "--out",
+            str(run_output),
+        ) == 0
+        assert token not in capsys.readouterr().out
+        assert recipe_path.read_bytes() == original_recipe
+
+        result = json.loads(
+            (run_output / "search-result.json").read_text(encoding="utf-8")
+        )
+        extracted_messages.append(result[0]["message"])
+        run_record_path = next((run_output / "runs").glob("*/run.json"))
+        run_record = json.loads(run_record_path.read_text(encoding="utf-8"))
+        assert run_record["status"] == "success"
+        assert "api_token=REPLACE_ME" in run_record["rerun_command"]
+        history_record = next((profile / "run_history").glob("*/run.json"))
+        assert history_record.is_file()
+
+    assert extracted_messages == ["搜索结果：blue notebook", "搜索结果：red notebook"]
+    for directory in (output_root, profile):
+        for path in directory.rglob("*"):
+            if path.is_file():
+                content = path.read_bytes()
+                for _, _, token in input_sets:
+                    assert token.encode() not in content, path
+
+
 def test_recipe_replay_run_can_be_listed_shown_and_opened_from_history(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:

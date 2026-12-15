@@ -17,6 +17,7 @@ import yaml
 from playwright.sync_api import Page, sync_playwright
 
 from .browser_session import browser_profile_path
+from .recipe_preview import redact_command
 
 
 class RecipeError(ValueError):
@@ -469,7 +470,7 @@ def run_recipe(
                             profile,
                             params,
                         )
-                        suggested_rerun, redacted_params = _redact_rerun_command(
+                        suggested_rerun, redacted_params = redact_command(
                             suggested_rerun
                         )
                         exc.failure_rerun_command = suggested_rerun
@@ -702,7 +703,9 @@ def _write_run_record(
         "report": archived_reference(report_path),
         "screenshot": archived_reference(screenshot_path),
         "error": str(error) if error is not None else None,
-        "rerun_command": rerun_command,
+        "rerun_command": (
+            redact_command(rerun_command)[0] if rerun_command is not None else None
+        ),
     }
     if error is not None:
         record.update(
@@ -1173,41 +1176,6 @@ def _failure_step_description(action: str, step: str) -> str:
     if action == "screenshot":
         return detail.replace("Saved screenshot ", "已保存截图：", 1)
     return "操作已完成"
-
-
-def _redact_rerun_command(command: str) -> tuple[str, bool]:
-    try:
-        arguments = shlex.split(command)
-    except ValueError:
-        return command, False
-
-    redacted = False
-    index = 0
-    while index < len(arguments):
-        if arguments[index] == "--param" and index + 1 < len(arguments):
-            arguments[index + 1], was_redacted = _redact_param_argument(
-                arguments[index + 1]
-            )
-            redacted = redacted or was_redacted
-            index += 2
-            continue
-        if arguments[index].startswith("--param="):
-            parameter = arguments[index][len("--param="):]
-            arguments[index] = "--param=" + _redact_param_argument(parameter)[0]
-            redacted = redacted or _redact_param_argument(parameter)[1]
-        index += 1
-    return shlex.join(arguments), redacted
-
-
-def _redact_param_argument(argument: str) -> tuple[str, bool]:
-    name, separator, _ = argument.partition("=")
-    if separator and re.search(
-        r"password|passwd|secret|token|api[_-]?key|access[_-]?key|auth|credential|cookie",
-        name,
-        re.IGNORECASE,
-    ):
-        return f"{name}=REPLACE_ME", True
-    return argument, False
 
 
 def _failure_target(action: str, config: dict[str, Any]) -> str:

@@ -1,0 +1,19 @@
+name: 本地参数预览
+steps:
+  - navigate:
+      url: "{{url}}"
+  - fill:
+      selector: "#query"
+      value: "{{param:query}}"
+  - fill:
+      selector: "#api-token"
+      value: "{{param:api_token}}"
+  - click:
+      selector: "#search-form button"
+  - wait-for:
+      selector: "#result"
+  - extract:
+      name: search-result
+      selector: "#result"
+      fields:
+        message: text

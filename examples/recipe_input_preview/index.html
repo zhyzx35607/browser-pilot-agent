@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8">
+  <title>本地配方参数预览示例</title>
+  <main>
+    <form id="search-form">
+      <label>搜索词 <input id="query" name="query"></label>
+      <label>访问令牌 <input id="api-token" name="api_token" type="password"></label>
+      <button type="submit">搜索</button>
+    </form>
+    <p id="result" aria-live="polite"></p>
+  </main>
+  <script>
+    document.querySelector("#search-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const query = document.querySelector("#query").value;
+      document.querySelector("#result").textContent = `搜索结果：${query}`;
+    });
+  </script>
+</html>
