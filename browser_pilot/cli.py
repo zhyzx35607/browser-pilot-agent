@@ -54,6 +54,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", type=Path, default=Path("results"), help="结果文件目录"
     )
     run.add_argument(
+        "--page-change-report-dir", type=Path, metavar="目录",
+        help="生成页面变化报告的目录",
+    )
+    run.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
     run.add_argument(
@@ -546,6 +550,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", type=Path, default=Path("results"), metavar="目录",
         help="执行结果目录（默认：results）",
     )
+    recipe_run.add_argument(
+        "--page-change-report-dir", type=Path, metavar="目录",
+        help="生成页面变化报告的目录",
+    )
     recipe_run.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
     recipe_run.add_argument(
         "--review", action="store_true",
@@ -583,6 +591,10 @@ def build_parser() -> argparse.ArgumentParser:
     recipe_replay.add_argument(
         "--out", type=Path, default=Path("results"), metavar="目录",
         help="执行结果目录（默认：results）",
+    )
+    recipe_replay.add_argument(
+        "--page-change-report-dir", type=Path, metavar="目录",
+        help="生成页面变化报告的目录",
     )
     recipe_replay.add_argument(
         "--export", "--output-file", dest="output_file", type=Path,
@@ -1259,6 +1271,7 @@ def main() -> int:
                 storage_state_file=args.storage_state,
                 profile=args.profile,
                 rerun_command=_current_rerun_command(),
+                page_change_report_dir=args.page_change_report_dir,
             )
         elif args.command == "extract":
             output_file = args.out.expanduser().resolve()
@@ -1892,6 +1905,8 @@ def main() -> int:
             )
         for artifact in result.get("artifacts", []):
             print(f"已保存：{artifact}")
+        if args.command == "run" and args.page_change_report_dir is not None:
+            _print_page_change_report_locations(args.page_change_report_dir)
         return 0
     except (
         RecipeError,
@@ -1929,6 +1944,19 @@ def main() -> int:
             print(f"失败现场截图：{screenshot_path}", file=sys.stderr)
         elif recipe_name is not None:
             print("失败现场截图未能保存；请查看报告中的说明。", file=sys.stderr)
+        page_change_report_dir = getattr(args, "page_change_report_dir", None)
+        if page_change_report_dir is not None:
+            report_dir = Path(page_change_report_dir).expanduser().resolve()
+            print(f"页面变化报告目录：{report_dir}", file=sys.stderr)
+            for filename, label in (
+                ("report.md", "Markdown 报告"),
+                ("report.json", "JSON 报告"),
+                ("before.png", "改动前截图"),
+                ("after.png", "改动后截图"),
+            ):
+                artifact = report_dir / filename
+                if artifact.is_file():
+                    print(f"{label}：{artifact}", file=sys.stderr)
         rerun_command = getattr(exc, "failure_rerun_command", None)
         if rerun_command is not None:
             print("可手动执行以下脱敏命令重试（不会自动执行）：", file=sys.stderr)
@@ -2080,7 +2108,11 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
 
     if args.recipe_command == "run":
         params = _parse_recipe_params(args.param)
-        if args.output_file is None and not args.review:
+        if (
+            args.output_file is None
+            and not args.review
+            and args.page_change_report_dir is None
+        ):
             result = run_named_recipe(
                 args.name,
                 profile=args.profile,
@@ -2106,8 +2138,11 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
                 storage_state_file=args.storage_state,
                 profile=args.profile,
                 rerun_command=_current_rerun_command(),
+                page_change_report_dir=args.page_change_report_dir,
             )
         _print_named_recipe_result(result)
+        if args.page_change_report_dir is not None:
+            _print_page_change_report_locations(args.page_change_report_dir)
         return 0
 
     if args.recipe_command == "replay":
@@ -2125,8 +2160,11 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             storage_state_file=args.storage_state,
             profile=args.profile,
             rerun_command=_current_rerun_command(),
+            page_change_report_dir=args.page_change_report_dir,
         )
         _print_named_recipe_result(result)
+        if args.page_change_report_dir is not None:
+            _print_page_change_report_locations(args.page_change_report_dir)
         return 0
 
     raise ValueError(f"未知配方命令：{args.recipe_command}")
@@ -2216,6 +2254,15 @@ def _print_named_recipe_result(result: dict[str, object]) -> None:
         print(f"运行记录 ID：{run_id}")
     if run_record:
         print(f"运行记录：{run_record}")
+
+
+def _print_page_change_report_locations(directory: str | Path) -> None:
+    report_dir = Path(directory).expanduser().resolve()
+    print(f"页面变化报告目录：{report_dir}")
+    print(f"Markdown 报告：{report_dir / 'report.md'}")
+    print(f"JSON 报告：{report_dir / 'report.json'}")
+    print(f"改动前截图：{report_dir / 'before.png'}")
+    print(f"改动后截图：{report_dir / 'after.png'}")
 
 
 def _print_run_history_detail(record: dict[str, object], run_id: str) -> None:

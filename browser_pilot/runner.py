@@ -17,6 +17,7 @@ import yaml
 from playwright.sync_api import Page, sync_playwright
 
 from .browser_session import browser_profile_path
+from .page_change_report import PageChangeReport
 
 
 class RecipeError(ValueError):
@@ -186,6 +187,7 @@ def run_recipe(
     params: dict[str, Any] | None = None,
     rerun_command: str | None = None,
     review: bool = False,
+    page_change_report_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
     recipe_file = Path(recipe_path).expanduser()
@@ -227,6 +229,11 @@ def run_recipe(
     extraction_stats: dict[str, dict[str, int]] = {}
     extraction_counts: dict[str, dict[str, int]] = {}
     artifacts: list[str] = []
+    page_change_report = (
+        PageChangeReport(page_change_report_dir)
+        if page_change_report_dir is not None
+        else None
+    )
     final_screenshot: Path | None = None
     screenshots_to_capture: list[Path] = []
     step_reports: list[str] = []
@@ -279,6 +286,7 @@ def run_recipe(
                 failure_step = None
                 failure_action = None
                 failure_target = None
+                page_change_baseline_captured = False
                 try:
                     for index, step in enumerate(recipe["steps"], start=1):
                         action, raw_config = next(iter(step.items()))
@@ -297,6 +305,13 @@ def run_recipe(
                         config = _substitute_params(raw_config, params or {}, index)
                         failure_target = _failure_target(action, config)
                         step_records[-1]["target"] = failure_target
+                        if (
+                            page_change_report is not None
+                            and not page_change_baseline_captured
+                            and action != "navigate"
+                        ):
+                            page_change_report.capture_before(page)
+                            page_change_baseline_captured = True
                         if action == "navigate":
                             original_target = str(config.get("url", ""))
                             target = original_target
@@ -309,6 +324,12 @@ def run_recipe(
                             page.goto(target, wait_until=str(config.get("wait_until", "load")))
                             first_navigation = False
                             current_url = page.url
+                            if (
+                                page_change_report is not None
+                                and not page_change_baseline_captured
+                            ):
+                                page_change_report.capture_before(page)
+                                page_change_baseline_captured = True
                             step_reports.append(f"{index}. Navigated to {current_url}")
                         elif action == "fill":
                             target_kind, target = _recipe_target(config, index, action)
@@ -446,6 +467,13 @@ def run_recipe(
                             input()
                         except EOFError:
                             pass
+                    if page_change_report is not None:
+                        artifacts.extend(
+                            str(path)
+                            for path in page_change_report.finish(
+                                page, status="success"
+                            )
+                        )
                 except Exception as exc:
                     try:
                         current_url = page.url or current_url
@@ -455,6 +483,22 @@ def run_recipe(
                         page_title = page.title()
                     except Exception:
                         page_title = ""
+                    if page_change_report is not None:
+                        try:
+                            if (
+                                not page_change_baseline_captured
+                                and current_url
+                                and current_url != "about:blank"
+                            ):
+                                page_change_report.capture_before(page)
+                            artifacts.extend(
+                                str(path)
+                                for path in page_change_report.finish(
+                                    page, status="failed", error=str(exc)
+                                )
+                            )
+                        except Exception:
+                            pass
                     for record in step_records:
                         if record.get("status") == "running":
                             record["status"] = "failed"
@@ -606,6 +650,11 @@ def run_recipe(
         "screenshot": str(final_screenshot) if final_screenshot is not None else None,
         "artifacts": [str(output_dir / artifact) for artifact in artifacts],
         "report": str(report_path),
+        "page_change_report": (
+            str(page_change_report.output_dir)
+            if page_change_report is not None
+            else None
+        ),
     }
 
 

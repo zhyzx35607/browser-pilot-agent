@@ -928,6 +928,27 @@ uv run browser-pilot recipe replay product-search \
   --profile ./browser-profile
 ```
 
+如需审阅每次页面操作前后的变化，可为 `run` 或 `recipe replay` 指定 `--page-change-report-dir`。该目录会保存 Markdown 报告、JSON 数据和对应截图；报告会按操作记录页面操作前后的标题与可见文本摘要，便于核对页面实际响应。
+
+```sh
+uv run browser-pilot run recipes/account.yml \
+  --out results/account \
+  --page-change-report-dir results/account/page-changes
+
+uv run browser-pilot recipe replay product-search \
+  --url https://example.test/ \
+  --param "query=blue notebook" \
+  --out results/product-search \
+  --page-change-report-dir results/product-search/page-changes \
+  --profile ./browser-profile
+```
+
+可用本地示例和真实 Chromium 运行页面变化报告烟测：
+
+```sh
+python scripts/smoke_page_change_report.py
+```
+
 `recipe replay --export` 用于配方中恰有一个 `extract-table` 步骤的情况。导出路径必须以 `.csv` 或 `.json` 结尾，`--out` 指定运行报告、截图和其他产物目录：
 
 ```sh
