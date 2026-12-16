@@ -6,7 +6,6 @@ from __future__ import annotations
 import functools
 import os
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -67,6 +66,8 @@ def main() -> int:
 
     environment = os.environ.copy()
     environment["TMPDIR"] = str(temporary_root)
+    environment["UV_PROJECT_ENVIRONMENT"] = str(temporary_root / "venv")
+    environment["UV_CACHE_DIR"] = str(temporary_root / "uv-cache")
     with tempfile.TemporaryDirectory(prefix="browser-pilot-page-change-", dir=temporary_root) as temporary:
         work = Path(temporary)
         environment["BROWSER_PILOT_PROFILE"] = str(work / "browser-profile")
@@ -102,9 +103,11 @@ def main() -> int:
 
             output = work / "report.html"
             command = [
-                sys.executable,
-                "-m",
-                "browser_pilot.cli",
+                "uv",
+                "run",
+                "--project",
+                str(ROOT),
+                "browser-pilot",
                 "compare-text",
                 before_url,
                 after_url,
@@ -146,19 +149,50 @@ def main() -> int:
             for text, label in (
                 ("新增内容（1 段）", "added change count"),
                 ("+ Added: free returns this week.", "added content"),
+                (
+                    "上下文：前文：Stable: the standard plan is available.；后文：Price: $15 per month.",
+                    "added content context",
+                ),
                 ("删除内容（1 段）", "deleted change count"),
                 ("- Removed: legacy shipping is free.", "deleted content"),
+                (
+                    "上下文：前文：Stable: the standard plan is available.；后文：Price: $10 per month.",
+                    "deleted content context",
+                ),
                 ("变化内容（1 处）", "modified change count"),
                 ("- Price: $10 per month.", "previous modified value"),
                 ("+ Price: $15 per month.", "current modified value"),
+                (
+                    "原文上下文：前文：Removed: legacy shipping is free.",
+                    "previous modified context",
+                ),
+                (
+                    "新文上下文：前文：Added: free returns this week.",
+                    "current modified context",
+                ),
             ):
                 require(text in actual_output, f"summary omitted {label}", actual_output)
 
+            report_contents = report_text(output)
+            for text, label in (
+                ("Added: free returns this week.", "added content in report"),
+                ("Removed: legacy shipping is free.", "deleted content in report"),
+                ("Price: $10 per month.", "previous modified value in report"),
+                ("Price: $15 per month.", "current modified value in report"),
+                (
+                    "上下文：前文：Stable: the standard plan is available.",
+                    "context in report",
+                ),
+            ):
+                require(text in report_contents, f"report omitted {label}", report_contents)
+
             unchanged_output = work / "unchanged.html"
             unchanged_command = [
-                sys.executable,
-                "-m",
-                "browser_pilot.cli",
+                "uv",
+                "run",
+                "--project",
+                str(ROOT),
+                "browser-pilot",
                 "compare-text",
                 before_url,
                 before_url,

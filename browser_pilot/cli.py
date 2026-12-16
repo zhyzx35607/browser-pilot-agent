@@ -2659,7 +2659,7 @@ def _run_page_text_comparison(args: argparse.Namespace) -> int:
     from datetime import datetime, timezone
 
     from .page_watch.capture import PageCapture, capture_page_content
-    from .page_watch.report import compare_text, write_text_comparison_report
+    from .page_watch.report import contextualize_text_changes, write_text_comparison_report
 
     def capture(url: str) -> PageCapture:
         try:
@@ -2708,9 +2708,8 @@ def _run_page_text_comparison(args: argparse.Namespace) -> int:
 
     if before_text is None or after_text is None:
         print("文字差异：无法比较（至少一个页面未能采集）")
-        changes = compare_text(before_text, after_text)
     else:
-        changes = compare_text(before_text, after_text)
+        changes = contextualize_text_changes(before_text, after_text)
         print("文字差异：")
         for label, marker, entries in (
             ("新增", "+", changes["added"]),
@@ -2718,16 +2717,19 @@ def _run_page_text_comparison(args: argparse.Namespace) -> int:
         ):
             print(f"{label}内容（{len(entries)} 段）：")
             if entries:
-                for entry in entries:
+                for entry, context in entries:
                     print(f"  {marker} {entry}")
+                    print(f"    上下文：{context}")
             else:
                 print("  无")
         changed = changes["changed"]
         print(f"变化内容（{len(changed)} 处）：")
         if changed:
-            for old_chunk, new_chunk in changed:
+            for old_chunk, new_chunk, before_context, after_context in changed:
                 print(f"  - {old_chunk}")
+                print(f"    原文上下文：{before_context}")
                 print(f"  + {new_chunk}")
+                print(f"    新文上下文：{after_context}")
         else:
             print("  无")
 
@@ -2752,7 +2754,12 @@ def _run_page_text_comparison(args: argparse.Namespace) -> int:
 
     if before.status == "load-failed" or after.status == "load-failed":
         return 2
-    if before.status != "ok" or after.status != "ok":
+    if (
+        before.status != "ok"
+        or after.status != "ok"
+        or before_text is None
+        or after_text is None
+    ):
         return 1
     return 0
 

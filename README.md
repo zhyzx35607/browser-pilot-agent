@@ -420,7 +420,7 @@ uv run python scripts/smoke-page-watch.py
 
 ## 直接比较两页文字内容
 
-若已有改动前后的两个页面地址，不需要先保存监控基准，可直接用 `compare-text` 比较两页指定区域的文字，并生成 HTML 报告。`--selector` 用 CSS 选择器限定比较内容，`--out` 指定报告文件路径：
+若已有改动前后的两个页面地址，不需要先保存监控基准，可直接用 `compare-text` 比较两页指定区域的文字，并生成 HTML 与 Markdown 报告。终端摘要和报告会列出新增、删除、修改片段及其前后文；`--selector` 用 CSS 选择器限定比较内容，`--out` 指定 HTML 报告文件路径：
 
 ```sh
 uv run browser-pilot compare-text BEFORE_URL AFTER_URL \
@@ -1236,6 +1236,7 @@ uv run python scripts/smoke_extract_ci_recovery.py
 uv run python scripts/smoke_table_export.py
 uv run python scripts/smoke-form-fill.py
 uv run python scripts/smoke-page-watch.py
+uv run python scripts/smoke_page_change_summary.py
 uv run python scripts/smoke-linked-downloads.py
 uv run python -m pytest tests/test_download_selection.py -q
 uv run python scripts/smoke-download-collector.py
