@@ -25,6 +25,7 @@ def capture_screenshot(
     url: str,
     output_path: str | Path,
     *,
+    info_path: str | Path | None = None,
     profile: str | Path | None = None,
     headed: bool = False,
     viewport: Viewport = DEFAULT_VIEWPORT,
@@ -38,46 +39,108 @@ def capture_screenshot(
     if timeout < 1:
         raise ValueError("超时毫秒数须为正整数")
     output = Path(output_path).expanduser().resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
+    info_output = (
+        Path(info_path).expanduser().resolve()
+        if info_path is not None
+        else output.with_suffix(".json")
+    )
+    if info_output == output:
+        raise ValueError("页面信息文件不能与截图使用同一路径")
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(f"无法创建截图输出目录：{output.parent}（{exc}）") from exc
+    try:
+        info_output.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(
+            f"无法创建页面信息输出目录：{info_output.parent}（{exc}）"
+        ) from exc
 
-    with sync_playwright() as playwright:
-        context = open_browser_session(
-            playwright, headed=headed, profile=profile, viewport=(width, height)
-        )
+    temporary_output: Path | None = None
+    try:
         try:
-            page = context.new_page()
-            response = page.goto(url, wait_until="load", timeout=timeout)
-            if response is not None and response.status >= 400:
-                raise RuntimeError(f"网页返回 HTTP {response.status}：{url}")
-            page.screenshot(
-                path=str(output),
-                full_page=full_page,
-                timeout=timeout,
-                animations="disabled",
+            with tempfile.NamedTemporaryFile(
+                prefix=f".{output.stem}.",
+                suffix=output.suffix or ".png",
+                dir=output.parent,
+                delete=False,
+            ) as temporary_file:
+                temporary_output = Path(temporary_file.name)
+        except OSError as exc:
+            raise RuntimeError(f"无法创建截图临时文件：{output}（{exc}）") from exc
+
+        with sync_playwright() as playwright:
+            context = open_browser_session(
+                playwright, headed=headed, profile=profile, viewport=(width, height)
             )
-            title = page.title().strip()
-        except PlaywrightTimeoutError as exc:
-            output.unlink(missing_ok=True)
-            raise RuntimeError(f"页面加载或截图超过 {timeout / 1000:g} 秒：{url}") from exc
-        except (PlaywrightError, OSError) as exc:
-            output.unlink(missing_ok=True)
-            raise RuntimeError(f"浏览器无法打开或截取页面：{url}（{exc}）") from exc
-        finally:
             try:
-                save_browser_session(context, profile=profile)
+                page = context.new_page()
+                try:
+                    response = page.goto(url, wait_until="load", timeout=timeout)
+                except PlaywrightTimeoutError as exc:
+                    raise RuntimeError(
+                        f"页面加载超时（{timeout / 1000:g} 秒）：{url}"
+                    ) from exc
+                except PlaywrightError as exc:
+                    raise RuntimeError(f"页面加载失败：{url}（{exc}）") from exc
+                if response is not None and response.status >= 400:
+                    raise RuntimeError(f"网页返回 HTTP {response.status}：{url}")
+
+                final_url = page.url
+                title = page.title().strip()
+                try:
+                    page.screenshot(
+                        path=str(temporary_output),
+                        full_page=full_page,
+                        timeout=timeout,
+                        animations="disabled",
+                    )
+                except PlaywrightTimeoutError as exc:
+                    raise RuntimeError(
+                        f"页面截图超时（{timeout / 1000:g} 秒），未能保存：{output}"
+                    ) from exc
+                except OSError as exc:
+                    raise RuntimeError(f"截图无法写入：{output}（{exc}）") from exc
+                except PlaywrightError as exc:
+                    raise RuntimeError(f"页面截图失败，无法保存：{output}（{exc}）") from exc
             finally:
-                context.close()
+                try:
+                    save_browser_session(context, profile=profile)
+                finally:
+                    context.close()
+
+        try:
+            temporary_output.replace(output)
+        except OSError as exc:
+            raise RuntimeError(f"截图无法写入：{output}（{exc}）") from exc
+    finally:
+        if temporary_output is not None:
+            temporary_output.unlink(missing_ok=True)
 
     with Image.open(output) as image:
         dimensions = image.size
-    return {
+    info = {
         "screenshot": output,
-        "url": url,
+        "url": final_url,
         "title": title,
         "viewport": [width, height],
         "dimensions": list(dimensions),
         "capture_mode": "full-page" if full_page else "first-screen",
     }
+    try:
+        info_output.write_text(
+            json.dumps(
+                {**info, "screenshot": str(output)}, ensure_ascii=False, indent=2
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        raise RuntimeError(
+            f"截图已保存：{output}；页面信息文件无法写入：{info_output}（{exc}）"
+        ) from exc
+    return {**info, "info": info_output}
 
 
 def compare_screenshots(
