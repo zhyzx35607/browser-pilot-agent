@@ -418,6 +418,21 @@ uv run browser-pilot 网页监控 检查 notebook-price \
 uv run python scripts/smoke-page-watch.py
 ```
 
+## 直接比较两页文字内容
+
+若已有改动前后的两个页面地址，不需要先保存监控基准，可直接用 `compare-text` 比较两页指定区域的文字，并生成 HTML 报告。`--selector` 用 CSS 选择器限定比较内容，`--out` 指定报告文件路径：
+
+```sh
+uv run browser-pilot compare-text BEFORE_URL AFTER_URL \
+  --selector '#content' --out results/page-change/report.html
+```
+
+运行本地端到端烟测，可验证两页文字比较和报告生成：
+
+```sh
+uv run python scripts/smoke_page_change_summary.py
+```
+
 ## 响应式网页预览册
 
 `responsive-previews` 在 `browser_pilot/cli.py` 的 `build_parser()` 中注册并分派；安装命令入口由 `pyproject.toml` 的 `[project.scripts]` 定义。运行 `uv run browser-pilot responsive-previews --help` 可查看简体中文参数说明。

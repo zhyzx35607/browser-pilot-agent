@@ -853,6 +853,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     watch_remove.add_argument("name", help="已保存的监控项名称")
 
+    compare_text = commands.add_parser(
+        "compare-text", help="采集并比较两个网页的可见文字"
+    )
+    compare_text.add_argument("before_url", help="前一版本网页地址")
+    compare_text.add_argument("after_url", help="后一版本网页地址")
+    compare_text.add_argument(
+        "--selector", "--选择器", dest="selector", default="body",
+        help="要比较的可见内容 CSS 选择器（默认：body）",
+    )
+    compare_text.add_argument(
+        "--out", "--报告", dest="out", type=Path,
+        default=Path("page-change-summary.html"),
+        help="HTML 报告路径（Markdown 报告使用同名 .md 文件）",
+    )
+    compare_text.add_argument(
+        "--headed", "--显示浏览器", dest="headed", action="store_true",
+        help="采集期间显示 Chromium 窗口",
+    )
+    compare_text.add_argument(
+        "--profile", "--配置目录", dest="profile", type=Path,
+        help="持久化 Chromium 用户配置目录，也可设置 BROWSER_PILOT_PROFILE",
+    )
+
     bookmarks = commands.add_parser(
         "bookmark", help="收藏并重新打开浏览器会话中的网页"
     )
@@ -1749,6 +1772,8 @@ def main() -> int:
             return 0
         elif args.command in {"watch", "网页监控"}:
             return _run_page_watch(args)
+        elif args.command == "compare-text":
+            return _run_page_text_comparison(args)
         elif args.command == "downloads":
             from .download_collector.command import run_downloads
 
@@ -2628,6 +2653,108 @@ def _run_page_watch(args: argparse.Namespace) -> int:
         return 0
 
     raise ValueError(f"未知的网页监控子命令：{args.watch_command}")
+
+
+def _run_page_text_comparison(args: argparse.Namespace) -> int:
+    from datetime import datetime, timezone
+
+    from .page_watch.capture import PageCapture, capture_page_content
+    from .page_watch.report import compare_text, write_text_comparison_report
+
+    def capture(url: str) -> PageCapture:
+        try:
+            return capture_page_content(
+                url,
+                args.selector,
+                headed=args.headed,
+                profile_dir=args.profile,
+            )
+        except (ValueError, PlaywrightError, RuntimeError, OSError) as exc:
+            return PageCapture(
+                "load-failed",
+                None,
+                datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+                None,
+                str(exc),
+            )
+
+    before = capture(args.before_url)
+    after = capture(args.after_url)
+    before_text = before.text
+    after_text = after.text
+
+    def capture_label(status: str) -> str:
+        return {
+            "ok": "成功",
+            "missing": "未找到目标内容",
+            "load-failed": "网页加载失败",
+        }.get(status, status)
+
+    print(f"前一版本网页：{args.before_url}")
+    print(f"前一版本采集：{capture_label(before.status)}（{before.captured_at}）")
+    if before.error:
+        print(
+            f"前一版本错误（{capture_label(before.status)}）：{before.error}",
+            file=sys.stderr,
+        )
+    print(f"后一版本网页：{args.after_url}")
+    print(f"后一版本采集：{capture_label(after.status)}（{after.captured_at}）")
+    if after.error:
+        print(
+            f"后一版本错误（{capture_label(after.status)}）：{after.error}",
+            file=sys.stderr,
+        )
+    print(f"内容选择器：{args.selector}")
+
+    if before_text is None or after_text is None:
+        print("文字差异：无法比较（至少一个页面未能采集）")
+        changes = compare_text(before_text, after_text)
+    else:
+        changes = compare_text(before_text, after_text)
+        print("文字差异：")
+        for label, marker, entries in (
+            ("新增", "+", changes["added"]),
+            ("删除", "-", changes["deleted"]),
+        ):
+            print(f"{label}内容（{len(entries)} 段）：")
+            if entries:
+                for entry in entries:
+                    print(f"  {marker} {entry}")
+            else:
+                print("  无")
+        changed = changes["changed"]
+        print(f"变化内容（{len(changed)} 处）：")
+        if changed:
+            for old_chunk, new_chunk in changed:
+                print(f"  - {old_chunk}")
+                print(f"  + {new_chunk}")
+        else:
+            print("  无")
+
+    report_path = write_text_comparison_report(
+        args.out,
+        before_url=args.before_url,
+        after_url=args.after_url,
+        selector=args.selector,
+        before_status=before.status,
+        after_status=after.status,
+        before_text=before_text,
+        after_text=after_text,
+        before_captured_at=before.captured_at,
+        after_captured_at=after.captured_at,
+        before_error=before.error,
+        after_error=after.error,
+    )
+    print(f"HTML 文字对比报告：{report_path}")
+    markdown_report = report_path.with_suffix(".md")
+    if markdown_report.is_file():
+        print(f"Markdown 文字对比报告：{markdown_report}")
+
+    if before.status == "load-failed" or after.status == "load-failed":
+        return 2
+    if before.status != "ok" or after.status != "ok":
+        return 1
+    return 0
 
 
 def _preview(text: str, limit: int = 500) -> str:
