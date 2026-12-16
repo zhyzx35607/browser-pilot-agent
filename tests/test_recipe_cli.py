@@ -144,6 +144,7 @@ def test_recipe_replay_fills_by_label_and_selector_and_reviews_without_submittin
 ) -> None:
     page_file = tmp_path / "review-form.html"
     page_file.write_text(
+        "<title>Recipe completed</title>"
         "<form onsubmit=\"document.querySelector('#submission').textContent = 'submitted'; "
         "return false;\">"
         "<label for='name'>姓名</label><input id='name'>"
@@ -171,6 +172,7 @@ def test_recipe_replay_fills_by_label_and_selector_and_reviews_without_submittin
 
     launch_headless_options: list[bool] = []
     browsers = []
+    page_change_report_dir = tmp_path / "page-change-report"
 
     class ChromiumProxy:
         def __init__(self, chromium) -> None:
@@ -194,10 +196,19 @@ def test_recipe_replay_fills_by_label_and_selector_and_reviews_without_submittin
     def inspect_review_page() -> str:
         browser = browsers[0]
         page = browser.contexts[0].pages[0]
+        report = json.loads(
+            (page_change_report_dir / "report.json").read_text(encoding="utf-8")
+        )
+        assert report["after"]["title"] == "Recipe completed"
+        assert "not submitted" in report["after"]["text_summary"]
         assert browser.is_connected()
         assert page.locator("#name").input_value() == "陈安"
         assert page.locator("#reference").input_value() == "A-17"
         assert page.locator("#submission").inner_text() == "not submitted"
+        page.evaluate(
+            "() => { document.title = 'Manually changed'; "
+            "document.querySelector('#submission').textContent = 'manual edit'; }"
+        )
         return ""
 
     monkeypatch.setattr(
@@ -212,6 +223,8 @@ def test_recipe_replay_fills_by_label_and_selector_and_reviews_without_submittin
         str(recipe_path),
         "--out",
         str(tmp_path / "review-run"),
+        "--page-change-report-dir",
+        str(page_change_report_dir),
         "--review",
     ) == 0
 

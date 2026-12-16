@@ -928,6 +928,25 @@ uv run browser-pilot recipe replay product-search \
   --profile ./browser-profile
 ```
 
+如需审阅整次配方执行前后的页面状态，可为 `run`、`recipe run` 或 `recipe replay` 指定 `--page-change-report-dir`。目录会保存 `report.md`、`report.json`、`before.png` 和 `after.png`，CLI 会显示产物的绝对路径。报告包含前后页面网址、标题与可见文本摘要，不逐步记录操作。
+
+执行前状态在第一步操作前采集；新建页面首次导航前为 `about:blank`，空白截图、空标题和空文本属于正常基线，并非采集失败。报告请使用 `--out` 的独立子目录或另一个目录，避免与运行报告重名：
+
+```sh
+uv run browser-pilot run recipes/account.yml \
+  --out results/account \
+  --page-change-report-dir results/account/page-changes
+
+uv run browser-pilot recipe replay product-search \
+  --url https://example.test/ \
+  --param "query=blue notebook" \
+  --out results/product-search \
+  --page-change-report-dir results/product-search/page-changes \
+  --profile ./browser-profile
+```
+
+截图和文本摘要可能包含登录信息、表单内容等敏感数据，分享前请检查并遮盖，不要提交到版本库。页面变化报告烟测见下方验证清单。
+
 `recipe replay --export` 用于配方中恰有一个 `extract-table` 步骤的情况。导出路径必须以 `.csv` 或 `.json` 结尾，`--out` 指定运行报告、截图和其他产物目录：
 
 ```sh
@@ -1269,6 +1288,7 @@ uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_table_export.py
 uv run python scripts/smoke_recipe_replay.py
+python scripts/smoke_page_change_report.py
 ```
 
 配方重放烟测会在临时目录验证表单提交内容，以及 `confirmation.json`、`confirmation.csv`、`application-ready.png`、`application-submitted.png` 和 `report.md`。
@@ -1285,6 +1305,7 @@ uv sync --python 3.12 --extra dev
 
 uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
+python scripts/smoke_page_change_report.py
 uv run python scripts/smoke_recipe_failure_scene.py
 xvfb-run -a uv run python scripts/smoke_saved_sessions.py
 uv run python scripts/smoke_responsive_previews.py
