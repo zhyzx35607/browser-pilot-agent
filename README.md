@@ -1063,6 +1063,18 @@ bash scripts/smoke_extract_recovery.sh
 
 该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用环境中已预置的 Playwright Chromium，不负责准备浏览器运行时。每次默认在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 下创建独立目录写入 JSON 结果，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录。
 
+2026-12-16 本地实测运行上述命令成功（退出码 `0`），真实 Chromium 从临时文章页提取到标题、正文和来源网址。该次运行分配到端口 `46599`；端口每次运行动态变化，`extracted.json` 内容如下：
+
+```json
+[
+  {
+    "title": "CI 恢复烟测：本地文章标题",
+    "body": "用于验证 browser-pilot extract 的恢复正文；这段中文内容必须完整保存。",
+    "source_url": "http://127.0.0.1:46599/article?recovery=1"
+  }
+]
+```
+
 CI 提取恢复烟测可单独运行。脚本会启动本地网页，表格先呈现一行，再由滚动事件延迟加载两行；Playwright 还会检查页面标题、链接、控制台错误、脚本异常及 HTTP 5xx。真实 CLI 分别执行配方回放与 `extract`，并核对三行数据中的标题、正文和来源网址，同时确认两种运行方式导出的结果一致。运行前请先安装项目依赖并准备可用的 Chromium。
 
 ```sh
