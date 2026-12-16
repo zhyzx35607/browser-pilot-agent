@@ -20,6 +20,9 @@ from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 import yaml
+from playwright.sync_api import ConsoleMessage, Response
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +35,28 @@ ARTICLE_ROWS = [
     {"title": "滚动后加载的标题一", "body": "滚动事件触发的第一段延迟正文。"},
     {"title": "滚动后加载的标题二", "body": "滚动事件触发的第二段延迟正文。"},
 ]
+REDACTED_VALUES: set[str] = set()
+
+
+def register_redacted_path(path: str | Path) -> None:
+    path_value = Path(path).expanduser()
+    REDACTED_VALUES.add(str(path_value))
+    REDACTED_VALUES.add(str(path_value.resolve()))
+
+
+def register_redacted_value(value: str) -> None:
+    if value:
+        REDACTED_VALUES.add(value)
+
+
+for sensitive_path in (
+    ROOT,
+    Path(sys.executable).parent,
+    Path.home(),
+    Path(tempfile.gettempdir()),
+    Path(os.environ.get("TMPDIR", tempfile.gettempdir())).expanduser(),
+):
+    register_redacted_path(sensitive_path)
 
 
 class ArticleHandler(BaseHTTPRequestHandler):
@@ -95,6 +120,7 @@ def serve_fixture() -> Iterator[str]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     page_url = f"http://127.0.0.1:{server.server_port}{FIXTURE_PATH}"
+    register_redacted_value(page_url)
     try:
         deadline = time.monotonic() + 5
         while True:
@@ -137,11 +163,13 @@ def resolve_cli() -> str:
     candidates.append(cli_environment_bin(temporary_root / "venv"))
 
     for candidate in candidates:
+        register_redacted_path(candidate)
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
 
     installed_cli = shutil.which("browser-pilot")
     if installed_cli:
+        register_redacted_path(installed_cli)
         return installed_cli
 
     searched = "\n".join(f"  - {candidate}" for candidate in candidates)
@@ -174,6 +202,75 @@ def validate_output(
         )
 
 
+def validate_with_playwright(page_url: str) -> None:
+    expected_rows = [
+        {
+            "title": row["title"],
+            "body": row["body"],
+            "source_url": page_url,
+        }
+        for row in ARTICLE_ROWS
+    ]
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                console_messages: list[ConsoleMessage] = []
+                page_errors: list[PlaywrightError] = []
+                responses: list[Response] = []
+                page.on("console", lambda message: console_messages.append(message))
+                page.on("pageerror", lambda error: page_errors.append(error))
+                page.on("response", lambda response: responses.append(response))
+                response = page.goto(page_url, wait_until="load", timeout=15_000)
+                if response is None or response.status != 200:
+                    status = response.status if response is not None else "无响应"
+                    raise RuntimeError(f"Playwright 打开本地页面失败：HTTP {status}")
+                if page.title() != TITLE:
+                    raise RuntimeError(
+                        f"浏览器标题不符：预期 {TITLE!r}，实际为 {page.title()!r}"
+                    )
+
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                page.wait_for_function(
+                    "document.querySelectorAll('#article-record tbody tr').length === 3",
+                    timeout=5_000,
+                )
+                browser_rows = page.locator("#article-record tbody tr").evaluate_all(
+                    "rows => rows.map(row => ({"
+                    "title: row.querySelector('.title').innerText.trim(),"
+                    "body: row.querySelector('.body').innerText.trim(),"
+                    "source_url: row.querySelector('.source a').href"
+                    "}))"
+                )
+                if browser_rows != expected_rows:
+                    raise RuntimeError(
+                        "Playwright 浏览器读取的标题、正文或链接不符："
+                        f"预期 {expected_rows!r}，实际为 {browser_rows!r}"
+                    )
+                browser_errors = [
+                    f"控制台错误：{message.text}"
+                    for message in console_messages
+                    if message.type == "error"
+                ]
+                browser_errors.extend(f"页面脚本异常：{error}" for error in page_errors)
+                browser_errors.extend(
+                    f"服务器错误：HTTP {response.status} {response.url}"
+                    for response in responses
+                    if response.status >= 500
+                )
+                if browser_errors:
+                    raise RuntimeError(
+                        "Playwright 浏览器检测到异常：\n" + "\n".join(browser_errors)
+                    )
+            finally:
+                browser.close()
+    except PlaywrightError as exc:
+        raise RuntimeError(f"Playwright Chromium 核验失败：{exc}") from exc
+
+    print("Playwright Chromium 已核对标题、正文、链接和滚动加载内容。")
+
+
 def recipe_contents() -> str:
     recipe = yaml.safe_load(RECIPE.read_text(encoding="utf-8"))
     recipe["steps"][1]["extract-table"]["lazy_load"] = {
@@ -184,32 +281,60 @@ def recipe_contents() -> str:
     return yaml.safe_dump(recipe, allow_unicode=True, sort_keys=False)
 
 
-def run_cli(command: list[str], environment: dict[str, str]) -> None:
-    print(f"$ {shlex.join(command)}", flush=True)
-    result = subprocess.run(
-        command,
-        cwd=ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=120,
-        check=False,
+def sanitize_log_text(text: str, redacted_values: list[str] | set[str]) -> str:
+    values_to_redact = sorted(
+        (value for value in redacted_values if value), key=len, reverse=True
     )
+    for value in values_to_redact:
+        text = text.replace(value, "<已隐藏>")
+    return text
+
+
+def run_cli(
+    command: list[str], environment: dict[str, str], redacted_values: list[str]
+) -> None:
+    display_command = [
+        "browser-pilot" if index == 0 else argument
+        for index, argument in enumerate(command)
+    ]
+    print(
+        f"$ {sanitize_log_text(shlex.join(display_command), redacted_values)}",
+        flush=True,
+    )
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        safe_command = sanitize_log_text(
+            shlex.join(display_command), redacted_values
+        )
+        raise RuntimeError(f"命令等待超时：{safe_command}") from exc
     for stream_name, stream in (
         ("stdout", result.stdout),
         ("stderr", result.stderr),
     ):
         print(f"--- {stream_name} ---", flush=True)
+        stream = sanitize_log_text(stream, redacted_values)
         if stream:
             print(stream, end="" if stream.endswith("\n") else "\n", flush=True)
         else:
             print("<空>", flush=True)
     print(f"--- exit code: {result.returncode} ---", flush=True)
     if result.returncode:
+        safe_command = sanitize_log_text(
+            shlex.join(display_command), redacted_values
+        )
         raise RuntimeError(
-            f"命令失败：{shlex.join(command)}（退出码 {result.returncode}）"
+            f"命令失败：{safe_command}（退出码 {result.returncode}）"
         )
 
 
@@ -247,9 +372,11 @@ def isolated_environment(temporary_directory: Path, profile_dir: Path) -> dict[s
 
 def main() -> int:
     temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).expanduser()
+    register_redacted_path(temporary_root)
     if not temporary_root.is_dir() or not os.access(temporary_root, os.W_OK):
         raise RuntimeError(f"TMPDIR 必须是已存在且可写的目录：{temporary_root}")
     temporary_root = temporary_root.resolve()
+    register_redacted_path(temporary_root)
     if not RECIPE.is_file():
         raise RuntimeError(f"仓库中的提取配方不存在：{RECIPE}")
     cli = resolve_cli()
@@ -258,6 +385,7 @@ def main() -> int:
         prefix="browser-pilot-extract-ci-recovery-", dir=temporary_root
     ) as temporary_directory:
         output_dir = Path(temporary_directory)
+        register_redacted_path(output_dir)
         lazy_recipe_path = output_dir / "extract-article-lazy.yaml"
         profile_dir = output_dir / "profile"
         profile_dir.mkdir()
@@ -265,6 +393,8 @@ def main() -> int:
         environment = isolated_environment(output_dir, profile_dir)
 
         with serve_fixture() as page_url:
+            validate_with_playwright(page_url)
+            redacted_values = set(REDACTED_VALUES)
             for recipe_path, article_rows in (
                 (RECIPE, ARTICLE_ROWS[:1]),
                 (lazy_recipe_path, ARTICLE_ROWS),
@@ -288,7 +418,7 @@ def main() -> int:
                     str(profile_dir),
                 ]
                 print(f"执行真实配方回放：browser-pilot recipe replay {recipe_path.name}")
-                run_cli(recipe_command, environment)
+                run_cli(recipe_command, environment, redacted_values)
                 validate_output(recipe_output_path, page_url, article_rows)
 
                 extract_command = [
@@ -303,7 +433,7 @@ def main() -> int:
                     str(profile_dir),
                 ]
                 print(f"执行真实提取命令：browser-pilot extract {recipe_path.name}")
-                run_cli(extract_command, environment)
+                run_cli(extract_command, environment, redacted_values)
                 validate_output(extract_output_path, page_url, article_rows)
 
                 recipe_rows = json.loads(recipe_output_path.read_text(encoding="utf-8"))
@@ -321,6 +451,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-        raise SystemExit(f"烟测失败：{exc}") from exc
+        exit_code = main()
+    except Exception as exc:
+        safe_message = sanitize_log_text(str(exc), REDACTED_VALUES)
+        raise SystemExit(f"烟测失败：{safe_message}") from None
+    raise SystemExit(exit_code)

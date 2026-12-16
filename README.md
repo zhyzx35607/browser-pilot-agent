@@ -27,34 +27,62 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 
 ### 前置条件
 
-需要 Python 3.10 或更新版本和 `uv`。Playwright Chromium 默认安装在当前用户的缓存目录；也可通过 `PLAYWRIGHT_BROWSERS_PATH` 指定位置。Linux 上运行完整 CI 烟测还需要 PDF 文本检查、虚拟显示和桌面交互依赖。GitHub 托管 CI 的运行环境由仓库现有工作流准备。
+项目需要 Python 3.10 或更新版本。可直接用 `uv` 安装并管理 Python；Playwright Chromium 默认安装在当前用户的缓存目录，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 指定位置。Ubuntu 上运行完整 CI 烟测还需要 PDF 文本检查、虚拟显示和桌面交互工具。
+
+### Ubuntu 冷机器准备
+
+下面的步骤准备与 CI 相同的 Python 3.12、项目依赖和 Chromium。`poppler-utils`、`xdotool` 和 `xvfb` 用于完整 Linux 烟测。
 
 ```sh
 sudo apt-get update
-sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
-```
+sudo apt-get install --no-install-recommends -y curl python3 poppler-utils xdotool xvfb
+curl -LsSf https://astral.sh/uv/install.sh | sh
+. "$HOME/.local/bin/env"
+uv python install 3.12
 
-### 首次安装
-
-安装项目依赖。首次在冷机器上运行时还要安装 Playwright Chromium；Linux 上使用 `--with-deps` 一并安装浏览器系统依赖。若环境已预置可启动的 Chromium，可跳过浏览器安装命令。
-
-```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
-uv sync --extra dev
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+uv sync --python 3.12 --extra dev
 uv run playwright install --with-deps chromium
 ```
 
-macOS 或 Windows 冷机器可在依赖同步后运行 `uv run playwright install chromium`。在 Linux CI 或本地完整验证环境中，还需安装以下系统工具：
+macOS 冷机器可用以下命令安装 `uv` 和 Python，再同步项目并安装 Chromium：
 
 ```sh
-sudo apt-get update
-sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
+curl -LsSf https://astral.sh/uv/install.sh | sh
+. "$HOME/.local/bin/env"
+uv python install 3.12
+uv sync --python 3.12 --extra dev
+uv run playwright install chromium
 ```
 
-本地验证会读取已配置的 `PLAYWRIGHT_BROWSERS_PATH`；未配置时使用 Playwright 当前用户的默认缓存目录。
+Windows PowerShell 冷机器先安装 `uv`：
 
-完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装浏览器，因此运行前请确认环境已经预置并可启动 Chromium。
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+重新打开 PowerShell 后安装 Python、项目依赖和 Chromium：
+
+```powershell
+uv python install 3.12
+uv sync --python 3.12 --extra dev
+uv run playwright install chromium
+```
+
+在已有可启动 Chromium 的环境中可跳过浏览器安装步骤。本地验证会读取已配置的 `PLAYWRIGHT_BROWSERS_PATH`；未配置时使用 Playwright 当前用户的默认缓存目录。
+
+安装完成后，可运行仓库中的真实 `extract` 配方。它会读取本地表格示例，并在 `$TMPDIR` 下生成 CSV、PNG 截图和 Markdown 报告。
+
+```sh
+uv run browser-pilot extract examples/table_recipe.yaml \
+  --out "${TMPDIR:-/tmp}/products.csv"
+test -s "${TMPDIR:-/tmp}/products.csv"
+test -s "${TMPDIR:-/tmp}/products.png"
+```
+
+也可用本地文章站点检查正式 CLI。Python 烟测脚本只使用当前已安装的项目环境，启动临时 HTTP 示例站，并通过真实 Chromium 提取文章标题、正文及来源网址；它不会访问外部站点，也不会同步依赖或安装浏览器。需要同步项目依赖时，请使用上面的 `bash scripts/smoke_extract_recovery.sh`。
 
 ### 最小冒烟
 
@@ -68,7 +96,7 @@ bash scripts/smoke_extract_recovery.sh
 uv run python scripts/smoke_ci_recipe_recovery.py
 ```
 
-若烟测报告找不到浏览器，请检查环境是否已预置可启动的 Chromium，并确认 Playwright 可以访问该运行时后重试。`smoke_ci_recipe_recovery.py` 的配方回放临时报告会随烟测结束清理；`smoke_extract_recovery.sh` 每次默认创建唯一的 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 目录，提取结果和报告分别写入其中的 `extracted.json` 与 `extracted.report.md`，避免并发烟测互相覆盖。可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录以便保留产物。
+若烟测报告找不到浏览器，可运行 `uv run playwright install chromium` 并确认 `PLAYWRIGHT_BROWSERS_PATH` 指向安装目录；Linux 因系统库缺失无法启动时，运行 `uv run playwright install --with-deps chromium`。`smoke_ci_recipe_recovery.py` 的配方回放临时报告会随烟测结束清理；`smoke_extract_recovery.sh` 每次默认创建唯一的 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 目录，提取结果和报告分别写入其中的 `extracted.json` 与 `extracted.report.md`，避免并发烟测互相覆盖。可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录以便保留产物。
 
 ### 失败恢复
 
@@ -1016,21 +1044,21 @@ bash scripts/smoke_extract_recovery.sh
 
 该脚本会运行 `uv sync --extra dev`，并将 uv 缓存、虚拟环境和临时文件放入 `$TMPDIR`；它复用环境中已预置的 Playwright Chromium，不负责准备浏览器运行时。每次默认在 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 下创建独立目录写入 JSON 结果，也可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录。
 
-CI 提取恢复烟测可单独运行。脚本会启动本地网页，表格先呈现一行，再由滚动事件延迟加载两行。真实 CLI 分别执行配方回放与 `extract`，并核对三行数据中的标题、正文和来源网址，同时确认两种运行方式导出的结果一致。
+CI 提取恢复烟测可单独运行。脚本会启动本地网页，表格先呈现一行，再由滚动事件延迟加载两行；Playwright 还会检查页面标题、链接、控制台错误、脚本异常及 HTTP 5xx。真实 CLI 分别执行配方回放与 `extract`，并核对三行数据中的标题、正文和来源网址，同时确认两种运行方式导出的结果一致。运行前请先安装项目依赖并准备可用的 Chromium。
 
 ```sh
-uv run python scripts/smoke_extract_ci_recovery.py
+uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 ```
 
 ### CI 故障审计与恢复记录
 
-审计基线为提交 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）。该提交对应的 CI Run `49540380873`（#145）整体成功；这能确认该提交上的工作流检查通过，但不能反推此前失败的具体原因。
+本地审计基线为提交 `651898120cd5adf8066d1df92f0d97cc5038a278`（2026-12-16）。此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
 
-历史失败记录包括 Run `49380757253`（job `151978462704`）、Run `49367899883`（job `151932497432`）和 Run `49354971087`（job `151886171553`）。可见状态只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；本环境未能取得这些运行的完整日志。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
+历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，本次日志 API 请求因速率限制耗尽返回 HTTP 403。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
 
 失败运行使用的原始命令块由 `.github/workflows/ci.yml` 中同名步骤定义，其中包含 `uv sync --extra dev`、浏览器准备、各配方与浏览器烟测、`uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"` 及 CSV/PNG 非空断言。该步骤单独执行的恢复验收命令为 `uv run python scripts/smoke_extract_ci_recovery.py`。此脚本启动本地 HTTP 样例站，通过真实 Chromium 和正式 CLI 分别运行配方回放与 `extract`，逐项比较标题、正文、来源网址及两种导出结果；懒加载等待值使用产品默认值 200 毫秒，避免测试以零等待覆盖正常配置。
 
-本地审计运行记录（2026-12-16）：`python3 scripts/smoke_extract_ci_recovery.py` 使用真实 Chromium 核对通过，覆盖即时行和滚动后加载的两行。此结果只证明本地复现成功，不代替最终提交 SHA 的远端 CI 检查。
+本地审计运行记录和可复跑命令见 [`docs/validation/extract-ci-recovery-2026-12-16.md`](docs/validation/extract-ci-recovery-2026-12-16.md)。本地成功只证明该次复现通过，不代替最终提交 SHA 的远端 CI 检查。
 
 使用 `form-fill` 根据 JSON 或 CSV 填写表单，默认保留页面供人工检查：
 
@@ -1201,16 +1229,13 @@ uv run python scripts/smoke_recipe_replay.py
 
 ### 完整本地验证（Ubuntu）
 
-下面的命令会在 Ubuntu 本地运行 GitHub Actions 中的测试和浏览器烟测步骤，需要 `sudo`、`xvfb` 和前置条件中列出的系统依赖。浏览器复用已预置的运行时，路径使用现有的 `PLAYWRIGHT_BROWSERS_PATH`，未设置时默认为 `/root/.cache/ms-playwright`。GitHub 托管 CI 的环境和浏览器准备由仓库现有工作流负责。
+下面的命令会在 Ubuntu 本地运行 GitHub Actions 中的测试和浏览器烟测步骤。先完成上面的冷机器准备，浏览器路径沿用 `PLAYWRIGHT_BROWSERS_PATH`，未设置时使用当前用户的 `$HOME/.cache/ms-playwright`。GitHub 托管 CI 会由工作流自行安装 Python、系统工具、依赖和 Chromium。
 
 ```sh
-sudo apt-get update
-sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
-
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
-export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/root/.cache/ms-playwright}"
-uv sync --extra dev
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+uv sync --python 3.12 --extra dev
 
 uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
