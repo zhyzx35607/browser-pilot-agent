@@ -15,6 +15,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
+from PIL import Image, ImageChops
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BEFORE_TITLE = "Smoke before title"
@@ -98,54 +100,16 @@ def write_fixture(workspace: Path) -> tuple[Path, Path]:
     return fixture_dir, recipe_path
 
 
-def _string_values(value: object) -> list[str]:
-    if isinstance(value, dict):
-        return [
-            text
-            for child in value.values()
-            for text in _string_values(child)
-        ]
-    if isinstance(value, list):
-        return [text for child in value for text in _string_values(child)]
-    return [value] if isinstance(value, str) else []
-
-
-def _side_payloads(value: object, side: str) -> list[object]:
-    payloads: list[object] = []
-    if isinstance(value, dict):
-        for key, child in value.items():
-            normalized_key = key.lower().replace("-", "_")
-            if normalized_key in {side, f"{side}_state", f"{side}_page"}:
-                payloads.append(child)
-            payloads.extend(_side_payloads(child, side))
-    elif isinstance(value, list):
-        for child in value:
-            payloads.extend(_side_payloads(child, side))
-    return payloads
-
-
-def verify_side(report: dict[str, object], side: str, title: str, text: str) -> None:
-    payloads = _side_payloads(report, side)
-    if not payloads:
-        raise RuntimeError(f"page-change JSON has no {side!r} snapshot")
-    values = [item for payload in payloads for item in _string_values(payload)]
-    if title not in values or not any(text in value for value in values):
-        raise RuntimeError(
-            f"{side} snapshot did not contain its expected title and visible text: "
-            f"title={title!r}, text={text!r}, values={values!r}"
-        )
-
-
 def verify_results(
-    result: subprocess.CompletedProcess[str], report_dir: Path
+    result: subprocess.CompletedProcess[str], report_dir: Path, page_url: str
 ) -> None:
     output = result.stdout + result.stderr
     if result.returncode:
         raise RuntimeError(
-            f"browser-pilot recipe replay exited {result.returncode}:\n{output}"
+            f"browser-pilot 配方回放退出码为 {result.returncode}：\n{output}"
         )
     require(str(report_dir.resolve()) in output,
-            f"CLI output did not include the report directory:\n{output}")
+            f"CLI 输出未包含报告目录的真实路径：\n{output}")
 
     json_path = report_dir / "report.json"
     markdown_path = report_dir / "report.md"
@@ -153,22 +117,53 @@ def verify_results(
     after_path = report_dir / "after.png"
     for path in (json_path, markdown_path, before_path, after_path):
         require(path.is_file() and path.stat().st_size > 0,
-                f"page-change report artifact is missing or empty: {path}")
+                f"页面变化报告产物不存在或为空：{path}")
+        require(str(path.resolve()) in output,
+                f"CLI 输出未包含报告产物的真实路径：{path.resolve()}")
 
     report = json.loads(json_path.read_text(encoding="utf-8"))
-    require(isinstance(report, dict), "page-change JSON is not an object")
-    verify_side(report, "before", BEFORE_TITLE, BEFORE_TEXT)
-    verify_side(report, "after", AFTER_TITLE, AFTER_TEXT)
+    require(isinstance(report, dict), "页面变化报告 JSON 不是对象")
+    require(report.get("status") == "success", "页面变化报告状态不是成功")
+    require("error" in report and report["error"] is None,
+            "成功的页面变化报告不应记录执行错误")
+    before = report.get("before")
+    after = report.get("after")
+    require(isinstance(before, dict), "页面变化报告 JSON 缺少执行前快照")
+    require(isinstance(after, dict), "页面变化报告 JSON 缺少执行后快照")
+    for side, snapshot in (("before", before), ("after", after)):
+        require(snapshot.get("errors") == [], f"{side} 快照存在采集错误")
+        require(snapshot.get("screenshot") == f"{side}.png",
+                f"{side} 快照没有引用正确的截图")
+    require(before.get("url") == "about:blank",
+            "执行前快照不是在首次导航前采集的 about:blank")
+    require(before.get("title") == "", "about:blank 的标题应为空")
+    require(before.get("text_summary") == "",
+            "about:blank 不应包含可见文本")
+    require(after.get("url") == page_url, "执行后快照 URL 与本地页面不一致")
+    require(after.get("title") == AFTER_TITLE, "执行后快照标题与预期不一致")
+    after_text = after.get("text_summary")
+    require(isinstance(after_text, str) and AFTER_TEXT in after_text
+            and "After heading" in after_text and BEFORE_TEXT not in after_text,
+            "执行后快照没有记录更新后的可见文本")
 
     markdown = markdown_path.read_text(encoding="utf-8")
-    for expected in (BEFORE_TITLE, AFTER_TITLE, BEFORE_TEXT, AFTER_TEXT):
+    for expected in ("about:blank", page_url, AFTER_TITLE, AFTER_TEXT,
+                     "before.png", "after.png"):
         require(expected in markdown,
-                f"page-change Markdown report is missing {expected!r}")
+                f"页面变化 Markdown 报告缺少 {expected!r}")
 
-    png_signature = b"\x89PNG\r\n\x1a\n"
+    screenshots: list[Image.Image] = []
     for path in (before_path, after_path):
-        require(path.read_bytes().startswith(png_signature),
-                f"page-change screenshot is not a PNG: {path}")
+        with Image.open(path) as screenshot:
+            require(screenshot.format == "PNG", f"页面截图不是 PNG：{path}")
+            screenshot.load()
+            require(screenshot.width > 0 and screenshot.height > 0,
+                    f"页面截图尺寸无效：{path}")
+            screenshots.append(screenshot.convert("RGB"))
+    require(screenshots[0].size == screenshots[1].size,
+            "执行前后截图尺寸不一致，无法验证像素变化")
+    require(ImageChops.difference(screenshots[0], screenshots[1]).getbbox() is not None,
+            "执行前后截图像素完全相同，未记录真实页面变化")
 
 
 def main() -> int:
@@ -198,7 +193,7 @@ def main() -> int:
                 except OSError:
                     time.sleep(0.1)
             else:
-                raise RuntimeError("local page-change fixture server did not start")
+                raise RuntimeError("本地页面变化测试服务器未启动")
 
             result = run_cli(
                 "recipe", "replay", str(recipe_path),
@@ -207,9 +202,9 @@ def main() -> int:
                 "--profile", str(profile_dir),
                 "--page-change-report-dir", str(report_dir),
             )
-            verify_results(result, report_dir)
-            print("Page-change report smoke test passed with real Chromium.")
-            print(f"Verified before/after state and artifacts in {report_dir}.")
+            verify_results(result, report_dir, page_url)
+            print("页面变化报告冒烟测试通过，已使用真实 Chromium。")
+            print(f"已核验执行前后状态、截图像素变化及报告产物：{report_dir}。")
             print(result.stdout.strip())
         finally:
             server.shutdown()

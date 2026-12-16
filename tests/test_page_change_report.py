@@ -81,11 +81,12 @@ def test_run_cli_writes_before_and_after_page_change_report(tmp_path: Path) -> N
 
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
     report = json.loads((report_dir / "report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "success"
     before = report["before"]
     after = report["after"]
-    assert before["title"] == "Before title"
-    assert "Before heading" in before["text_summary"]
-    assert "Original visible text." in before["text_summary"]
+    assert before["url"] == "about:blank"
+    assert before["title"] == ""
+    assert before["text_summary"] == ""
     assert after["title"] == "After title"
     assert "After heading" in after["text_summary"]
     assert "Updated visible text." in after["text_summary"]
@@ -96,7 +97,44 @@ def test_run_cli_writes_before_and_after_page_change_report(tmp_path: Path) -> N
         assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
     markdown = (report_dir / "report.md").read_text(encoding="utf-8")
-    assert "Before title" in markdown
     assert "After title" in markdown
-    assert "Original visible text." in markdown
     assert "Updated visible text." in markdown
+    for artifact in ("report.md", "report.json", "before.png", "after.png"):
+        assert str(report_dir / artifact) in result.stdout
+
+
+def test_run_cli_rejects_page_change_report_in_run_output_dir(
+    tmp_path: Path,
+) -> None:
+    recipe = tmp_path / "page-change.yaml"
+    recipe.write_text(
+        "name: page-change-test\n"
+        "steps:\n"
+        "  - assert:\n"
+        "      selector: body\n",
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "results"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "browser_pilot.cli",
+            "run",
+            str(recipe),
+            "--out",
+            str(output_dir),
+            "--page-change-report-dir",
+            str(output_dir),
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=30,
+    )
+
+    assert result.returncode == 2
+    assert "页面变化报告目录不能与运行报告目录相同" in result.stderr
+    assert not (output_dir / "report.md").exists()

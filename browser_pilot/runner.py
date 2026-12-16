@@ -192,6 +192,16 @@ def run_recipe(
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
     recipe_file = Path(recipe_path).expanduser()
     output_dir = Path(out)
+    page_change_output_dir = (
+        Path(page_change_report_dir).expanduser().resolve()
+        if page_change_report_dir is not None
+        else None
+    )
+    if (
+        page_change_output_dir is not None
+        and page_change_output_dir == output_dir.expanduser().resolve()
+    ):
+        raise RecipeError("页面变化报告目录不能与运行报告目录相同，请指定独立目录")
     output_dir.mkdir(parents=True, exist_ok=True)
     run_id = uuid.uuid4().hex
     started = datetime.now(timezone.utc)
@@ -286,7 +296,8 @@ def run_recipe(
                 failure_step = None
                 failure_action = None
                 failure_target = None
-                page_change_baseline_captured = False
+                if page_change_report is not None:
+                    page_change_report.capture_before(page)
                 try:
                     for index, step in enumerate(recipe["steps"], start=1):
                         action, raw_config = next(iter(step.items()))
@@ -305,13 +316,6 @@ def run_recipe(
                         config = _substitute_params(raw_config, params or {}, index)
                         failure_target = _failure_target(action, config)
                         step_records[-1]["target"] = failure_target
-                        if (
-                            page_change_report is not None
-                            and not page_change_baseline_captured
-                            and action != "navigate"
-                        ):
-                            page_change_report.capture_before(page)
-                            page_change_baseline_captured = True
                         if action == "navigate":
                             original_target = str(config.get("url", ""))
                             target = original_target
@@ -324,12 +328,6 @@ def run_recipe(
                             page.goto(target, wait_until=str(config.get("wait_until", "load")))
                             first_navigation = False
                             current_url = page.url
-                            if (
-                                page_change_report is not None
-                                and not page_change_baseline_captured
-                            ):
-                                page_change_report.capture_before(page)
-                                page_change_baseline_captured = True
                             step_reports.append(f"{index}. Navigated to {current_url}")
                         elif action == "fill":
                             target_kind, target = _recipe_target(config, index, action)
@@ -458,6 +456,13 @@ def run_recipe(
                     for screenshot_path in screenshots_to_capture:
                         screenshot_path.parent.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(screenshot_path), full_page=True)
+                    if page_change_report is not None:
+                        artifacts.extend(
+                            str(path)
+                            for path in page_change_report.finish(
+                                page, status="success"
+                            )
+                        )
                     if review:
                         print(
                             "请检查当前浏览器页面；检查完成后按 Enter 键继续。",
@@ -467,13 +472,6 @@ def run_recipe(
                             input()
                         except EOFError:
                             pass
-                    if page_change_report is not None:
-                        artifacts.extend(
-                            str(path)
-                            for path in page_change_report.finish(
-                                page, status="success"
-                            )
-                        )
                 except Exception as exc:
                     try:
                         current_url = page.url or current_url
@@ -485,12 +483,6 @@ def run_recipe(
                         page_title = ""
                     if page_change_report is not None:
                         try:
-                            if (
-                                not page_change_baseline_captured
-                                and current_url
-                                and current_url != "about:blank"
-                            ):
-                                page_change_report.capture_before(page)
                             artifacts.extend(
                                 str(path)
                                 for path in page_change_report.finish(
