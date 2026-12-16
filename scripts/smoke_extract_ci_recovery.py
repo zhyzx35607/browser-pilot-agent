@@ -178,7 +178,7 @@ def recipe_contents() -> str:
     recipe = yaml.safe_load(RECIPE.read_text(encoding="utf-8"))
     recipe["steps"][1]["extract-table"]["lazy_load"] = {
         "scroll": True,
-        "wait_ms": 0,
+        "wait_ms": 200,
         "max_scrolls": 4,
     }
     return yaml.safe_dump(recipe, allow_unicode=True, sort_keys=False)

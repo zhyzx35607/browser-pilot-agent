@@ -27,7 +27,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 
 ### 前置条件
 
-需要 Python 3.10 或更新版本和 `uv`。本地浏览器验证会复用已预置的 Playwright Chromium，优先使用 `PLAYWRIGHT_BROWSERS_PATH` 指定的目录，未设置时使用 `/root/.cache/ms-playwright`。Linux 上还需要 PDF 文本检查、虚拟显示和桌面交互依赖。GitHub 托管 CI 的运行环境由仓库现有工作流准备。
+需要 Python 3.10 或更新版本和 `uv`。Playwright Chromium 默认安装在当前用户的缓存目录；也可通过 `PLAYWRIGHT_BROWSERS_PATH` 指定位置。Linux 上运行完整 CI 烟测还需要 PDF 文本检查、虚拟显示和桌面交互依赖。GitHub 托管 CI 的运行环境由仓库现有工作流准备。
 
 ```sh
 sudo apt-get update
@@ -36,14 +36,23 @@ sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
 
 ### 首次安装
 
-安装项目依赖。本地烟测和完整验证复用已预置的 Playwright Chromium。
+安装项目依赖。首次在冷机器上运行时还要安装 Playwright Chromium；Linux 上使用 `--with-deps` 一并安装浏览器系统依赖。若环境已预置可启动的 Chromium，可跳过浏览器安装命令。
 
 ```sh
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
 uv sync --extra dev
+uv run playwright install --with-deps chromium
 ```
 
-本地验证会读取已配置的 `PLAYWRIGHT_BROWSERS_PATH`；未配置时使用 `/root/.cache/ms-playwright` 中预置的 Chromium。
+macOS 或 Windows 冷机器可在依赖同步后运行 `uv run playwright install chromium`。在 Linux CI 或本地完整验证环境中，还需安装以下系统工具：
+
+```sh
+sudo apt-get update
+sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
+```
+
+本地验证会读取已配置的 `PLAYWRIGHT_BROWSERS_PATH`；未配置时使用 Playwright 当前用户的默认缓存目录。
 
 完成安装后，可用本地示例网页冷启动验证 `extract`。脚本会同步项目依赖、启动临时 HTTP 示例站，并通过真实 Chromium 和正式 CLI 提取文章标题、正文及来源网址；它不会访问外部站点，也不会安装浏览器，因此运行前请确认环境已经预置并可启动 Chromium。
 
@@ -1013,11 +1022,15 @@ CI 提取恢复烟测可单独运行。脚本会启动本地网页，表格先�
 uv run python scripts/smoke_extract_ci_recovery.py
 ```
 
-### 本次 CI 故障记录
+### CI 故障审计与恢复记录
 
-本次修复追踪到 Run `49380757253`（job `151978462704`）、Run `49367899883`（job `151932497432`）和 Run `49354971087`（job `151886171553`）。GitHub 完整日志因 HTTP 403 权限限制无法读取。可见状态显示主步骤 `Test recipes and browser-pilot extract smoke` 以 exit 1 结束，之后的 post-checkout 清理步骤出现 git exit 128。现有记录无法证明 checkout 清理错误是主步骤失败的原因。
+审计基线为提交 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）。该提交对应的 CI Run `49540380873`（#145）整体成功；这能确认该提交上的工作流检查通过，但不能反推此前失败的具体原因。
 
-本地复现发现，懒加载滚动事件与行数检查不同步。滚动触发后，页面异步渲染新行；等待事件完成渲染后，再执行配方 `lazy_load.wait_ms` 并检查行数，才能稳定读到新增数据。恢复烟测现验证初始行和滚动加载的两行，并逐项核对标题、正文和来源网址。完整本地验证清单见下文，当前全量验证结果仍在收集。
+历史失败记录包括 Run `49380757253`（job `151978462704`）、Run `49367899883`（job `151932497432`）和 Run `49354971087`（job `151886171553`）。可见状态只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；本环境未能取得这些运行的完整日志。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
+
+失败运行使用的原始命令块由 `.github/workflows/ci.yml` 中同名步骤定义，其中包含 `uv sync --extra dev`、浏览器准备、各配方与浏览器烟测、`uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"` 及 CSV/PNG 非空断言。该步骤单独执行的恢复验收命令为 `uv run python scripts/smoke_extract_ci_recovery.py`。此脚本启动本地 HTTP 样例站，通过真实 Chromium 和正式 CLI 分别运行配方回放与 `extract`，逐项比较标题、正文、来源网址及两种导出结果；懒加载等待值使用产品默认值 200 毫秒，避免测试以零等待覆盖正常配置。
+
+本地审计运行记录（2026-12-16）：`python3 scripts/smoke_extract_ci_recovery.py` 使用真实 Chromium 核对通过，覆盖即时行和滚动后加载的两行。此结果只证明本地复现成功，不代替最终提交 SHA 的远端 CI 检查。
 
 使用 `form-fill` 根据 JSON 或 CSV 填写表单，默认保留页面供人工检查：
 
