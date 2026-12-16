@@ -404,6 +404,9 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
                 browser_process.terminate()
                 try:
                     browser_process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    browser_process.kill()
+                    browser_process.wait(timeout=5)
 
 
 def run_cdp_export(
@@ -447,9 +450,6 @@ def run_cdp_export(
             f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
         )
     return result
-                except subprocess.TimeoutExpired:
-                    browser_process.kill()
-                    browser_process.wait(timeout=5)
 
 
 def main() -> int:

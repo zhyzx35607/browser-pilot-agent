@@ -117,3 +117,23 @@ uv run --offline --extra dev ruff check \
 ```
 
 暂存后运行的检查结果：`git diff --cached --check` 退出码为 `0`、无输出；`gitleaks protect --staged --redact --no-banner` 退出码为 `0`，扫描 1 个提交并报告 `no leaks found`。验证使用仓库内本地示例数据，提交不包含配置目录、Cookie、会话状态或生成的 CSV。
+
+## 2026-12-16 本轮复审修复验证
+
+修复真实 Chromium 烟测脚本的 `try` / `except` 缩进后，两个入口均可运行。完整 CI 工作流命令体按 `.github/workflows/ci.yml` 执行，安装步骤因本环境无法访问 PyPI 而设置 `UV_OFFLINE=true`，使用已缓存依赖与 Chromium；工作流中的 smoke、`pytest`、提取、表格导出、表单、网页监控和下载检查全部通过。全量测试结果为 `72 passed in 450.50s`，最后的下载选择测试为 `3 passed in 0.96s`。
+
+```sh
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" \
+UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache" \
+PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright" \
+UV_OFFLINE=true uv sync --extra dev
+UV_OFFLINE=true uv run playwright install --with-deps chromium
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" \
+UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache" \
+PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright" \
+UV_OFFLINE=true uv run python scripts/smoke_table_csv_export.py
+```
+
+`.github/workflows/ci.yml` 中的新烟测命令 `uv run python scripts/smoke_table_export.py` 也在上述完整工作流中通过。两个入口均由真实 Chromium 覆盖当前页多表选择、无表格时的中文安全提示和页面保持、UTF-8 CSV 特殊字符、完整三页与单页上限、末页禁用和重复页保护、异步表格更新，以及拒绝提交按钮。当前页 CDP 场景验证只导出选中表格的当前已加载数据，导出前后页面 URL、DOM 和内容不变；未选表格及未加载的下一页记录均未进入 CSV。
+
+本轮 `python -m py_compile scripts/smoke_table_export.py scripts/smoke_table_csv_export.py` 与 `git diff --check` 通过。暂存区秘密扫描已完成：`gitleaks protect --staged --redact --no-banner` 报告 `no leaks found`；本记录仅包含本地示例和测试结果，不含浏览器配置、Cookie、会话状态或导出产物。

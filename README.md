@@ -92,7 +92,7 @@ uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_table_export.py
 ```
 
-烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出网页表格为 CSV”。
+烟测会通过真实 Chromium 和正式 CLI 检查当前页多表选择、无表格时的安全提示与页面保持、CSV 特殊字符、三页采集、单页上限、末页提示、重复页保护、异步更新及提交按钮拦截；详细的手动运行方式见下文“导出网页表格为 CSV”。旧入口 `scripts/smoke_table_csv_export.py` 仍可运行同一烟测。
 
 也可以通过本地示例网页和真实 Chromium 一键验证截图标注、PNG 保存与原图留存：
 
@@ -704,7 +704,7 @@ uv run browser-pilot read-pack https://example.com/article \
 
 CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
 
-连接当前 Chromium 时，传入浏览器的 CDP 地址，例如：
+要从当前已打开的 Chromium 页面导出，可连接仅监听本机回环地址的 CDP 调试端口。页面必须已在该 Chromium 中打开；不指定网址和表格选择器时，命令会列出可见表格供交互选择，优先选择当前聚焦页面。CDP 连接具有浏览器控制权限，不要把调试端口暴露到公网或连接不可信的端点。
 
 ```sh
 uv run browser-pilot table-export \
