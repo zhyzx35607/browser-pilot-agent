@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
@@ -153,7 +154,7 @@ def cli_environment_bin(environment: str | Path) -> Path:
     return environment_path / scripts_dir / cli_executable_name()
 
 
-def resolve_cli() -> str:
+def resolve_cli() -> list[str]:
     candidates = [Path(sys.executable).parent / cli_executable_name()]
     configured_environment = os.environ.get("UV_PROJECT_ENVIRONMENT")
     if configured_environment:
@@ -165,15 +166,14 @@ def resolve_cli() -> str:
     for candidate in candidates:
         register_redacted_path(candidate)
         if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
+            return [str(candidate)]
 
     installed_cli = shutil.which("browser-pilot")
     if installed_cli:
         register_redacted_path(installed_cli)
-        return installed_cli
+        return [installed_cli]
 
-    searched = "\n".join(f"  - {candidate}" for candidate in candidates)
-    raise RuntimeError(f"找不到 browser-pilot 可执行文件，已检查以下位置：\n{searched}\n  - PATH")
+    return [sys.executable, "-m", "browser_pilot.cli"]
 
 
 def validate_output(
@@ -281,65 +281,9 @@ def recipe_contents() -> str:
     return yaml.safe_dump(recipe, allow_unicode=True, sort_keys=False)
 
 
-def sanitize_log_text(text: str, redacted_values: list[str] | set[str]) -> str:
-    values_to_redact = sorted(
-        (value for value in redacted_values if value), key=len, reverse=True
-    )
-    for value in values_to_redact:
-        text = text.replace(value, "<已隐藏>")
-    return text
-
-
-def run_cli(
-    command: list[str], environment: dict[str, str], redacted_values: list[str]
-) -> None:
-    display_command = [
-        "browser-pilot" if index == 0 else argument
-        for index, argument in enumerate(command)
-    ]
-    print(
-        f"$ {sanitize_log_text(shlex.join(display_command), redacted_values)}",
-        flush=True,
-    )
-    try:
-        result = subprocess.run(
-            command,
-            cwd=ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        safe_command = sanitize_log_text(
-            shlex.join(display_command), redacted_values
-        )
-        raise RuntimeError(f"命令等待超时：{safe_command}") from exc
-    for stream_name, stream in (
-        ("stdout", result.stdout),
-        ("stderr", result.stderr),
-    ):
-        print(f"--- {stream_name} ---", flush=True)
-        stream = sanitize_log_text(stream, redacted_values)
-        if stream:
-            print(stream, end="" if stream.endswith("\n") else "\n", flush=True)
-        else:
-            print("<空>", flush=True)
-    print(f"--- exit code: {result.returncode} ---", flush=True)
-    if result.returncode:
-        safe_command = sanitize_log_text(
-            shlex.join(display_command), redacted_values
-        )
-        raise RuntimeError(
-            f"命令失败：{safe_command}（退出码 {result.returncode}）"
-        )
-
-
 def isolated_environment(temporary_directory: Path, profile_dir: Path) -> dict[str, str]:
     environment = os.environ.copy()
+    environment.setdefault("PYTHONUSERBASE", site.getuserbase())
     home_dir = temporary_directory / "home"
     xdg_config_dir = temporary_directory / "config"
     xdg_cache_dir = temporary_directory / "cache"
@@ -368,6 +312,59 @@ def isolated_environment(temporary_directory: Path, profile_dir: Path) -> dict[s
         "PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache" / "ms-playwright")
     )
     return environment
+
+
+def sanitize_log_text(text: str, redacted_values: list[str] | set[str]) -> str:
+    values_to_redact = sorted(
+        (value for value in redacted_values if value), key=len, reverse=True
+    )
+    for value in values_to_redact:
+        text = text.replace(value, "<已隐藏>")
+    return text
+
+
+def run_cli(
+    command: list[str], environment: dict[str, str], redacted_values: list[str] | set[str]
+) -> None:
+    command_arguments = (
+        command[3:]
+        if command[:3] == [sys.executable, "-m", "browser_pilot.cli"]
+        else command[1:]
+    )
+    display_command = ["browser-pilot", *command_arguments]
+    print(
+        f"$ {sanitize_log_text(shlex.join(display_command), redacted_values)}",
+        flush=True,
+    )
+    try:
+        result = subprocess.run(
+            command,
+            cwd=ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        safe_command = sanitize_log_text(shlex.join(display_command), redacted_values)
+        raise RuntimeError(f"命令等待超时：{safe_command}") from exc
+    for stream_name, stream in (
+        ("stdout", result.stdout),
+        ("stderr", result.stderr),
+    ):
+        print(f"--- {stream_name} ---", flush=True)
+        if stream:
+            stream = sanitize_log_text(stream, redacted_values)
+            print(stream, end="" if stream.endswith("\n") else "\n", flush=True)
+        else:
+            print("<空>", flush=True)
+    print(f"--- exit code: {result.returncode} ---", flush=True)
+    if result.returncode:
+        safe_command = sanitize_log_text(shlex.join(display_command), redacted_values)
+        raise RuntimeError(f"命令失败：{safe_command}（退出码 {result.returncode}）")
 
 
 def main() -> int:
@@ -404,7 +401,7 @@ def main() -> int:
                 recipe_output_path = result_dir / "recipe-replay.json"
                 extract_output_path = result_dir / "extract.json"
                 recipe_command = [
-                    cli,
+                    *cli,
                     "recipe",
                     "replay",
                     str(recipe_path),
@@ -422,7 +419,7 @@ def main() -> int:
                 validate_output(recipe_output_path, page_url, article_rows)
 
                 extract_command = [
-                    cli,
+                    *cli,
                     "extract",
                     str(recipe_path),
                     "--url",
