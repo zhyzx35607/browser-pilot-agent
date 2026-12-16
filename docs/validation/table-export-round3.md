@@ -137,3 +137,57 @@ UV_OFFLINE=true uv run python scripts/smoke_table_csv_export.py
 `.github/workflows/ci.yml` 中的新烟测命令 `uv run python scripts/smoke_table_export.py` 也在上述完整工作流中通过。两个入口均由真实 Chromium 覆盖当前页多表选择、无表格时的中文安全提示和页面保持、UTF-8 CSV 特殊字符、完整三页与单页上限、末页禁用和重复页保护、异步表格更新，以及拒绝提交按钮。当前页 CDP 场景验证只导出选中表格的当前已加载数据，导出前后页面 URL、DOM 和内容不变；未选表格及未加载的下一页记录均未进入 CSV。
 
 本轮 `python -m py_compile scripts/smoke_table_export.py scripts/smoke_table_csv_export.py` 与 `git diff --check` 通过。暂存区秘密扫描已完成：`gitleaks protect --staged --redact --no-banner` 报告 `no leaks found`；本记录仅包含本地示例和测试结果，不含浏览器配置、Cookie、会话状态或导出产物。
+
+## 2026-12-16 开工基线、差异与发布门禁
+
+开工前工作区干净，分支为 `ai/auto-20261222-browser-table-csv-export`，基线 `HEAD` / 远端分支均为 `fe044a3fb135ee133d00f023e7a881b7070fe694`。此前记录的完整工作流结果为 `72 passed in 450.50s`、下载选择测试为 `3 passed in 0.96s`；但原记录没有 CI 运行链接或 `head_sha`，因此不能据此声称该结果已与基线提交或外部工单绑定。该结果作为已知 CI 成功记录保留，不因 GitHub CLI 未登录而要求重跑。
+
+| 门禁 | 开工前可核实材料 | 状态 |
+| --- | --- | --- |
+| P0 工单 | 工作区和本轮提供的材料均未包含工单编号、审批人、最终 `head_sha`、绑定该 SHA 的完整 CI 结果或批准记录。GitHub CLI 未登录，无法核查受限工单。 | 未核实 |
+| WorkBuddy 工单 | 工作区和本轮提供的材料均未包含工单编号、审批人、最终 `head_sha`、绑定该 SHA 的完整 CI 结果或批准记录；环境中无可用 WorkBuddy CLI。 | 未核实 |
+| 双单放行 | 没有可验证的 P0 与 WorkBuddy 双单明确批准记录，故无法记录正向放行。 | **不放行（NO-GO）** |
+
+本轮未编造工单编号、审批人、CI 运行链接、最终 `head_sha` 或授权。明确的发布决定为 **NO-GO**，不是待默认为通过的状态。工单负责人须补充两单编号、同一最终 `head_sha` 的完整全绿结果和明确审批记录，才能重新评估。代码提交和推送不代表发布获批。
+
+开工前基线的已知 CI 成功结果不因 GitHub CLI 未登录而重跑；该历史结果没有可核验的运行 URL / run ID，也没有证据表明 P0 与 WorkBuddy 单据已通过。开工前 `head_sha` 为 `fe044a3fb135ee133d00f023e7a881b7070fe694`；它不能替代最终代码提交的 `head_sha`。
+
+下列证据文件保存 `a89719f`、`fe044a3` 的提交元数据和完整差异，而不只是统计摘要；内容由对应不可变 Git 对象生成：
+
+- `docs/validation/artifacts/table-export-round3/a89719f-完整差异.patch`：完整提交 `a89719fef0f75ae87857081582f25df4d5596547` 差异，219 行，SHA-256 `d817fe6a51b7edd2e8de3befb719c3dce0135cc74b6e434a9c35c0bf2e4c4a22`。
+- `docs/validation/artifacts/table-export-round3/fe044a3-完整差异.patch`：完整提交 `fe044a3fb135ee133d00f023e7a881b7070fe694` 差异，82 行，SHA-256 `980978abf59b3a26a29a3e707c61f04f85cf363e72183b6c9d92348d8186c8a2`。
+
+可用以下命令重新生成并逐字核验完整补丁：
+
+```sh
+git show --format=fuller --find-renames --no-ext-diff a89719fef0f75ae87857081582f25df4d5596547 > docs/validation/artifacts/table-export-round3/a89719f-完整差异.patch
+git show --format=fuller --find-renames --no-ext-diff fe044a3fb135ee133d00f023e7a881b7070fe694 > docs/validation/artifacts/table-export-round3/fe044a3-完整差异.patch
+cmp docs/validation/artifacts/table-export-round3/a89719f-完整差异.patch <(git show --format=fuller --find-renames --no-ext-diff a89719fef0f75ae87857081582f25df4d5596547)
+cmp docs/validation/artifacts/table-export-round3/fe044a3-完整差异.patch <(git show --format=fuller --find-renames --no-ext-diff fe044a3fb135ee133d00f023e7a881b7070fe694)
+```
+
+### 本轮完整本地工作流结果
+
+按 `.github/workflows/ci.yml` 顺序执行完整命令体；使用本地缓存依赖和 Chromium（`UV_OFFLINE=true`），未触发新的 GitHub Actions 运行。整套命令退出码为 `0`，安装、浏览器安装、全部 smoke、提取及产物检查、全量测试、下载选择测试和下载收集均通过：`pytest -q` 为 `72 passed in 227.57s`，`tests/test_download_selection.py -q` 为 `3 passed in 0.54s`。此为本地工作流结果，不伪称为 GitHub Actions 链接或 P0 / WorkBuddy 工单审批；该运行发生在最终提交创建前，因此不能冒充绑定最终 `head_sha` 的外部 CI 记录。
+
+执行命令及完整步骤清单以仓库 `.github/workflows/ci.yml` 为准：`uv sync --extra dev`、`uv run playwright install --with-deps chromium`、全部 recipes/browser smoke、`uv run pytest -q`、网页提取与恢复、表格导出、表单、页面监控、下载 smoke、下载选择测试及下载收集。工作流内所有步骤均退出成功，未跳过失败步骤或仅以定向测试代替完整工作流。
+
+## 2026-12-16 脱敏真实入口烟测证据
+
+将页面夹具中的收件人和地址字段改为明确的合成测试数据。通过真实 Chromium 打开本地夹具，并由已安装的 `browser-pilot table-export --cdp-url` 产品入口交互选择第 2 张表、检查预览、确认导出；脚本使用 UTF-8 `csv.DictReader` 逐字段读取并验证 CSV。截图由同一 Chromium 页面生成，收件人与地址列在截图时覆盖为“已脱敏”，随后移除遮罩并再次验证 DOM 还原。
+
+下列目录保存本轮验证产物，不含 Chromium profile、Cookie 或会话状态：
+
+- `docs/validation/artifacts/table-export-round3/当前页选择与预览.txt`：产品 CLI 的选择及预览输出，动态本地端口已规范化。
+- `docs/validation/artifacts/table-export-round3/当前页.csv`：产品入口实际导出的 UTF-8 CSV。
+- `docs/validation/artifacts/table-export-round3/当前页-脱敏.png`：真实 Chromium 页面截图，收件人和地址字段已遮罩。
+- `docs/validation/artifacts/table-export-round3/烟测核对.json`：选择、预览顺序、CSV 表头和行数、当前页范围、脱敏字段以及前三项产物的 SHA-256。
+
+可在仓库根目录将真实产品入口烟测及证据重新生成到一个全新目录：
+
+```sh
+evidence_dir="$(mktemp -d)/table-export-round3"
+uv run --offline python scripts/smoke_table_export.py --evidence-dir "$evidence_dir"
+```
+
+本轮命令由真实 Chromium 完成第 2 张表选择、预览后确认、UTF-8 CSV 逐字段读取核对及脱敏截图。已提交证据的 SHA-256 记录在 `烟测核对.json`，可用 `sha256sum` 重新计算并逐项比对；截图和 CSV 均为合成数据。完整工作流成功不等同于 P0 / WorkBuddy 审批，也不改变当前 **NO-GO** 发布决定。

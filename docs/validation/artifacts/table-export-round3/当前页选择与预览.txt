@@ -1,0 +1,16 @@
+当前页面：http://127.0.0.1:<动态端口>/page-choice.html
+可见表格：
+  1. 仓库概览（固定表）；1 行；表头：待发货 | 已锁定
+  2. 订单明细（第 1 页）；2 行；表头：订单编号 | 实付金额（元） | 收件人 | 地址与备注
+输入表格序号选择，输入 q 取消：
+表格预览：订单明细（第 1 页）（#orders-table）
+表头：商品 | 订单信息 / 订单编号 | 订单信息 / 实付金额（元） | 配送信息 / 收件人 | 配送信息 / 地址与备注
+示例行 1：桂花乌龙茶 | ORD-CN-101 | 128.00 | 测试收件人甲 | 示例地址甲
+测试路 1 号
+示例行 2：青梅蜜饯, 组合装 | ORD-CN-102 | 56.50 | 测试收件人乙 | 示例备注, 请轻放
+测试消息通知
+按 Enter 确认导出，输入 n 取消：采集完成：共 1 页、2 行。
+来源网址：http://127.0.0.1:<动态端口>/page-choice.html
+CSV 文件：/data/factory-tmp/auto-20261222-browser-table-csv-export/browser-pilot-table-export-f1q0v8bj/当前页.csv
+采集说明：/data/factory-tmp/auto-20261222-browser-table-csv-export/browser-pilot-table-export-f1q0v8bj/当前页.summary.md
+停止原因：只导出当前页面已加载的数据，未触发分页

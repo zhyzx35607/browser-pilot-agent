@@ -1,0 +1,82 @@
+commit fe044a3fb135ee133d00f023e7a881b7070fe694
+Author:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+AuthorDate: Wed Dec 16 04:39:17 2026 +0000
+Commit:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+CommitDate: Wed Dec 16 04:39:17 2026 +0000
+
+    修复表格导出烟测并补充验收记录
+
+diff --git a/README.md b/README.md
+index 3bb3a99..220c40f 100644
+--- a/README.md
++++ b/README.md
+@@ -92,7 +92,7 @@ uv run --extra dev pytest -q tests/test_form_map_smoke.py
+ uv run python scripts/smoke_table_export.py
+ ```
+ 
+-烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出网页表格为 CSV”。
++烟测会通过真实 Chromium 和正式 CLI 检查当前页多表选择、无表格时的安全提示与页面保持、CSV 特殊字符、三页采集、单页上限、末页提示、重复页保护、异步更新及提交按钮拦截；详细的手动运行方式见下文“导出网页表格为 CSV”。旧入口 `scripts/smoke_table_csv_export.py` 仍可运行同一烟测。
+ 
+ 也可以通过本地示例网页和真实 Chromium 一键验证截图标注、PNG 保存与原图留存：
+ 
+@@ -704,7 +704,7 @@ uv run browser-pilot read-pack https://example.com/article \
+ 
+ CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
+ 
+-连接当前 Chromium 时，传入浏览器的 CDP 地址，例如：
++要从当前已打开的 Chromium 页面导出，可连接仅监听本机回环地址的 CDP 调试端口。页面必须已在该 Chromium 中打开；不指定网址和表格选择器时，命令会列出可见表格供交互选择，优先选择当前聚焦页面。CDP 连接具有浏览器控制权限，不要把调试端口暴露到公网或连接不可信的端点。
+ 
+ ```sh
+ uv run browser-pilot table-export \
+diff --git a/docs/validation/table-export-round3.md b/docs/validation/table-export-round3.md
+index be3f1cd..efa5d2e 100644
+--- a/docs/validation/table-export-round3.md
++++ b/docs/validation/table-export-round3.md
+@@ -117,3 +117,23 @@ uv run --offline --extra dev ruff check \
+ ```
+ 
+ 暂存后运行的检查结果：`git diff --cached --check` 退出码为 `0`、无输出；`gitleaks protect --staged --redact --no-banner` 退出码为 `0`，扫描 1 个提交并报告 `no leaks found`。验证使用仓库内本地示例数据，提交不包含配置目录、Cookie、会话状态或生成的 CSV。
++
++## 2026-12-16 本轮复审修复验证
++
++修复真实 Chromium 烟测脚本的 `try` / `except` 缩进后，两个入口均可运行。完整 CI 工作流命令体按 `.github/workflows/ci.yml` 执行，安装步骤因本环境无法访问 PyPI 而设置 `UV_OFFLINE=true`，使用已缓存依赖与 Chromium；工作流中的 smoke、`pytest`、提取、表格导出、表单、网页监控和下载检查全部通过。全量测试结果为 `72 passed in 450.50s`，最后的下载选择测试为 `3 passed in 0.96s`。
++
++```sh
++UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" \
++UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache" \
++PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright" \
++UV_OFFLINE=true uv sync --extra dev
++UV_OFFLINE=true uv run playwright install --with-deps chromium
++UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" \
++UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache" \
++PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright" \
++UV_OFFLINE=true uv run python scripts/smoke_table_csv_export.py
++```
++
++`.github/workflows/ci.yml` 中的新烟测命令 `uv run python scripts/smoke_table_export.py` 也在上述完整工作流中通过。两个入口均由真实 Chromium 覆盖当前页多表选择、无表格时的中文安全提示和页面保持、UTF-8 CSV 特殊字符、完整三页与单页上限、末页禁用和重复页保护、异步表格更新，以及拒绝提交按钮。当前页 CDP 场景验证只导出选中表格的当前已加载数据，导出前后页面 URL、DOM 和内容不变；未选表格及未加载的下一页记录均未进入 CSV。
++
++本轮 `python -m py_compile scripts/smoke_table_export.py scripts/smoke_table_csv_export.py` 与 `git diff --check` 通过。暂存区秘密扫描已完成：`gitleaks protect --staged --redact --no-banner` 报告 `no leaks found`；本记录仅包含本地示例和测试结果，不含浏览器配置、Cookie、会话状态或导出产物。
+diff --git a/scripts/smoke_table_export.py b/scripts/smoke_table_export.py
+index c387c9c..7d6d979 100644
+--- a/scripts/smoke_table_export.py
++++ b/scripts/smoke_table_export.py
+@@ -404,6 +404,9 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
+                 browser_process.terminate()
+                 try:
+                     browser_process.wait(timeout=5)
++                except subprocess.TimeoutExpired:
++                    browser_process.kill()
++                    browser_process.wait(timeout=5)
+ 
+ 
+ def run_cdp_export(
+@@ -447,9 +450,6 @@ def run_cdp_export(
+             f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
+         )
+     return result
+-                except subprocess.TimeoutExpired:
+-                    browser_process.kill()
+-                    browser_process.wait(timeout=5)
+ 
+ 
+ def main() -> int:

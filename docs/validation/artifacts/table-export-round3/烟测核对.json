@@ -1,0 +1,35 @@
+{
+  "result": "通过",
+  "entrypoint": "browser-pilot table-export --cdp-url",
+  "selected_table": "订单明细（第 1 页）",
+  "selected_table_index": 2,
+  "preview_before_confirmation": true,
+  "csv_encoding": "UTF-8",
+  "csv_headers": [
+    "商品",
+    "订单信息 / 订单编号",
+    "订单信息 / 实付金额（元）",
+    "配送信息 / 收件人",
+    "配送信息 / 地址与备注",
+    "来源页"
+  ],
+  "csv_rows": 2,
+  "csv_fields_verified": true,
+  "only_current_page_exported": true,
+  "unselected_summary_table_excluded": true,
+  "next_page_rows_excluded": true,
+  "screenshot_masks": [
+    "收件人",
+    "地址与备注"
+  ],
+  "artifacts": {
+    "csv": "当前页.csv",
+    "selection_preview": "当前页选择与预览.txt",
+    "screenshot": "当前页-脱敏.png"
+  },
+  "sha256": {
+    "当前页.csv": "01cbf9a72f9ce1f5bb3e380d2cba10b53db00c7943ee1b8f9dc2d1b2c819967e",
+    "当前页选择与预览.txt": "062c2bdbcd3c1b74ea8b496534a4de629f4ba291a2cdf6ea20eaf426f1f0819a",
+    "当前页-脱敏.png": "0af48dd43e17917d5809c75a40c45787dae7009271d1cd34a68384dbef6e4833"
+  }
+}

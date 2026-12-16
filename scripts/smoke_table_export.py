@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import csv
 import functools
+import hashlib
 import http.server
+import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -227,7 +230,9 @@ def check_preview(result: subprocess.CompletedProcess[str]) -> None:
         raise AssertionError("确认提示应出现在表格预览之后")
 
 
-def check_current_page_choice(base_url: str, output_dir: Path) -> None:
+def check_current_page_choice(
+    base_url: str, output_dir: Path, evidence_dir: Path | None = None
+) -> Path:
     profile_path = output_dir / "profile-cdp"
     active_port_path = profile_path / "DevToolsActivePort"
     output_path = output_dir / "当前页.csv"
@@ -300,8 +305,8 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
                 "表头：商品 | 订单信息 / 订单编号 | "
                 "订单信息 / 实付金额（元） | 配送信息 / 收件人 | "
                 "配送信息 / 地址与备注",
-                "示例行 1：桂花乌龙茶 | ORD-CN-101 | 128.00 | 林晓 | "
-                "杭州市西湖区\n文三路 18 号",
+                "示例行 1：桂花乌龙茶 | ORD-CN-101 | 128.00 | 测试收件人甲 | "
+                "示例地址甲\n测试路 1 号",
                 "按 Enter 确认导出",
             ):
                 if expected not in result.stdout:
@@ -322,15 +327,15 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
                     "桂花乌龙茶",
                     "ORD-CN-101",
                     "128.00",
-                    "林晓",
-                    "杭州市西湖区\n文三路 18 号",
+                    "测试收件人甲",
+                    "示例地址甲\n测试路 1 号",
                 ],
                 [
                     "青梅蜜饯, 组合装",
                     "ORD-CN-102",
                     "56.50",
-                    "周宁",
-                    "礼盒, 请轻放\n送达后短信通知",
+                    "测试收件人乙",
+                    "示例备注, 请轻放\n测试消息通知",
                 ],
             ]
             actual_order_rows = [
@@ -353,8 +358,8 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
             csv_text = output_path.read_bytes().decode("utf-8")
             for expected in (
                 '"青梅蜜饯, 组合装"',
-                '"礼盒, 请轻放\n送达后短信通知"',
-                '"杭州市西湖区\n文三路 18 号"',
+                '"示例备注, 请轻放\n测试消息通知"',
+                '"示例地址甲\n测试路 1 号"',
             ):
                 if expected not in csv_text:
                     raise AssertionError(f"UTF-8 CSV 未按规则保存 {expected!r}")
@@ -370,8 +375,87 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
             if browser_process.poll() is not None:
                 raise AssertionError("导出命令关闭了外部 Chromium")
 
-            screenshot_path = Path(tempfile.gettempdir()) / "table-csv-export-smoke.png"
-            page.screenshot(path=str(screenshot_path), full_page=True)
+            screenshot_path = (
+                evidence_dir / "当前页-脱敏.png"
+                if evidence_dir is not None
+                else Path(tempfile.gettempdir()) / "table-csv-export-smoke.png"
+            )
+            masking_style = page.add_style_tag(
+                content="""
+                  #orders-table tbody td:nth-child(4),
+                  #orders-table tbody td:nth-child(5) {
+                    color: transparent !important;
+                    text-shadow: none !important;
+                    position: relative !important;
+                  }
+                  #orders-table tbody td:nth-child(4)::after,
+                  #orders-table tbody td:nth-child(5)::after {
+                    content: "已脱敏";
+                    position: absolute;
+                    inset: 0;
+                    display: grid;
+                    place-items: center;
+                    color: #202124;
+                    background: #e8eaed;
+                  }
+                """
+            )
+            try:
+                page.screenshot(path=str(screenshot_path), full_page=True)
+            finally:
+                masking_style.evaluate("style => style.remove()")
+            if page.content() != original_dom:
+                raise AssertionError("截图脱敏后未还原当前网页 DOM")
+
+            if evidence_dir is not None:
+                evidence_dir.mkdir(parents=True, exist_ok=True)
+                evidence_csv = evidence_dir / "当前页.csv"
+                shutil.copyfile(output_path, evidence_csv)
+                preview_text = result.stdout.replace(
+                    first_page_url,
+                    "http://127.0.0.1:<动态端口>/page-choice.html",
+                )
+                (evidence_dir / "当前页选择与预览.txt").write_text(
+                    preview_text, encoding="utf-8"
+                )
+                evidence_summary = {
+                    "result": "通过",
+                    "entrypoint": "browser-pilot table-export --cdp-url",
+                    "selected_table": "订单明细（第 1 页）",
+                    "selected_table_index": 2,
+                    "preview_before_confirmation": True,
+                    "csv_encoding": "UTF-8",
+                    "csv_headers": headers,
+                    "csv_rows": len(rows),
+                    "csv_fields_verified": True,
+                    "only_current_page_exported": True,
+                    "unselected_summary_table_excluded": True,
+                    "next_page_rows_excluded": True,
+                    "screenshot_masks": ["收件人", "地址与备注"],
+                    "artifacts": {
+                        "csv": evidence_csv.name,
+                        "selection_preview": "当前页选择与预览.txt",
+                        "screenshot": screenshot_path.name,
+                    },
+                }
+                for artifact_name in (
+                    evidence_csv.name,
+                    "当前页选择与预览.txt",
+                    screenshot_path.name,
+                ):
+                    artifact = evidence_dir / artifact_name
+                    evidence_summary.setdefault("sha256", {})[
+                        artifact_name
+                    ] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+                (evidence_dir / "烟测核对.json").write_text(
+                    json.dumps(
+                        evidence_summary,
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
 
             empty_page_url = f"{base_url}/empty.html"
             page.goto(empty_page_url)
@@ -453,6 +537,21 @@ def run_cdp_export(
 
 
 def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="真实 Chromium 表格导出烟测")
+    parser.add_argument(
+        "--evidence-dir",
+        type=Path,
+        help="持久保存脱敏的当前页 CSV、选择预览和核对结果",
+    )
+    arguments = parser.parse_args()
+    evidence_dir = arguments.evidence_dir.resolve() if arguments.evidence_dir else None
+    if evidence_dir is not None:
+        if evidence_dir.exists() and any(evidence_dir.iterdir()):
+            parser.error(f"证据目录必须为空：{evidence_dir}")
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+
     handler = functools.partial(QuietRequestHandler, directory=str(FIXTURE_ROOT))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -463,7 +562,9 @@ def main() -> int:
             output_dir = Path(temp_dir)
             SUBMITTED_REQUESTS.clear()
 
-            check_current_page_choice(base_url, output_dir)
+            screenshot_path = check_current_page_choice(
+                base_url, output_dir, evidence_dir=evidence_dir
+            )
 
             # 完整三页：通过真实 Chromium 点击两次“下一页”，并核对所有 CSV 字段。
             output_path = output_dir / "完整.csv"
@@ -629,7 +730,7 @@ def main() -> int:
             )
             print(
                 "脱敏示例截图："
-                f"{Path(tempfile.gettempdir()) / 'table-csv-export-smoke.png'}"
+                f"{screenshot_path}"
             )
             return 0
     finally:

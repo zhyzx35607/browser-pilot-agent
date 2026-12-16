@@ -1,0 +1,219 @@
+commit a89719fef0f75ae87857081582f25df4d5596547
+Author:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+AuthorDate: Wed Dec 16 03:59:23 2026 +0000
+Commit:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+CommitDate: Wed Dec 16 03:59:23 2026 +0000
+
+    feat(standalone_products): 把当前网页表格预览并导出为 CSV
+
+diff --git a/examples/table_export/empty.html b/examples/table_export/empty.html
+new file mode 100644
+index 0000000..ba3f404
+--- /dev/null
++++ b/examples/table_export/empty.html
+@@ -0,0 +1,13 @@
++<!doctype html>
++<html lang="zh-CN">
++<head>
++  <meta charset="utf-8">
++  <title>无表格示例</title>
++</head>
++<body>
++  <main>
++    <h1>无表格示例</h1>
++    <p>此页面没有可读取的 HTML 表格。</p>
++  </main>
++</body>
++</html>
+diff --git a/scripts/smoke_table_csv_export.py b/scripts/smoke_table_csv_export.py
+new file mode 100644
+index 0000000..489ed25
+--- /dev/null
++++ b/scripts/smoke_table_csv_export.py
+@@ -0,0 +1,7 @@
++"""通过真实 Chromium 验证网页表格预览与 CSV 导出。"""
++
++from smoke_table_export import main
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/smoke_table_export.py b/scripts/smoke_table_export.py
+index 1ced531..c387c9c 100644
+--- a/scripts/smoke_table_export.py
++++ b/scripts/smoke_table_export.py
+@@ -274,33 +274,10 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
+             original_dom = page.content()
+             original_url = page.url
+ 
+-            environment = os.environ.copy()
+-            environment["UV_PROJECT_ENVIRONMENT"] = str(
+-                Path(tempfile.gettempdir()) / "venv"
+-            )
+-            result = subprocess.run(
+-                [
+-                    "uv",
+-                    "run",
+-                    "--offline",
+-                    "--no-sync",
+-                    "--project",
+-                    str(PROJECT_ROOT),
+-                    "browser-pilot",
+-                    "table-export",
+-                    "--cdp-url",
+-                    endpoint,
+-                    "--out",
+-                    str(output_path),
+-                ],
+-                cwd=PROJECT_ROOT,
+-                check=False,
+-                input="2\n\n",
+-                capture_output=True,
+-                text=True,
+-                encoding="utf-8",
+-                env=environment,
+-                timeout=60,
++            result = run_cdp_export(
++                endpoint=endpoint,
++                output_path=output_path,
++                input_text="2\n\n",
+             )
+             if result.returncode:
+                 raise AssertionError(
+@@ -392,11 +369,84 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
+                 raise AssertionError("浏览器在导出时加载了尚未打开的下一页")
+             if browser_process.poll() is not None:
+                 raise AssertionError("导出命令关闭了外部 Chromium")
++
++            screenshot_path = Path(tempfile.gettempdir()) / "table-csv-export-smoke.png"
++            page.screenshot(path=str(screenshot_path), full_page=True)
++
++            empty_page_url = f"{base_url}/empty.html"
++            page.goto(empty_page_url)
++            empty_page_dom = page.content()
++            empty_output_path = output_dir / "无表格.csv"
++            empty_result = run_cdp_export(
++                endpoint=endpoint,
++                output_path=empty_output_path,
++                input_text="",
++                expect_success=False,
++            )
++            if (
++                empty_result.returncode == 0
++                or "当前 Chromium 页面没有可见的 HTML 表格" not in empty_result.stderr
++            ):
++                raise AssertionError(
++                    "无表格页面应显示清晰的中文提示：\n"
++                    f"标准输出：\n{empty_result.stdout}\n标准错误：\n{empty_result.stderr}"
++                )
++            if empty_output_path.exists():
++                raise AssertionError("无表格页面不应生成 CSV")
++            if page.is_closed() or page.url != empty_page_url:
++                raise AssertionError("无表格提示后 Chromium 未保留在原页面")
++            if page.content() != empty_page_dom:
++                raise AssertionError("无表格提示前后页面 DOM 不一致")
++            if browser_process.poll() is not None:
++                raise AssertionError("无表格提示关闭了外部 Chromium")
+         finally:
+             if browser_process is not None and browser_process.poll() is None:
+                 browser_process.terminate()
+                 try:
+                     browser_process.wait(timeout=5)
++
++
++def run_cdp_export(
++    *,
++    endpoint: str,
++    output_path: Path,
++    input_text: str,
++    expect_success: bool = True,
++) -> subprocess.CompletedProcess[str]:
++    environment = os.environ.copy()
++    environment["UV_PROJECT_ENVIRONMENT"] = str(
++        Path(tempfile.gettempdir()) / "venv"
++    )
++    result = subprocess.run(
++        [
++            "uv",
++            "run",
++            "--offline",
++            "--no-sync",
++            "--project",
++            str(PROJECT_ROOT),
++            "browser-pilot",
++            "table-export",
++            "--cdp-url",
++            endpoint,
++            "--out",
++            str(output_path),
++        ],
++        cwd=PROJECT_ROOT,
++        check=False,
++        input=input_text,
++        capture_output=True,
++        text=True,
++        encoding="utf-8",
++        env=environment,
++        timeout=60,
++    )
++    if result.returncode and expect_success:
++        raise AssertionError(
++            "当前 Chromium 页面表格导出失败\n"
++            f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
++        )
++    return result
+                 except subprocess.TimeoutExpired:
+                     browser_process.kill()
+                     browser_process.wait(timeout=5)
+@@ -574,8 +624,12 @@ def main() -> int:
+                 raise AssertionError("拒绝表单提交后不应生成部分 CSV")
+ 
+             print(
+-                "表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、"
+-                "重复页防护、异步加载、提交按钮拦截及 CSV 特殊字符。"
++                "表格 CSV 导出烟测通过：已用真实 Chromium 验证当前页多表选择、"
++                "无表格提示、页面不变、CSV 特殊字符、分页边界与提交按钮拦截。"
++            )
++            print(
++                "脱敏示例截图："
++                f"{Path(tempfile.gettempdir()) / 'table-csv-export-smoke.png'}"
+             )
+             return 0
+     finally:
+diff --git a/tests/test_table_export.py b/tests/test_table_export.py
+index dc8f547..6f573ec 100644
+--- a/tests/test_table_export.py
++++ b/tests/test_table_export.py
+@@ -130,3 +130,32 @@ def test_table_export_makes_colliding_duplicate_headers_unique() -> None:
+     assert headers == ["名称", "名称 (2)", "名称 (2) (2)"]
+     assert len(headers) == len(set(headers))
+     assert rows == [{headers[0]: "甲", headers[1]: "乙", headers[2]: "丙"}]
++
++
++def test_table_export_expands_rowspan_and_colspan_values() -> None:
++    with sync_playwright() as playwright:
++        browser = playwright.chromium.launch(headless=True)
++        try:
++            page = browser.new_page()
++            page.set_content(
++                """<!doctype html><meta charset="utf-8">
++                <table id="orders">
++                  <thead>
++                    <tr><th rowspan="2">地区</th><th colspan="2">销量</th></tr>
++                    <tr><th>商品</th><th>件数</th></tr>
++                  </thead>
++                  <tbody>
++                    <tr><td rowspan="2">杭州</td><td>茶杯</td><td>3</td></tr>
++                    <tr><td colspan="2">待汇总</td></tr>
++                  </tbody>
++                </table>"""
++            )
++            rows, summary = extract_table(page, "#orders")
++        finally:
++            browser.close()
++
++    assert summary["headers"] == ["地区", "销量 / 商品", "销量 / 件数"]
++    assert rows == [
++        {"地区": "杭州", "销量 / 商品": "茶杯", "销量 / 件数": "3"},
++        {"地区": "杭州", "销量 / 商品": "待汇总", "销量 / 件数": "待汇总"},
++    ]
