@@ -3,6 +3,7 @@ from browser_pilot.page_watch.report import (
     contextualize_text_changes,
     write_text_comparison_report,
 )
+from browser_pilot.page_watch.store import WatchStore, normalize_page_text
 
 
 def test_compare_text_reports_additions() -> None:
@@ -53,6 +54,28 @@ def test_compare_text_reports_unchanged_text() -> None:
         "added": [],
         "deleted": [],
         "changed": [],
+    }
+
+
+def test_compare_text_preserves_page_watch_block_replacements(tmp_path) -> None:
+    baseline = WatchStore(tmp_path).add(
+        "product-price",
+        "https://example.test",
+        "#watch-content",
+        "Current price: $29.99\nLimited-time offer.\nAvailable today.",
+        "before-time",
+    )
+    current = normalize_page_text(
+        "Current price: $34.99\nAvailable today.\nNew: free shipping."
+    )
+
+    assert baseline.baseline_text == (
+        "Current price: $29.99\nLimited-time offer.\nAvailable today."
+    )
+    assert compare_text(baseline.baseline_text, current) == {
+        "added": ["New: free shipping."],
+        "deleted": ["Limited-time offer."],
+        "changed": [("Current price: $29.99", "Current price: $34.99")],
     }
 
 

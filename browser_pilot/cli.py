@@ -2477,7 +2477,7 @@ def _run_session_bookmark(args: argparse.Namespace) -> int:
 def _run_page_watch(args: argparse.Namespace) -> int:
     from .page_watch.capture import capture_page_content
     from .page_watch.report import compare_text, write_watch_report
-    from .page_watch.store import WatchStore, normalize_text
+    from .page_watch.store import WatchStore, normalize_page_text
 
     command_aliases = {
         "添加": "add",
@@ -2527,7 +2527,7 @@ def _run_page_watch(args: argparse.Namespace) -> int:
                 args.name,
                 args.url,
                 args.selector,
-                normalize_text(result.text),
+                result.text,
                 result.captured_at,
                 result.screenshot,
             )
@@ -2564,7 +2564,7 @@ def _run_page_watch(args: argparse.Namespace) -> int:
         try:
             accepted = store.accept(
                 watch,
-                normalize_text(result.text),
+                result.text,
                 result.captured_at,
                 result.screenshot,
             )
@@ -2584,7 +2584,11 @@ def _run_page_watch(args: argparse.Namespace) -> int:
             headed=args.headed,
             profile_dir=args.profile,
         )
-        current_text = normalize_text(result.text) if result.status == "ok" and result.text is not None else None
+        current_text = (
+            normalize_page_text(result.text)
+            if result.status == "ok" and result.text is not None
+            else None
+        )
         if result.status == "missing":
             status = "找不到目标内容"
         elif result.status == "load-failed":

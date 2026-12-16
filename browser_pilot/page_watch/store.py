@@ -17,6 +17,12 @@ def normalize_text(text: str) -> str:
     return " ".join(text.split())
 
 
+def normalize_page_text(text: str) -> str:
+    """Normalize visible text while preserving block and explicit line breaks."""
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
 def default_data_dir() -> Path:
     configured = os.environ.get("BROWSER_PILOT_DATA_DIR")
     if configured:
@@ -69,7 +75,7 @@ class WatchStore:
             name,
             url,
             selector,
-            normalize_text(text),
+            normalize_page_text(text),
             captured_at,
             saved_screenshot,
         )
@@ -89,7 +95,7 @@ class WatchStore:
             watch.name,
             watch.url,
             watch.selector,
-            normalize_text(text),
+            normalize_page_text(text),
             captured_at,
             saved_screenshot,
         )
