@@ -56,6 +56,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--headed", action="store_true", help="运行期间显示 Chromium 窗口"
     )
+    run.add_argument(
+        "--review", action="store_true",
+        help="运行后保留页面供人工检查和手动提交；按 Enter 退出并关闭浏览器（不会自动提交）",
+    )
     session_source = run.add_mutually_exclusive_group()
     session_source.add_argument(
         "--session", metavar="名称", help="加载指定的已保存登录会话"
@@ -544,6 +548,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     recipe_run.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
     recipe_run.add_argument(
+        "--review", action="store_true",
+        help="运行后保留页面供人工检查和手动提交；按 Enter 退出并关闭浏览器（不会自动提交）",
+    )
+    recipe_run.add_argument(
         "--profile", type=Path, metavar="配置目录",
         help="配方和浏览器会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
     )
@@ -582,6 +590,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="直接导出唯一的 extract-table 步骤；扩展名须为 .csv 或 .json，截图和报告仍写入 --out",
     )
     recipe_replay.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
+    recipe_replay.add_argument(
+        "--review", action="store_true",
+        help="运行后保留页面供人工检查和手动提交；按 Enter 退出并关闭浏览器（不会自动提交）",
+    )
     recipe_replay.add_argument(
         "--profile", type=Path, metavar="配置目录",
         help="配方和浏览器会话所在目录，也可设置 BROWSER_PILOT_PROFILE",
@@ -1241,7 +1253,8 @@ def main() -> int:
                 args.recipe,
                 url=args.url,
                 out=args.out,
-                headed=args.headed,
+                headed=args.headed or args.review,
+                review=args.review,
                 session=args.session,
                 storage_state_file=args.storage_state,
                 profile=args.profile,
@@ -2067,7 +2080,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
 
     if args.recipe_command == "run":
         params = _parse_recipe_params(args.param)
-        if args.output_file is None:
+        if args.output_file is None and not args.review:
             result = run_named_recipe(
                 args.name,
                 profile=args.profile,
@@ -2085,9 +2098,10 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
                 url=args.url,
                 params=params,
                 out=args.out,
-                headed=args.headed,
+                headed=args.headed or args.review,
+                review=args.review,
                 output_file=args.output_file,
-                output_sidecars=False,
+                output_sidecars=args.output_file is None,
                 session=args.session,
                 storage_state_file=args.storage_state,
                 profile=args.profile,
@@ -2103,7 +2117,8 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             url=args.url,
             params=_parse_recipe_params(args.param),
             out=args.out,
-            headed=args.headed,
+            headed=args.headed or args.review,
+            review=args.review,
             output_file=args.output_file,
             output_sidecars=False,
             session=args.session,

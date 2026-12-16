@@ -1,0 +1,19 @@
+name: 表单填写配方烟测
+steps:
+  - navigate:
+      url: "{{url}}"
+  - fill:
+      label: 联系人姓名
+      value: "{{param:contact_name}}"
+  - fill:
+      selector: "#request-details"
+      value: "{{param:request_details}}"
+  - assert:
+      selector: "#contact-name"
+      value: "{{param:contact_name}}"
+  - assert:
+      selector: "#request-details"
+      value: "{{param:request_details}}"
+  - assert:
+      selector: "#submission-status"
+      text: 尚未提交

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <title>表单填写配方示例</title>
+  </head>
+  <body>
+    <main>
+      <h1>项目申请表</h1>
+      <form id="request-form">
+        <label for="contact-name">联系人姓名</label>
+        <input id="contact-name" name="contact_name" type="text">
+
+        <label for="request-details">申请说明</label>
+        <textarea id="request-details" name="request_details"></textarea>
+
+        <button type="submit">提交演示申请</button>
+      </form>
+      <p id="submission-status" role="status">尚未提交</p>
+    </main>
+    <script>
+      document.querySelector("#request-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        document.querySelector("#submission-status").textContent = "已提交（本地演示）";
+      });
+    </script>
+  </body>
+</html>
