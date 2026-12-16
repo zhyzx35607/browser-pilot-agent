@@ -130,3 +130,32 @@ def test_table_export_makes_colliding_duplicate_headers_unique() -> None:
     assert headers == ["名称", "名称 (2)", "名称 (2) (2)"]
     assert len(headers) == len(set(headers))
     assert rows == [{headers[0]: "甲", headers[1]: "乙", headers[2]: "丙"}]
+
+
+def test_table_export_expands_rowspan_and_colspan_values() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                """<!doctype html><meta charset="utf-8">
+                <table id="orders">
+                  <thead>
+                    <tr><th rowspan="2">地区</th><th colspan="2">销量</th></tr>
+                    <tr><th>商品</th><th>件数</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td rowspan="2">杭州</td><td>茶杯</td><td>3</td></tr>
+                    <tr><td colspan="2">待汇总</td></tr>
+                  </tbody>
+                </table>"""
+            )
+            rows, summary = extract_table(page, "#orders")
+        finally:
+            browser.close()
+
+    assert summary["headers"] == ["地区", "销量 / 商品", "销量 / 件数"]
+    assert rows == [
+        {"地区": "杭州", "销量 / 商品": "茶杯", "销量 / 件数": "3"},
+        {"地区": "杭州", "销量 / 商品": "待汇总", "销量 / 件数": "待汇总"},
+    ]

@@ -274,33 +274,10 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
             original_dom = page.content()
             original_url = page.url
 
-            environment = os.environ.copy()
-            environment["UV_PROJECT_ENVIRONMENT"] = str(
-                Path(tempfile.gettempdir()) / "venv"
-            )
-            result = subprocess.run(
-                [
-                    "uv",
-                    "run",
-                    "--offline",
-                    "--no-sync",
-                    "--project",
-                    str(PROJECT_ROOT),
-                    "browser-pilot",
-                    "table-export",
-                    "--cdp-url",
-                    endpoint,
-                    "--out",
-                    str(output_path),
-                ],
-                cwd=PROJECT_ROOT,
-                check=False,
-                input="2\n\n",
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=environment,
-                timeout=60,
+            result = run_cdp_export(
+                endpoint=endpoint,
+                output_path=output_path,
+                input_text="2\n\n",
             )
             if result.returncode:
                 raise AssertionError(
@@ -392,11 +369,84 @@ def check_current_page_choice(base_url: str, output_dir: Path) -> None:
                 raise AssertionError("浏览器在导出时加载了尚未打开的下一页")
             if browser_process.poll() is not None:
                 raise AssertionError("导出命令关闭了外部 Chromium")
+
+            screenshot_path = Path(tempfile.gettempdir()) / "table-csv-export-smoke.png"
+            page.screenshot(path=str(screenshot_path), full_page=True)
+
+            empty_page_url = f"{base_url}/empty.html"
+            page.goto(empty_page_url)
+            empty_page_dom = page.content()
+            empty_output_path = output_dir / "无表格.csv"
+            empty_result = run_cdp_export(
+                endpoint=endpoint,
+                output_path=empty_output_path,
+                input_text="",
+                expect_success=False,
+            )
+            if (
+                empty_result.returncode == 0
+                or "当前 Chromium 页面没有可见的 HTML 表格" not in empty_result.stderr
+            ):
+                raise AssertionError(
+                    "无表格页面应显示清晰的中文提示：\n"
+                    f"标准输出：\n{empty_result.stdout}\n标准错误：\n{empty_result.stderr}"
+                )
+            if empty_output_path.exists():
+                raise AssertionError("无表格页面不应生成 CSV")
+            if page.is_closed() or page.url != empty_page_url:
+                raise AssertionError("无表格提示后 Chromium 未保留在原页面")
+            if page.content() != empty_page_dom:
+                raise AssertionError("无表格提示前后页面 DOM 不一致")
+            if browser_process.poll() is not None:
+                raise AssertionError("无表格提示关闭了外部 Chromium")
         finally:
             if browser_process is not None and browser_process.poll() is None:
                 browser_process.terminate()
                 try:
                     browser_process.wait(timeout=5)
+
+
+def run_cdp_export(
+    *,
+    endpoint: str,
+    output_path: Path,
+    input_text: str,
+    expect_success: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    environment["UV_PROJECT_ENVIRONMENT"] = str(
+        Path(tempfile.gettempdir()) / "venv"
+    )
+    result = subprocess.run(
+        [
+            "uv",
+            "run",
+            "--offline",
+            "--no-sync",
+            "--project",
+            str(PROJECT_ROOT),
+            "browser-pilot",
+            "table-export",
+            "--cdp-url",
+            endpoint,
+            "--out",
+            str(output_path),
+        ],
+        cwd=PROJECT_ROOT,
+        check=False,
+        input=input_text,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=environment,
+        timeout=60,
+    )
+    if result.returncode and expect_success:
+        raise AssertionError(
+            "当前 Chromium 页面表格导出失败\n"
+            f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
+        )
+    return result
                 except subprocess.TimeoutExpired:
                     browser_process.kill()
                     browser_process.wait(timeout=5)
@@ -574,8 +624,12 @@ def main() -> int:
                 raise AssertionError("拒绝表单提交后不应生成部分 CSV")
 
             print(
-                "表格导出烟测通过：已用真实 Chromium 验证三页、单页、末页禁用按钮、"
-                "重复页防护、异步加载、提交按钮拦截及 CSV 特殊字符。"
+                "表格 CSV 导出烟测通过：已用真实 Chromium 验证当前页多表选择、"
+                "无表格提示、页面不变、CSV 特殊字符、分页边界与提交按钮拦截。"
+            )
+            print(
+                "脱敏示例截图："
+                f"{Path(tempfile.gettempdir()) / 'table-csv-export-smoke.png'}"
             )
             return 0
     finally:
