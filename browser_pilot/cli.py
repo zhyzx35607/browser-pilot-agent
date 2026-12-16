@@ -646,6 +646,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", type=Path, required=True, metavar="PNG路径", help="截图文件输出路径"
     )
     screenshot_save.add_argument(
+        "--info-out", type=Path, metavar="JSON路径",
+        help="页面标题、最终网址等信息的 JSON 输出路径（默认与 PNG 同名）",
+    )
+    screenshot_save.add_argument(
         "--profile", type=Path, metavar="配置目录",
         help="复用持久化 Chromium 登录配置目录，也可设置 BROWSER_PILOT_PROFILE",
     )
@@ -1341,6 +1345,7 @@ def main() -> int:
                 result = capture_screenshot(
                     args.url,
                     args.out,
+                    info_path=args.info_out,
                     profile=args.profile,
                     headed=args.headed,
                     viewport=args.viewport,
@@ -1348,8 +1353,9 @@ def main() -> int:
                     timeout=args.timeout,
                 )
                 print(f"网页截图已保存：{result['screenshot']}")
+                print(f"页面信息已保存：{result['info']}")
                 print(f"页面标题：{result['title'] or '（无标题）'}")
-                print(f"页面网址：{result['url']}")
+                print(f"最终网址：{result['url']}")
                 print(f"截图尺寸：{result['dimensions'][0]}x{result['dimensions'][1]}")
                 return 0
 

@@ -14,6 +14,7 @@ def test_local_page_screenshots_create_openable_comparison_artifacts(tmp_path: P
     before_page = tmp_path / "before.html"
     after_page = tmp_path / "after.html"
     before_page.write_text(
+        "<title>改版前</title>"
         "<style>body{margin:0}#panel{width:80px;height:80px;background:#165dd0}</style>"
         "<div id='panel'></div>",
         encoding="utf-8",
@@ -27,10 +28,19 @@ def test_local_page_screenshots_create_openable_comparison_artifacts(tmp_path: P
     before = tmp_path / "before.png"
     after = tmp_path / "after.png"
 
-    capture_screenshot(before_page.as_uri(), before, profile=profile, viewport=(160, 120))
+    capture = capture_screenshot(
+        before_page.as_uri(), before, profile=profile, viewport=(160, 120)
+    )
     capture_screenshot(after_page.as_uri(), after, profile=profile, viewport=(160, 120))
     result = compare_screenshots(before, after, tmp_path / "comparison")
 
+    assert capture["title"] == "改版前"
+    assert capture["url"] == before_page.as_uri()
+    assert capture["info"] == before.with_suffix(".json")
+    page_info = json.loads(capture["info"].read_text(encoding="utf-8"))
+    assert page_info["title"] == "改版前"
+    assert page_info["url"] == before_page.as_uri()
+    assert page_info["screenshot"] == str(before.resolve())
     assert result["changed_pixels"] > 0
     with Image.open(result["diff"]) as diff:
         assert diff.size == result["dimensions"]

@@ -537,7 +537,21 @@ uv run browser-pilot screenshots examples/screenshot_gallery/urls.txt \
 
 ## 保存网页截图并比较变化
 
-`screenshot-compare save` 使用 Playwright 打开指定网页并保存 PNG；页面更新后，用相同视口和截图方式再保存一张，然后比较两张图片。命令复用 Browser Pilot 的持久化 Chromium 配置；需要登录时，两次截图使用同一个 `--profile`，也可设置 `BROWSER_PILOT_PROFILE`。`--headed` 显示浏览器窗口，`--first-screen` 只截首屏，省略时截取整页。
+`screenshot-compare save` 使用 Playwright 打开指定网页并保存 PNG，同时在旁边保存 JSON 页面信息，记录页面标题、导航后的最终网址、截图路径和尺寸。默认 JSON 与 PNG 使用相同文件名主体（例如 `page.png` 对应 `page.json`）；可用 `--info-out` 指定其他路径。命令复用 Browser Pilot 的持久化 Chromium 配置；需要登录时指定 `--profile`，也可设置 `BROWSER_PILOT_PROFILE`。`--headed` 显示浏览器窗口，`--first-screen` 只截首屏，省略时截取整页。成功后终端会打印 PNG、JSON 的完整路径、标题和最终网址；页面加载失败、截图超时或文件无法写入时会显示对应错误。
+
+一键打开网页并保存截图与页面信息：
+
+```sh
+uv run browser-pilot screenshot-compare save \
+  https://example.com/account --profile ./browser-profile \
+  --out results/page-capture/account.png
+```
+
+上例会生成 `results/page-capture/account.png` 和 `results/page-capture/account.json`。若要将信息文件放在其他位置，可添加 `--info-out results/page-capture/account-info.json`。
+
+`uv run python scripts/smoke_page_capture.py` 会启动本地测试网页，使用正式 CLI 和真实 Chromium 验证重定向后的最终网址、页面标题、PNG 截图及 JSON 信息文件。
+
+若要比较页面更新前后的截图，可在两次保存后继续使用以下命令：
 
 在页面改动前后分别运行截图命令，使用相同的网址、视口和配置目录：
 
