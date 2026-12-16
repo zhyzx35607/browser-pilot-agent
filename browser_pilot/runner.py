@@ -75,7 +75,7 @@ def _validate_recipe_step(action: str, config: dict[str, Any], index: int) -> No
         }:
             raise RecipeError(f"第 {index} 步 navigate 的 'wait_until' 无效")
     elif action in {"fill", "select"}:
-        _recipe_required(config, "selector", index, action)
+        _recipe_target(config, index, action)
         _recipe_required(config, "value", index, action, allow_empty=action == "fill")
         if action == "select" and not isinstance(config["value"], (str, int, float, list)):
             raise RecipeError(f"第 {index} 步 select 的 'value' 必须是字符串或列表")
@@ -185,6 +185,7 @@ def run_recipe(
     profile: str | Path | None = None,
     params: dict[str, Any] | None = None,
     rerun_command: str | None = None,
+    review: bool = False,
 ) -> dict[str, Any]:
     """Run a recipe and save extraction files, screenshots, and a Markdown report."""
     recipe_file = Path(recipe_path).expanduser()
@@ -310,14 +311,18 @@ def run_recipe(
                             current_url = page.url
                             step_reports.append(f"{index}. Navigated to {current_url}")
                         elif action == "fill":
-                            selector = _required(config, "selector", index, action)
+                            target_kind, target = _recipe_target(config, index, action)
                             if "value" not in config or config["value"] is None:
                                 raise RecipeError(f"第 {index} 步 fill 必须配置 'value'")
                             value = config["value"]
-                            page.locator(str(selector)).fill(str(value))
-                            step_reports.append(f"{index}. Filled {selector}")
+                            _input_target_locator(page, target_kind, target).fill(
+                                str(value)
+                            )
+                            step_reports.append(
+                                f"{index}. Filled {_target_description(target_kind, target)}"
+                            )
                         elif action == "select":
-                            selector = _required(config, "selector", index, action)
+                            target_kind, target = _recipe_target(config, index, action)
                             if "value" not in config or config["value"] is None:
                                 raise RecipeError(f"第 {index} 步 select 必须配置 'value'")
                             value = config["value"]
@@ -326,8 +331,13 @@ def run_recipe(
                                 if isinstance(value, list)
                                 else str(value)
                             )
-                            page.locator(str(selector)).select_option(option)
-                            step_reports.append(f"{index}. Selected {value} in {selector}")
+                            _input_target_locator(page, target_kind, target).select_option(
+                                option
+                            )
+                            step_reports.append(
+                                f"{index}. Selected {value} in "
+                                f"{_target_description(target_kind, target)}"
+                            )
                         elif action == "click":
                             selector = _required(config, "selector", index, action)
                             page.locator(str(selector)).click()
@@ -427,6 +437,15 @@ def run_recipe(
                     for screenshot_path in screenshots_to_capture:
                         screenshot_path.parent.mkdir(parents=True, exist_ok=True)
                         page.screenshot(path=str(screenshot_path), full_page=True)
+                    if review:
+                        print(
+                            "请检查当前浏览器页面；检查完成后按 Enter 键继续。",
+                            flush=True,
+                        )
+                        try:
+                            input()
+                        except EOFError:
+                            pass
                 except Exception as exc:
                     try:
                         current_url = page.url or current_url
@@ -1006,6 +1025,31 @@ def _required(config: dict[str, Any], key: str, index: int, action: str) -> Any:
     return value
 
 
+def _recipe_target(
+    config: dict[str, Any], index: int, action: str
+) -> tuple[str, str]:
+    target_keys = [key for key in ("label", "selector") if key in config]
+    if len(target_keys) != 1:
+        raise RecipeError(
+            f"第 {index} 步 {action} 必须且只能配置 'label' 或 'selector' 之一"
+        )
+    target_key = target_keys[0]
+    target = _recipe_required(config, target_key, index, action)
+    if not isinstance(target, str):
+        raise RecipeError(f"第 {index} 步 {action} 的 {target_key!r} 必须是字符串")
+    return target_key, target
+
+
+def _input_target_locator(page: Page, target_kind: str, target: str) -> Any:
+    if target_kind == "label":
+        return page.get_by_label(target)
+    return page.locator(target)
+
+
+def _target_description(target_kind: str, target: str) -> str:
+    return target if target_kind == "selector" else f"label {target!r}"
+
+
 def _formats(value: Any) -> list[str]:
     formats = [value] if isinstance(value, str) else value
     if not isinstance(formats, list) or not formats:
@@ -1215,6 +1259,8 @@ def _failure_target(action: str, config: dict[str, Any]) -> str:
         return str(config.get("url") or "")
     if "selector" in config:
         return str(config["selector"])
+    if "label" in config:
+        return f"label {config['label']}"
     if action == "screenshot":
         return str(config.get("name") or "当前页面")
     return "当前页面"

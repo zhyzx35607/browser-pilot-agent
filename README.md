@@ -1210,6 +1210,52 @@ uv run browser-pilot form-map "$form_url" --interactive \
 
 **隐私提示：** 模板以明文 JSON 保存在配置目录的 `form-templates` 子目录中。只在有权操作的页面上使用，不要保存密码、验证码或支付信息。命令历史、CSV、截图和结果文件也可能包含个人信息，请妥善保管。
 
+## 用配方复用表单填写步骤
+
+需要反复填写同类网页表单时，可在 YAML 配方中使用 `fill`。优先用唯一且稳定的可访问标签定位字段；标签不明确时可指定稳定的 CSS `selector`。仓库提供了可直接运行的中文配方 [`examples/recipe_form_fill/form_fill.yaml`](examples/recipe_form_fill/form_fill.yaml)，示例如下：
+
+```yaml
+name: project-application-fill
+steps:
+  - navigate:
+      url: "{{url}}"
+  - fill:
+      label: "联系人姓名"
+      value: "{{param:contact_name}}"
+  - fill:
+      selector: "#request-details"
+      value: "{{param:request_details}}"
+  - assert:
+      selector: "#contact-name"
+      value: "{{param:contact_name}}"
+  - assert:
+      selector: "#request-details"
+      value: "{{param:request_details}}"
+```
+
+先在一个终端启动本地示例页面：
+
+```sh
+python3 -m http.server 8765 --bind 127.0.0.1 \
+  --directory examples/recipe_form_fill
+```
+
+再在另一个终端运行配方。`--review` 会打开可见 Chromium，执行完成后等待你检查页面；可以先修改字段，再在页面中手动点击“提交演示申请”。页面会显示本地演示状态，配方本身不会自动点击提交；检查或提交后回到终端按 Enter 关闭浏览器：
+
+```sh
+uv run browser-pilot recipe replay examples/recipe_form_fill/form_fill.yaml \
+  --url http://127.0.0.1:8765/form.html \
+  --param "contact_name=林晓雨" \
+  --param "request_details=请确认项目申请信息" \
+  --review --out results/recipe-form-fill
+```
+
+`fill` 支持 `label` 或 `selector` 两种定位方式，运行时参数通过可重复使用的 `--param 名称=值` 传入。无需人工交互时可省略 `--review`，配方仍会执行填写和断言。以下端到端烟测会通过真实 CLI 启动 Chromium、打开本地页面并核对字段值，同时确认没有提交表单：
+
+```sh
+python scripts/smoke_recipe_form_fill.py
+```
+
 ## 开发与验证
 
 ### 快速回归

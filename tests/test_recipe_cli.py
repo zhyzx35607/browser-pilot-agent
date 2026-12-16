@@ -1,9 +1,12 @@
+import builtins
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import yaml
+from playwright.sync_api import sync_playwright
 
 from browser_pilot.cli import main
 
@@ -48,6 +51,29 @@ def test_recipe_create_and_validate_named_yaml(tmp_path: Path, monkeypatch, caps
         monkeypatch, "recipe", "validate", "lookup", "--profile", str(profile)
     ) == 0
     assert "有效" in capsys.readouterr().out
+
+
+def test_recipe_validate_rejects_fill_with_missing_or_ambiguous_target(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    invalid_fill_configs = [
+        {"label": "姓名", "selector": "#name", "value": "陈安"},
+        {"value": "陈安"},
+    ]
+
+    for index, fill_config in enumerate(invalid_fill_configs):
+        recipe_path = tmp_path / f"invalid-target-{index}.yaml"
+        recipe_path.write_text(
+            yaml.safe_dump(
+                {"name": "invalid-target", "steps": [{"fill": fill_config}]}
+            ),
+            encoding="utf-8",
+        )
+
+        assert run_cli(
+            monkeypatch, "recipe", "validate", str(recipe_path)
+        ) == 2
+        assert "必须且只能配置 'label' 或 'selector' 之一" in capsys.readouterr().err
 
 
 def test_recipe_replay_runs_yaml_and_writes_extraction(
@@ -111,6 +137,103 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
     assert "第 2 步（填写）" in output
     assert "第 5 步（提取）" in output
     assert "Navigated to " not in output
+
+
+def test_recipe_replay_fills_by_label_and_selector_and_reviews_without_submitting(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    page_file = tmp_path / "review-form.html"
+    page_file.write_text(
+        "<form onsubmit=\"document.querySelector('#submission').textContent = 'submitted'; "
+        "return false;\">"
+        "<label for='name'>姓名</label><input id='name'>"
+        "<label for='reference'>编号</label><input id='reference'>"
+        "<button type='submit'>提交</button></form>"
+        "<p id='submission'>not submitted</p>",
+        encoding="utf-8",
+    )
+    recipe_path = tmp_path / "review-form.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "review-form",
+                "steps": [
+                    {"navigate": {"url": page_file.as_uri()}},
+                    {"fill": {"label": "姓名", "value": "陈安"}},
+                    {"fill": {"selector": "#reference", "value": "A-17"}},
+                    {"assert": {"selector": "#name", "value": "陈安"}},
+                    {"assert": {"selector": "#reference", "value": "A-17"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    launch_headless_options: list[bool] = []
+    browsers = []
+
+    class ChromiumProxy:
+        def __init__(self, chromium) -> None:
+            self.chromium = chromium
+
+        def launch(self, *, headless: bool):
+            launch_headless_options.append(headless)
+            browser = self.chromium.launch(headless=True)
+            browsers.append(browser)
+            return browser
+
+    @contextmanager
+    def headless_playwright_for_test():
+        with sync_playwright() as playwright:
+            yield type(
+                "PlaywrightProxy",
+                (),
+                {"chromium": ChromiumProxy(playwright.chromium)},
+            )()
+
+    def inspect_review_page() -> str:
+        browser = browsers[0]
+        page = browser.contexts[0].pages[0]
+        assert browser.is_connected()
+        assert page.locator("#name").input_value() == "陈安"
+        assert page.locator("#reference").input_value() == "A-17"
+        assert page.locator("#submission").inner_text() == "not submitted"
+        return ""
+
+    monkeypatch.setattr(
+        "browser_pilot.runner.sync_playwright", headless_playwright_for_test
+    )
+    monkeypatch.setattr(builtins, "input", inspect_review_page)
+
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "replay",
+        str(recipe_path),
+        "--out",
+        str(tmp_path / "review-run"),
+        "--review",
+    ) == 0
+
+    assert launch_headless_options == [False]
+    assert not browsers[0].is_connected()
+    assert "按 Enter 键继续" in capsys.readouterr().out
+
+
+def test_recipe_replay_help_explains_review_mode_in_chinese(
+    monkeypatch, capsys
+) -> None:
+    try:
+        run_cli(monkeypatch, "recipe", "replay", "--help")
+    except SystemExit as exc:
+        assert exc.code == 0
+    else:
+        raise AssertionError("--help should exit after printing help")
+
+    help_text = capsys.readouterr().out
+    assert "--review" in help_text
+    assert "按 Enter 退出" in help_text
+    assert "不会自动提交" in help_text
 
 
 def test_recipe_replay_run_can_be_listed_shown_and_opened_from_history(
