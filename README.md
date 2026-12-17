@@ -1,5 +1,7 @@
 # Browser Pilot 浏览器任务助手
 
+## 项目简介
+
 Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器任务：从已加载网页提取表格或指定字段、填写表单、下载附件并检查页面变化；也支持复用本机 Chromium 登录会话。请仅用于本人有权访问和操作的网页。
 
 ## 功能亮点
@@ -23,6 +25,72 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 - 保存桌面与手机视觉基线，改版后生成含滑动对比和差异高亮的离线报告。
 - 在现有浏览器会话中截取网页，用框选、箭头和文字标注重点，保存标注 PNG 并保留原图供后续编辑。
 - 提供 JSON/CSV 表单填写；批量填写支持列映射、提交前预览和逐行结果报告，另有附件下载、页面监控，以及网页截图保存和差异对比命令。
+
+## 快速开始
+
+下面的路径使用仓库内的本地表单页面，不访问外部网站；它会演示安装、一次配方运行、终端摘要和详细结果查看。
+
+### 安装
+
+需要 Python 3.10 或更新版本、`uv` 和 Playwright Chromium。首次准备开发环境时运行：
+
+```sh
+uv sync --extra dev
+uv run playwright install chromium
+```
+
+Linux 若缺少 Chromium 系统库，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的冷机器准备方式见[安装与快速运行](#安装与快速运行)。
+
+### 一键运行
+
+在仓库根目录执行下面的命令，先校验再回放本地配方。`--out` 保存本次运行的报告、截图和提取结果，`--profile` 保存可查询的运行历史：
+
+```sh
+PROFILE="${TMPDIR:-/tmp}/browser-pilot-quickstart-profile"
+OUT="${TMPDIR:-/tmp}/browser-pilot-quickstart-output"
+PAGE="file://$(pwd)/examples/recipe_run_artifacts/request.html"
+
+uv run browser-pilot recipe validate examples/recipe_run_artifacts/request.yaml
+uv run browser-pilot recipe replay examples/recipe_run_artifacts/request.yaml \
+  --url "$PAGE" --profile "$PROFILE" --out "$OUT"
+```
+
+### 运行摘要用法
+
+回放结束时，终端会打印配方状态、每一步结果、执行报告路径、`运行记录 ID` 和 `运行记录` 路径。这段输出适合立即确认成功/失败并复制运行记录 ID；成功示例还会显示 `confirmation.json`、`confirmation.csv` 和截图等产物。
+
+也可以用历史列表查看最近运行的摘要。把上一步终端中的 ID 赋给 `RUN_ID`（不要直接保留占位符）：
+
+```sh
+RUN_ID="从上一步复制的运行记录 ID"
+uv run browser-pilot recipe history list --profile "$PROFILE"
+```
+
+列表按开始时间倒序显示运行记录 ID、配方、状态、时间、步骤数和 `run.json` 路径。
+
+### 详细结果查看
+
+使用同一个 `PROFILE` 和 `RUN_ID` 查看步骤、状态与产物，或取得完整 JSON：
+
+```sh
+uv run browser-pilot recipe history show "$RUN_ID" --profile "$PROFILE"
+uv run browser-pilot recipe history show "$RUN_ID" --json --profile "$PROFILE"
+uv run browser-pilot recipe history open "$RUN_ID" --profile "$PROFILE"
+```
+
+`show` 适合人工检查步骤，`show --json` 适合脚本读取；`open` 会优先打开运行记录中的 `run.html`、`run.md`、`report.html` 或 `report.md`，找不到报告时回退到 `run.json`。本地输出目录中的 `$OUT/report.md` 是可读报告，截图可核对执行时页面状态，`confirmation.json`/`confirmation.csv` 是配方提取结果，`runs/<运行记录ID>/run.json` 则是机器可读的运行摘要。失败运行还应查看 `failure.report.md` 和 `failure.png`。
+
+### 冒烟验证
+
+以下命令分别验证提取恢复流程、CI 风格的本地提取流程，以及运行摘要/历史查看入口。它们都需要已同步的依赖和可启动的 Chromium；默认把临时产物写入 `$TMPDIR`，不会访问外部站点：
+
+```sh
+bash scripts/smoke_extract_recovery.sh
+uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+uv run python scripts/smoke_recipe_run_artifacts.py
+```
+
+其中 `smoke_recipe_run_artifacts.py` 会用真实 Chromium 回放本地配方，并检查 `history list`、`history show --json` 和 `history open` 是否能找到同一份运行报告。更完整的开发与 Ubuntu 验证清单见[开发与验证](#开发与验证)。
 
 ## 安装与快速运行
 
