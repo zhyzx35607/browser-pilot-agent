@@ -24,7 +24,7 @@ jobs:
           export TMPDIR=/tmp
           export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
           export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
-          export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
+          export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
           uv sync --extra dev
           uv run playwright install --with-deps chromium
           uv run python scripts/smoke_action_recorder.py
