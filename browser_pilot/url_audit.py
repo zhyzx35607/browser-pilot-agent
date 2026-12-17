@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import re
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from playwright.sync_api import Error as PlaywrightError
@@ -13,7 +14,15 @@ from playwright.sync_api import sync_playwright
 from .browser_session import open_browser_session, save_browser_session
 
 
-FIELDS = ["url", "status", "http_status", "final_url", "title", "error"]
+FIELDS = [
+    "url",
+    "status",
+    "http_status",
+    "final_url",
+    "title",
+    "error",
+    "duration_ms",
+]
 
 
 def run_url_audit(
@@ -44,7 +53,9 @@ def run_url_audit(
                     "final_url": "",
                     "title": "",
                     "error": "",
+                    "duration_ms": "",
                 }
+                started_at = monotonic()
                 try:
                     response = page.goto(
                         url,
@@ -65,6 +76,9 @@ def run_url_audit(
                     row["final_url"] = page.url if page.url != "about:blank" else ""
                     row["title"] = _page_title(page)
                     row["error"] = _browser_error(exc)
+                finally:
+                    elapsed_ms = round((monotonic() - started_at) * 1000)
+                    row["duration_ms"] = str(elapsed_ms)
                 rows.append(row)
         finally:
             try:

@@ -20,7 +20,15 @@ from urllib.request import urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CSV_FIELDS = ["url", "status", "http_status", "final_url", "title", "error"]
+CSV_FIELDS = [
+    "url",
+    "status",
+    "http_status",
+    "final_url",
+    "title",
+    "error",
+    "duration_ms",
+]
 NORMAL_TITLE = "Smoke 正常页面"
 REDIRECT_TITLE = "Smoke 重定向目标页面"
 ERROR_TITLE = "Smoke 404 页面"
@@ -186,6 +194,19 @@ def verify_results(
     require(missing["final_url"] == missing_url, f"404 网址最终地址不符：{missing!r}")
     require(missing["title"] == ERROR_TITLE, f"404 页面标题不符：{missing!r}")
     require(bool(missing["error"].strip()), f"404 错误行缺少错误信息：{missing!r}")
+
+    for row in rows:
+        require(
+            row["duration_ms"].isdigit(),
+            f"加载耗时缺失或无效：{row!r}",
+        )
+        line = next((item for item in output.splitlines() if row["url"] in item), "")
+        duration_match = re.search(r"加载耗时：(\d+) 毫秒", line)
+        require(duration_match is not None, f"终端未显示加载耗时：\n{line}")
+        require(
+            duration_match.group(1) == row["duration_ms"],
+            f"终端耗时与 CSV 不一致：{line!r}，{row!r}",
+        )
 
 
 def main() -> int:

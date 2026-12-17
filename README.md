@@ -509,7 +509,7 @@ uv run browser-pilot check-links http://127.0.0.1:8765/ \
 
 ## 批量审计网址
 
-`audit-urls` 使用真实 Chromium 逐项打开明确提供的网址，不会递归发现其他页面。它会在终端逐项显示审计结果，并将每个网址的访问状态、HTTP 状态码、导航后的最终地址、页面标题和失败原因写入 CSV。命令复用 Browser Pilot 的持久化 Chromium 登录会话；需要登录时，先使用同一个 `--profile` 完成登录并保存会话。
+`audit-urls` 使用真实 Chromium 逐项打开明确提供的网址，不会递归发现其他页面。它会在终端逐项显示审计结果和耗时，并将每个网址的访问状态、HTTP 状态码、导航后的最终地址、页面标题和失败原因写入 CSV。命令复用 Browser Pilot 的持久化 Chromium 登录会话；需要登录时，先使用同一个 `--profile` 完成登录并保存会话。
 
 可直接在命令行提供一个或多个网址，并指定 CSV 输出位置和浏览器配置目录：
 
@@ -532,7 +532,7 @@ uv run browser-pilot audit-urls --urls-file urls.txt \
   --timeout 30000 --headed
 ```
 
-`--timeout` 的单位为毫秒，`--headed` 可显示 Chromium 窗口。CSV 包含 `url`、`status`、`http_status`、`final_url`、`title` 和 `error` 字段；失败时可根据 `error` 查看原因。运行 `uv run browser-pilot audit-urls --help` 可查看完整参数说明。
+`--timeout` 的单位为毫秒，`--headed` 可显示 Chromium 窗口。CSV 包含 `url`、`status`、`http_status`、`final_url`、`title`、`error` 和 `duration_ms` 字段；失败时可根据 `error` 查看原因，`duration_ms` 记录逐项加载耗时（毫秒）。运行 `uv run browser-pilot audit-urls --help` 可查看完整参数说明。
 
 ## 定期检查网页文字变化
 

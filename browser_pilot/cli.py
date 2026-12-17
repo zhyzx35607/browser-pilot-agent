@@ -1144,10 +1144,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     audit_urls = commands.add_parser(
         "audit-urls",
-        help="批量检查网址并导出 CSV 结果",
+        help="批量检查网址、显示加载耗时并导出 CSV",
         description=(
             "使用持久化 Chromium 会话逐项访问网址，记录 HTTP 结果、最终网址、页面标题和失败原因。"
-            "不会递归访问页面中的其他链接。"
+            "逐项显示页面加载耗时；不会递归访问页面中的其他链接。"
         ),
         epilog=(
             "示例：browser-pilot audit-urls https://example.com https://example.org\n"
@@ -2052,6 +2052,8 @@ def main() -> int:
             )
             for row in result["rows"]:
                 details = [row["http_status"] and f"HTTP {row['http_status']}"]
+                if row.get("duration_ms"):
+                    details.append(f"加载耗时：{row['duration_ms']} 毫秒")
                 if row["title"]:
                     details.append(f"标题：{row['title']}")
                 if row["final_url"] and row["final_url"] != row["url"]:

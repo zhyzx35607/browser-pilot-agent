@@ -114,7 +114,15 @@ def test_audit_urls_cli_reads_url_file_and_uses_saved_session(tmp_path: Path) ->
     with csv_path.open(encoding="utf-8-sig", newline="") as file:
         rows = list(csv.DictReader(file))
 
-    assert list(rows[0]) == ["url", "status", "http_status", "final_url", "title", "error"]
+    assert list(rows[0]) == [
+        "url",
+        "status",
+        "http_status",
+        "final_url",
+        "title",
+        "error",
+        "duration_ms",
+    ]
     assert [row["url"] for row in rows] == [
         f"{origin}/ok",
         f"{origin}/missing",
@@ -133,6 +141,14 @@ def test_audit_urls_cli_reads_url_file_and_uses_saved_session(tmp_path: Path) ->
     assert rows[2]["final_url"] == f"{origin}/landed"
     assert rows[2]["title"] == "Redirect destination"
     assert rows[3]["title"] == "Signed in"
+    assert all(row["duration_ms"].isdigit() for row in rows)
+    assert f"{origin}/missing" in result.stdout
+    missing_line = next(
+        line for line in result.stdout.splitlines() if f"{origin}/missing" in line
+    )
+    assert "HTTP 404" in missing_line
+    assert "加载耗时：" in missing_line
+    assert "失败原因：HTTP 404" in missing_line
     assert "检查完成：4 个网址，正常 3 个，失败 1 个。" in result.stdout
     assert f"CSV 报告：{csv_path}" in result.stdout
 
