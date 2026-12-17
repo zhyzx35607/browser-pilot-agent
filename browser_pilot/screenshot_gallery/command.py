@@ -80,7 +80,6 @@ def run_screenshots(
                     page_result["title"] = result["title"]
                 else:
                     failures += 1
-                    print(f"拍摄失败（{name}）：{url} — {result['error']}")
             pages.append(page_result)
 
     report = write_gallery(pages, output / "index.html")
@@ -90,9 +89,23 @@ def run_screenshots(
         for result in page["viewports"]
         if result["ok"]
     )
-    print(f"已保存 {successful} 张截图，{failures} 次拍摄失败。")
-    print(f"离线画廊：{report}")
-    return {"report": report, "pages": pages, "screenshots": successful, "failures": failures}
+    failed_items = [
+        {
+            "url": page["url"],
+            "viewport": result["name"],
+            "error": result["error"],
+        }
+        for page in pages
+        for result in page["viewports"]
+        if not result["ok"]
+    ]
+    return {
+        "report": report,
+        "pages": pages,
+        "screenshots": successful,
+        "failures": failures,
+        "failed_items": failed_items,
+    }
 
 
 def _capture_viewport(

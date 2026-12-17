@@ -145,6 +145,14 @@ def main() -> int:
                 )
 
             report_path = output_dir / "index.html"
+            if f"离线画廊：{report_path.resolve()}" not in result.stdout:
+                raise AssertionError("CLI 没有报告生成的截图索引路径")
+            for device in VIEWPORTS:
+                expected_failure = (
+                    f"拍摄失败（{device}）：{failure_url} — 网页返回 HTTP 404"
+                )
+                if expected_failure not in result.stderr:
+                    raise AssertionError(f"CLI 没有报告 {device} 失败网址：{failure_url}")
             if not report_path.is_file():
                 raise AssertionError("CLI 没有生成 index.html")
             report = report_path.read_text(encoding="utf-8")

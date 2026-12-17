@@ -1596,6 +1596,17 @@ def main() -> int:
                 profile=args.profile,
                 headed=args.headed,
             )
+            print(
+                f"已保存 {result['screenshots']} 张截图，"
+                f"{result['failures']} 次拍摄失败。"
+            )
+            print(f"离线画廊：{result['report']}")
+            for failure in result["failed_items"]:
+                print(
+                    f"拍摄失败（{failure['viewport']}）："
+                    f"{failure['url']} — {failure['error']}",
+                    file=sys.stderr,
+                )
             if args.launch:
                 try:
                     opened = webbrowser.open(result["report"].as_uri())
