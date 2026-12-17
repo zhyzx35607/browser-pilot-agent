@@ -85,6 +85,12 @@ test -s "${TMPDIR:-/tmp}/products.png"
 
 也可用本地文章站点检查正式 CLI。Python 烟测脚本只使用当前已安装的项目环境，启动临时 HTTP 示例站，并通过真实 Chromium 提取文章标题、正文及来源网址；它不会访问外部站点，也不会同步依赖或安装浏览器。需要同步项目依赖时，请使用上面的 `bash scripts/smoke_extract_recovery.sh`。
 
+以下命令可单独运行该 CI 烟测，并同时核验配方回放与 `extract`：
+
+```sh
+uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+```
+
 ### 最小冒烟
 
 ```sh
