@@ -8,6 +8,7 @@ import shlex
 import shutil
 import sys
 import webbrowser
+from collections.abc import Mapping
 from pathlib import Path
 
 import yaml
@@ -2121,6 +2122,8 @@ def main() -> int:
             from .demo import run_demo
 
             result = run_demo(headed=args.headed, out=args.out)
+        if args.command in {"run", "extract"}:
+            _print_recipe_run_summary(result)
         print(f"已完成配方 {result['recipe']}。执行报告：{result['report']}")
         for name, counts in result.get("extraction_counts", {}).items():
             print(
@@ -2168,6 +2171,12 @@ def main() -> int:
             print(f"失败现场截图：{screenshot_path}", file=sys.stderr)
         elif recipe_name is not None:
             print("失败现场截图未能保存；请查看报告中的说明。", file=sys.stderr)
+        failure_run_id = getattr(exc, "failure_run_id", None)
+        if failure_run_id is not None:
+            print(f"运行记录 ID：{failure_run_id}", file=sys.stderr)
+        failure_record_path = getattr(exc, "failure_record_path", None)
+        if failure_record_path is not None:
+            print(f"运行记录：{failure_record_path}", file=sys.stderr)
         page_change_report_dir = getattr(args, "page_change_report_dir", None)
         if page_change_report_dir is not None:
             report_dir = Path(page_change_report_dir).expanduser().resolve()
@@ -2364,6 +2373,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
                 rerun_command=_current_rerun_command(),
                 page_change_report_dir=args.page_change_report_dir,
             )
+        _print_recipe_run_summary(result)
         _print_named_recipe_result(result)
         if args.page_change_report_dir is not None:
             _print_page_change_report_locations(args.page_change_report_dir)
@@ -2386,6 +2396,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             rerun_command=_current_rerun_command(),
             page_change_report_dir=args.page_change_report_dir,
         )
+        _print_recipe_run_summary(result)
         _print_named_recipe_result(result)
         if args.page_change_report_dir is not None:
             _print_page_change_report_locations(args.page_change_report_dir)
@@ -2457,6 +2468,98 @@ def _resolve_recipe_target(target: str, store: object) -> Path:
     return store.resolve(target)  # type: ignore[attr-defined]
 
 
+def _print_recipe_run_summary(result: dict[str, object]) -> None:
+    print("运行摘要：")
+    print("状态：成功")
+    print(f"任务配方：{result.get('recipe', '')}")
+
+    step_results = result.get("step_results")
+    if not isinstance(step_results, list):
+        step_results = result.get("steps")
+    step_count = len(step_results) if isinstance(step_results, list) else 0
+    print(f"步骤：{step_count}/{step_count}")
+
+    extraction_details = _recipe_run_extraction_details(result)
+    total_extracted = sum(item[1] for item in extraction_details)
+    print(f"提取数量：{total_extracted} 行")
+    for name, extracted, skipped in extraction_details:
+        skipped_text = f"（跳过 {skipped} 行）" if skipped is not None else ""
+        print(f"- {name}：{extracted} 行{skipped_text}")
+
+    report = result.get("report")
+    if report:
+        print(f"执行报告：{report}")
+    run_id = result.get("run_id")
+    if run_id:
+        print(f"运行记录 ID：{run_id}")
+    run_record = result.get("run_record") or result.get("record_path")
+    if run_record:
+        print(f"运行记录：{run_record}")
+
+    screenshot = result.get("screenshot")
+    artifacts = result.get("artifacts")
+    artifact_paths = artifacts if isinstance(artifacts, list) else []
+    if not screenshot:
+        screenshot = next(
+            (
+                artifact
+                for artifact in artifact_paths
+                if str(artifact).lower().endswith(".png")
+            ),
+            None,
+        )
+    if screenshot:
+        print(f"截图：{screenshot}")
+    if artifact_paths:
+        print("产物：")
+        for artifact in artifact_paths:
+            print(f"- {artifact}")
+
+
+def _recipe_run_extraction_details(
+    result: dict[str, object],
+) -> list[tuple[str, int, int | None]]:
+    extraction_counts = result.get("extraction_counts")
+    if isinstance(extraction_counts, Mapping) and extraction_counts:
+        details: list[tuple[str, int, int | None]] = []
+        for name, counts in extraction_counts.items():
+            if isinstance(counts, Mapping):
+                extracted = _recipe_run_count(
+                    counts.get("extracted", counts.get("rows_extracted", 0))
+                )
+                skipped = _recipe_run_count(counts["skipped"]) if "skipped" in counts else None
+            else:
+                extracted = _recipe_run_count(counts)
+                skipped = None
+            details.append((str(name), extracted, skipped))
+        return details
+
+    extracted = result.get("extracted")
+    if isinstance(extracted, Mapping):
+        return [
+            (str(name), _recipe_run_count(value), None)
+            for name, value in extracted.items()
+        ]
+    if isinstance(extracted, (list, tuple)):
+        return [("提取结果", len(extracted), None)]
+    return []
+
+
+def _recipe_run_count(value: object) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, (list, tuple, set)):
+        return len(value)
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _print_named_recipe_result(result: dict[str, object]) -> None:
     print(f"任务配方已完成：{result['recipe']}")
     for step in result.get("step_results", []):
@@ -2471,13 +2574,6 @@ def _print_named_recipe_result(result: dict[str, object]) -> None:
     if result.get("extracted"):
         print("提取结果：")
         print(json.dumps(result["extracted"], ensure_ascii=False, indent=2))
-    print(f"执行报告：{result['report']}")
-    run_id = result.get("run_id")
-    run_record = result.get("run_record") or result.get("record_path")
-    if run_id:
-        print(f"运行记录 ID：{run_id}")
-    if run_record:
-        print(f"运行记录：{run_record}")
 
 
 def _print_page_change_report_locations(directory: str | Path) -> None:

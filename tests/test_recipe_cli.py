@@ -139,6 +139,107 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
     assert "Navigated to " not in output
 
 
+def test_bare_run_prints_run_record_and_archives_profile_history(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    page = tmp_path / "bare-run.html"
+    page.write_text("<main>Saved run</main>", encoding="utf-8")
+    recipe_path = tmp_path / "bare-run.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "bare-run",
+                "steps": [
+                    {"navigate": {"url": page.as_uri()}},
+                    {"assert": {"selector": "main", "text": "Saved run"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "output"
+    profile = tmp_path / "profile"
+
+    assert run_cli(
+        monkeypatch,
+        "run",
+        str(recipe_path),
+        "--out",
+        str(output_dir),
+        "--profile",
+        str(profile),
+    ) == 0
+
+    output = capsys.readouterr().out
+    run_id_prefix = "运行记录 ID："
+    run_record_prefix = "运行记录："
+    run_id = next(
+        line.removeprefix(run_id_prefix)
+        for line in output.splitlines()
+        if line.startswith(run_id_prefix)
+    )
+    run_record = Path(
+        next(
+            line.removeprefix(run_record_prefix)
+            for line in output.splitlines()
+            if line.startswith(run_record_prefix)
+        )
+    )
+    assert run_record == output_dir / "runs" / run_id / "run.json"
+    assert run_record.is_file()
+    assert (profile / "run_history" / run_id / "run.json").is_file()
+    assert json.loads(run_record.read_text(encoding="utf-8"))["run_id"] == run_id
+
+
+def test_bare_run_failure_prints_run_record_metadata(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    page = tmp_path / "bare-run-failure.html"
+    page.write_text("<main>Ready</main>", encoding="utf-8")
+    recipe_path = tmp_path / "bare-run-failure.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "bare-run-failure",
+                "steps": [
+                    {"navigate": {"url": page.as_uri()}},
+                    {"assert": {"selector": "main", "text": "Expected"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "failed-run"
+
+    assert run_cli(
+        monkeypatch,
+        "run",
+        str(recipe_path),
+        "--out",
+        str(output_dir),
+    ) == 2
+
+    error_output = capsys.readouterr().err
+    run_id_prefix = "运行记录 ID："
+    run_record_prefix = "运行记录："
+    run_id = next(
+        line.removeprefix(run_id_prefix)
+        for line in error_output.splitlines()
+        if line.startswith(run_id_prefix)
+    )
+    run_record = Path(
+        next(
+            line.removeprefix(run_record_prefix)
+            for line in error_output.splitlines()
+            if line.startswith(run_record_prefix)
+        )
+    )
+    assert "配方执行失败：bare-run-failure" in error_output
+    assert run_record == output_dir / "runs" / run_id / "run.json"
+    assert run_record.is_file()
+    assert json.loads(run_record.read_text(encoding="utf-8"))["run_id"] == run_id
+
+
 def test_recipe_replay_fills_by_label_and_selector_and_reviews_without_submitting(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
@@ -282,20 +383,24 @@ def test_recipe_replay_run_can_be_listed_shown_and_opened_from_history(
     ) == 0
 
     replay_output = capsys.readouterr().out
+    replay_lines = replay_output.splitlines()
     run_id_prefix = "运行记录 ID："
     run_record_prefix = "运行记录："
     run_id = next(
         line.removeprefix(run_id_prefix)
-        for line in replay_output.splitlines()
+        for line in replay_lines
         if line.startswith(run_id_prefix)
     )
     run_record = Path(
         next(
             line.removeprefix(run_record_prefix)
-            for line in replay_output.splitlines()
+            for line in replay_lines
             if line.startswith(run_record_prefix)
         )
     )
+    assert sum(line.startswith(run_id_prefix) for line in replay_lines) == 1
+    assert sum(line.startswith(run_record_prefix) for line in replay_lines) == 1
+    assert sum(line.startswith("执行报告：") for line in replay_lines) == 1
     assert run_record == output_dir / "runs" / run_id / "run.json"
     assert run_record.is_file()
 
