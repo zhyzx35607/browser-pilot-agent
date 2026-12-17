@@ -12,6 +12,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 - 通过 `table-export` 预览网页中已加载的 HTML 表格，可从当前 Chromium 页面交互选择，也可用 CSS 选择器指定，并导出 CSV。
 - 只读取当前已加载的表格内容；分页时仅点击明确指定的“下一页”控件。保留列顺序、中文、多行内容和空单元格，正确转义逗号与引号。
 - 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
+- 批量审计明确提供的网址，逐项显示访问状态，并将 HTTP 状态码、最终地址、页面标题和失败原因写入 CSV。
 - 使用现有 Chromium 会话检查当前网页的常见可访问性问题，按严重程度展示元素定位信息，并导出 HTML、CSV 或 JSON 报告。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 在浏览器会话中收藏当前页面并添加中文备注；之后可通过 `bookmark list` 查看收藏，用 `bookmark open` 在真实 Chromium 中重新打开，也可按编号删除。
@@ -422,6 +423,33 @@ uv run browser-pilot check-links http://127.0.0.1:8765/ \
 ```
 
 可通过 `uv run browser-pilot check-links --help` 查看简体中文参数说明。详情见 [`examples/link_check/README.md`](examples/link_check/README.md)。
+
+## 批量审计网址
+
+`audit-urls` 使用真实 Chromium 逐项打开明确提供的网址，不会递归发现其他页面。它会在终端逐项显示审计结果，并将每个网址的访问状态、HTTP 状态码、导航后的最终地址、页面标题和失败原因写入 CSV。命令复用 Browser Pilot 的持久化 Chromium 登录会话；需要登录时，先使用同一个 `--profile` 完成登录并保存会话。
+
+可直接在命令行提供一个或多个网址，并指定 CSV 输出位置和浏览器配置目录：
+
+```sh
+uv run browser-pilot audit-urls \
+  https://example.com/ https://example.com/account \
+  --csv results/url-audit.csv --profile ./browser-profile
+```
+
+也可以将网址逐行保存到 UTF-8 文本文件，再使用 `--urls-file` 批量读取：
+
+```text
+https://example.com/
+https://example.com/account
+```
+
+```sh
+uv run browser-pilot audit-urls --urls-file urls.txt \
+  --csv results/url-audit.csv --profile ./browser-profile \
+  --timeout 30000 --headed
+```
+
+`--timeout` 的单位为毫秒，`--headed` 可显示 Chromium 窗口。CSV 包含 `url`、`status`、`http_status`、`final_url`、`title` 和 `error` 字段；失败时可根据 `error` 查看原因。运行 `uv run browser-pilot audit-urls --help` 可查看完整参数说明。
 
 ## 定期检查网页文字变化
 

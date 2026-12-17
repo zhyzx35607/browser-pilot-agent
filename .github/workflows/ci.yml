@@ -53,3 +53,4 @@ jobs:
           uv run python scripts/smoke-linked-downloads.py
           uv run python -m pytest tests/test_download_selection.py -q
           uv run python scripts/smoke-download-collector.py
+          uv run python scripts/smoke_url_audit.py
