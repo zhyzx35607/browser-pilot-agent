@@ -21,6 +21,7 @@ jobs:
           sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
       - name: Test recipes and browser-pilot extract smoke
         run: |
+          export TMPDIR=/tmp
           export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
           export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
           export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
