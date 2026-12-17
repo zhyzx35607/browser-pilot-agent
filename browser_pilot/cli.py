@@ -346,6 +346,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
     )
 
+    page_screenshots = commands.add_parser(
+        "page-screenshots", help="从网址清单逐页保存网页截图"
+    )
+    page_screenshots.add_argument(
+        "--urls-file", type=Path, required=True, metavar="文本文件",
+        help="逐行列出网页地址的 UTF-8 文本文件",
+    )
+    page_screenshots.add_argument(
+        "--out", type=Path, required=True, metavar="目录", help="截图输出目录"
+    )
+    page_screenshots.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每个页面的最长加载和截图时间（默认：30000）",
+    )
+    page_screenshots.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录",
+    )
+    page_screenshots.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口"
+    )
+
     tables = commands.add_parser(
         "tables", help="table-export 的兼容别名"
     )
@@ -1825,6 +1847,27 @@ def main() -> int:
             print(f"最终网址：{result['url']}")
             print(f"加载结果：{result['load_result']}")
             return 0 if result["ok"] else 1
+        elif args.command == "page-screenshots":
+            from .page_screenshots.command import capture_url_file
+
+            pages = capture_url_file(
+                args.urls_file,
+                args.out,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            for page in pages:
+                if page.get("ok"):
+                    print(
+                        f"成功: {page['url']} -> {page['screenshot_path']}"
+                    )
+                else:
+                    message = f"失败: {page.get('url', '')} — {page.get('error') or '未知原因'}"
+                    if page.get("detail"):
+                        message += f"；详情：{page['detail']}"
+                    print(message)
+            return 1 if any(not page.get("ok") for page in pages) else 0
         elif args.command == "tables":
             from .table_export.command import run_table_export
 
