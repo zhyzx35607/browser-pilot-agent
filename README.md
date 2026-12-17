@@ -85,6 +85,12 @@ test -s "${TMPDIR:-/tmp}/products.png"
 
 也可用本地文章站点检查正式 CLI。Python 烟测脚本只使用当前已安装的项目环境，启动临时 HTTP 示例站，并通过真实 Chromium 提取文章标题、正文及来源网址；它不会访问外部站点，也不会同步依赖或安装浏览器。需要同步项目依赖时，请使用上面的 `bash scripts/smoke_extract_recovery.sh`。
 
+以下命令可单独运行该 CI 烟测，并同时核验配方回放与 `extract`：
+
+```sh
+uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+```
+
 ### 最小冒烟
 
 ```sh
@@ -1427,7 +1433,7 @@ uv run browser-pilot recipe replay examples/recipe_form_fill/form_fill.yaml \
 `fill` 支持 `label` 或 `selector` 两种定位方式，运行时参数通过可重复使用的 `--param 名称=值` 传入。无需人工交互时可省略 `--review`，配方仍会执行填写和断言。以下端到端烟测会通过真实 CLI 启动 Chromium、打开本地页面并核对字段值，同时确认没有提交表单：
 
 ```sh
-python scripts/smoke_recipe_form_fill.py
+uv run python scripts/smoke_recipe_form_fill.py
 ```
 
 ## 开发与验证
@@ -1443,7 +1449,7 @@ uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_table_export.py
 uv run python scripts/smoke_recipe_replay.py
-python scripts/smoke_page_change_report.py
+uv run python scripts/smoke_page_change_report.py
 ```
 
 配方重放烟测会在临时目录验证表单提交内容，以及 `confirmation.json`、`confirmation.csv`、`application-ready.png`、`application-submitted.png` 和 `report.md`。
@@ -1460,13 +1466,19 @@ uv sync --python 3.12 --extra dev
 
 uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
-python scripts/smoke_page_change_report.py
+uv run python scripts/smoke_page_change_report.py
+uv run python scripts/smoke_recipe_form_fill.py
 uv run python scripts/smoke_recipe_failure_scene.py
 xvfb-run -a uv run python scripts/smoke_saved_sessions.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_screenshot_gallery.py
+uv run python scripts/smoke_page_capture_gallery.py
 uv run python scripts/smoke_visual_compare.py
 uv run python scripts/smoke_screenshot_compare.py
+uv run python scripts/smoke_page_capture.py
+uv run python scripts/smoke_page_screenshots.py
+uv run python scripts/smoke_page_pdf.py
+uv run python scripts/smoke_page_snapshot.py
 uv run python scripts/smoke_accessibility_report.py
 uv run python scripts/smoke_annotated_capture.py
 uv run pytest -q
@@ -1484,6 +1496,7 @@ uv run python scripts/smoke-page-watch.py
 uv run python scripts/smoke-linked-downloads.py
 uv run python -m pytest tests/test_download_selection.py -q
 uv run python scripts/smoke-download-collector.py
+uv run python scripts/smoke_url_audit.py
 ```
 
 GitHub Actions 会运行测试、配方检查以及真实 Chromium 浏览器烟测；本地只需针对改动范围运行快速回归，遇到 CI 专属问题再执行完整清单。
