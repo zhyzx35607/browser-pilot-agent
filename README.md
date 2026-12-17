@@ -210,6 +210,29 @@ uv run --extra dev pytest -q tests/test_page_export_cli.py
 
 烟测会在临时目录生成 PDF 并在结束后清理；运行前需安装项目 Chromium 浏览器和 Poppler 的 `pdftotext` 命令。
 
+## 截取单个网页并生成报告
+
+`page-snapshot` 使用 Chromium 打开指定网页，保存整页 PNG 截图，并默认在相同位置生成同名 Markdown 报告。例如，先启动仓库附带的本地截图示例站：
+
+```sh
+python3 -m http.server 8765 --directory examples/screenshot_gallery
+```
+
+然后在另一个终端运行命令；截图保存为 `results/page.png`，报告保存为 `results/page.md`：
+
+```sh
+uv run browser-pilot page-snapshot \
+  http://127.0.0.1:8765/index.html --out results/page.png
+```
+
+可用 `--report` 指定 Markdown 报告路径；`--timeout` 设置页面加载与截图时限（毫秒），`--profile` 复用 Chromium 登录配置，`--headed` 显示浏览器窗口：
+
+```sh
+uv run browser-pilot page-snapshot http://127.0.0.1:8765/index.html \
+  --out results/page.png --report results/page-report.md \
+  --timeout 30000 --profile ./browser-profile --headed
+```
+
 ## 批量截图并导出网页证据包
 
 `evidence-capture` 可一次接收多个网址。默认截取每个页面的完整内容并生成 PDF 和 HTML 结果页，截图保存在输出目录的 `images/` 子目录。HTML 页面提供截图缩略图、页面标题、来源网址和采集时间，并链接回原始网页。
