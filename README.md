@@ -12,7 +12,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 - 通过 `table-export` 预览网页中已加载的 HTML 表格，可从当前 Chromium 页面交互选择，也可用 CSS 选择器指定，并导出 CSV。
 - 只读取当前已加载的表格内容；分页时仅点击明确指定的“下一页”控件。保留列顺序、中文、多行内容和空单元格，正确转义逗号与引号。
 - 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
-- 批量审计明确提供的网址，逐项显示访问状态，并将 HTTP 状态码、最终地址、页面标题和失败原因写入 CSV。
+- 批量审计明确提供的网址，逐项显示访问状态；可选保存成功页面截图，并将 HTTP 状态码、最终地址、页面标题、失败原因和截图路径写入 CSV。
 - 使用现有 Chromium 会话检查当前网页的常见可访问性问题，按严重程度展示元素定位信息，并导出 HTML、CSV 或 JSON 报告。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 在浏览器会话中收藏当前页面并添加中文备注；之后可通过 `bookmark list` 查看收藏，用 `bookmark open` 在真实 Chromium 中重新打开，也可按编号删除。
@@ -251,6 +251,12 @@ https://example.com/contact
 
 ```sh
 uv run browser-pilot page-screenshots --urls-file urls.txt --out results/page-screenshots
+```
+
+仓库还提供批量截图 CLI 烟测，启动本地网页并用真实 Chromium 检查成功页面的 PNG 和 HTTP 404 失败结果。运行前需已有 Playwright Chromium 缓存。脚本不会下载浏览器：
+
+```sh
+python scripts/smoke_batch_page_screenshots.py
 ```
 
 需要复用 Chromium 登录状态时，在相关命令中使用相同的 `--profile` 配置目录：
@@ -516,7 +522,8 @@ uv run browser-pilot check-links http://127.0.0.1:8765/ \
 ```sh
 uv run browser-pilot audit-urls \
   https://example.com/ https://example.com/account \
-  --csv results/url-audit.csv --profile ./browser-profile
+  --csv results/url-audit.csv --profile ./browser-profile \
+  --screenshot-dir results/url-audit-screenshots
 ```
 
 也可以将网址逐行保存到 UTF-8 文本文件，再使用 `--urls-file` 批量读取：
@@ -532,7 +539,7 @@ uv run browser-pilot audit-urls --urls-file urls.txt \
   --timeout 30000 --headed
 ```
 
-`--timeout` 的单位为毫秒，`--headed` 可显示 Chromium 窗口。CSV 包含 `url`、`status`、`http_status`、`final_url`、`title`、`error` 和 `duration_ms` 字段；失败时可根据 `error` 查看原因，`duration_ms` 记录逐项加载耗时（毫秒）。运行 `uv run browser-pilot audit-urls --help` 可查看完整参数说明。
+`--screenshot-dir` 可选，用于保存 HTTP 状态正常页面的整页 PNG。文件按清单顺序编号为 `0001.png`、`0002.png` 等，HTTP 错误页面不会生成截图。CSV 包含 `url`、`status`、`http_status`、`final_url`、`title`、`error`、`duration_ms`、`screenshot_path` 和 `screenshot_error` 字段。`screenshot_path` 记录成功截图的绝对路径。未能截图时路径留空，`screenshot_error` 会记录原因；对于 HTTP 错误或加载失败的页面，终端会逐项显示网址及未截图原因。截图失败不会改变网页访问的 `status` 和 `error`。网页访问失败时，原因也记录在 `error` 中。`--timeout` 的单位为毫秒，`--headed` 可显示 Chromium 窗口。运行 `uv run browser-pilot audit-urls --help` 可查看完整参数说明。
 
 ## 定期检查网页文字变化
 

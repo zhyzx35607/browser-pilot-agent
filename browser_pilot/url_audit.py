@@ -22,6 +22,8 @@ FIELDS = [
     "title",
     "error",
     "duration_ms",
+    "screenshot_path",
+    "screenshot_error",
 ]
 
 
@@ -32,6 +34,7 @@ def run_url_audit(
     headed: bool = False,
     profile: str | Path | None = None,
     timeout_ms: int = 10_000,
+    screenshot_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Visit each supplied URL once and write a CSV result table."""
     targets = [url.strip() for url in urls if url.strip()]
@@ -40,12 +43,24 @@ def run_url_audit(
     if timeout_ms < 1:
         raise ValueError("超时时间必须大于 0")
 
+    screenshot_output_dir = None
+    if screenshot_dir is not None:
+        screenshot_output_dir = Path(screenshot_dir).expanduser().resolve()
+        screenshot_output_dir.mkdir(parents=True, exist_ok=True)
+
     rows: list[dict[str, str]] = []
     with sync_playwright() as playwright:
         context = open_browser_session(playwright, headed=headed, profile=profile)
         page = context.pages[0] if context.pages else context.new_page()
         try:
-            for url in targets:
+            for index, url in enumerate(targets, start=1):
+                screenshot_path = (
+                    screenshot_output_dir / f"{index:04d}.png"
+                    if screenshot_output_dir is not None
+                    else None
+                )
+                if screenshot_path is not None:
+                    screenshot_path.unlink(missing_ok=True)
                 row = {
                     "url": url,
                     "status": "失败",
@@ -54,6 +69,8 @@ def run_url_audit(
                     "title": "",
                     "error": "",
                     "duration_ms": "",
+                    "screenshot_path": "",
+                    "screenshot_error": "",
                 }
                 started_at = monotonic()
                 try:
@@ -67,15 +84,33 @@ def run_url_audit(
                         row["http_status"] = str(response.status)
                         if response.status >= 400:
                             row["error"] = f"HTTP {response.status}"
+                            if screenshot_path is not None:
+                                row["screenshot_error"] = f"HTTP {response.status}，未截图"
                         else:
                             row["status"] = "正常"
                     else:
                         row["error"] = "未收到网页响应"
+                        if screenshot_path is not None:
+                            row["screenshot_error"] = "未收到网页响应，无法截图"
                     row["title"] = page.title()
+                    if screenshot_path is not None and row["status"] == "正常":
+                        try:
+                            page.screenshot(
+                                path=str(screenshot_path),
+                                full_page=True,
+                                timeout=timeout_ms,
+                                animations="disabled",
+                            )
+                            row["screenshot_path"] = str(screenshot_path)
+                        except (PlaywrightError, OSError) as exc:
+                            screenshot_path.unlink(missing_ok=True)
+                            row["screenshot_error"] = _screenshot_error(exc)
                 except PlaywrightError as exc:
                     row["final_url"] = page.url if page.url != "about:blank" else ""
                     row["title"] = _page_title(page)
                     row["error"] = _browser_error(exc)
+                    if screenshot_path is not None:
+                        row["screenshot_error"] = f"{row['error']}，未截图"
                 finally:
                     elapsed_ms = round((monotonic() - started_at) * 1000)
                     row["duration_ms"] = str(elapsed_ms)
@@ -92,7 +127,11 @@ def run_url_audit(
         writer = csv.DictWriter(file, fieldnames=FIELDS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
-    return {"csv": csv_path, "rows": rows}
+    return {
+        "csv": csv_path,
+        "rows": rows,
+        "screenshot_dir": screenshot_output_dir,
+    }
 
 
 def _page_title(page: Any) -> str:
@@ -110,3 +149,10 @@ def _browser_error(error: PlaywrightError) -> str:
     if network_error:
         return f"浏览器访问失败：{network_error.group(1)}"
     return "浏览器访问失败"
+
+
+def _screenshot_error(error: Exception) -> str:
+    message = " ".join(str(error).split())
+    if "timeout" in message.casefold():
+        return "页面截图超时"
+    return f"页面截图失败：{message or type(error).__name__}"

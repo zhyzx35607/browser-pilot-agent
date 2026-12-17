@@ -1147,11 +1147,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="批量检查网址、显示加载耗时并导出 CSV",
         description=(
             "使用持久化 Chromium 会话逐项访问网址，记录 HTTP 结果、最终网址、页面标题和失败原因。"
-            "逐项显示页面加载耗时；不会递归访问页面中的其他链接。"
+            "逐项显示页面加载耗时；可选保存访问成功页面的截图；不会递归访问页面中的其他链接。"
         ),
         epilog=(
             "示例：browser-pilot audit-urls https://example.com https://example.org\n"
-            "  --csv results/url-audit.csv --profile ./browser-profile\n"
+            "  --csv results/url-audit.csv --profile ./browser-profile --screenshot-dir results/screenshots\n"
             "也可用 --urls-file urls.txt 从 UTF-8 文本文件读取网址。"
         ),
     )
@@ -1165,6 +1165,10 @@ def build_parser() -> argparse.ArgumentParser:
     audit_urls.add_argument(
         "--csv", type=Path, default=Path("results/url-audit.csv"), metavar="文件",
         help="CSV 结果文件路径（默认：results/url-audit.csv）",
+    )
+    audit_urls.add_argument(
+        "--screenshot-dir", type=Path, metavar="目录",
+        help="可选截图输出目录；仅为 HTTP 状态正常的页面保存 PNG",
     )
     audit_urls.add_argument(
         "--profile", type=Path, metavar="目录",
@@ -2060,6 +2064,7 @@ def main() -> int:
                 headed=args.headed,
                 profile=args.profile,
                 timeout_ms=args.timeout,
+                screenshot_dir=args.screenshot_dir,
             )
             for row in result["rows"]:
                 details = [row["http_status"] and f"HTTP {row['http_status']}"]
@@ -2071,6 +2076,10 @@ def main() -> int:
                     details.append(f"最终网址：{row['final_url']}")
                 if row["error"]:
                     details.append(f"失败原因：{row['error']}")
+                if row.get("screenshot_path"):
+                    details.append(f"截图：{row['screenshot_path']}")
+                if row.get("screenshot_error"):
+                    details.append(f"未截图原因：{row['screenshot_error']}")
                 suffix = "；".join(detail for detail in details if detail)
                 print(f"[{row['status']}] {row['url']}" + (f"；{suffix}" if suffix else ""))
             failed = sum(row["status"] != "正常" for row in result["rows"])
@@ -2078,6 +2087,8 @@ def main() -> int:
                 f"检查完成：{len(result['rows'])} 个网址，正常 {len(result['rows']) - failed} 个，失败 {failed} 个。"
             )
             print(f"CSV 报告：{result['csv']}")
+            if result.get("screenshot_dir"):
+                print(f"截图目录：{result['screenshot_dir']}")
             return 0
         elif args.command in {"accessibility-review", "accessibility-report"}:
             from .accessibility_review import run_accessibility_review
