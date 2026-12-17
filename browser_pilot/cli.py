@@ -645,7 +645,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_replay = recipe_commands.add_parser(
-        "replay", help="重放命名配方或 YAML 配方文件"
+        "replay",
+        help="重放命名配方或 YAML 配方文件",
+        description=(
+            "失败后可复制输出的命令手动重跑。重跑会从第一步执行整个配方，"
+            "不是断点续跑，可能重复提交或下载等操作；程序不会自动重跑。"
+        ),
     )
     recipe_replay.add_argument(
         "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
@@ -2192,6 +2197,11 @@ def main() -> int:
                     print(f"{label}：{artifact}", file=sys.stderr)
         rerun_command = getattr(exc, "failure_rerun_command", None)
         if rerun_command is not None:
+            print(
+                "注意：该命令会从第一步执行整个配方，不是断点续跑，"
+                "可能重复提交、下载等操作；程序不会自动重跑。",
+                file=sys.stderr,
+            )
             print("可手动执行以下脱敏命令重试（不会自动执行）：", file=sys.stderr)
             print(rerun_command, file=sys.stderr)
         return 2

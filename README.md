@@ -1173,16 +1173,21 @@ uv run browser-pilot recipe replay recipes/products.yaml \
   --out results/products-run
 ```
 
-执行失败时，终端会显示配方名称、步骤序号、操作目标、原始错误，以及本地现场报告和截图路径。程序不会自动重放已完成的步骤；修正后手动重新运行前，请先确认先前的点击或提交是否已生效，避免重复提交。
+执行失败时，终端会显示配方名称、步骤序号、操作目标、原始错误，以及本地现场报告和截图路径；如果有可重放命令，也会显示一条脱敏建议。该命令只供手动复制执行，不会自动重跑，也不是断点续跑：再次执行会从第一步开始，可能重复提交表单、下载文件或执行其他操作。运行前请先检查已完成步骤及其副作用是否已经生效。
 
-可从仓库根目录运行下面的离线示例，观察过期断言如何失败，再重放修正版。页面使用本地 `file://` 地址，无需启动 HTTP 服务：
+可从仓库根目录运行下面的离线示例，观察过期断言如何失败，再修正本地配方并复制 CLI 给出的命令重跑。页面使用本地 `file://` 地址，无需启动 HTTP 服务；工作副本和产物均放在临时目录，不会改动仓库中的示例文件：
 
 ```sh
-PAGE="file://$(pwd)/examples/recipe-failure/index.html"
-OUT="${TMPDIR:-/tmp}/browser-pilot-recipe-failure"
+DEMO="${TMPDIR:-/tmp}/browser-pilot-recipe-failure"
+mkdir -p "$DEMO"
+cp examples/recipe-failure/index.html "$DEMO/index.html"
+cp examples/recipe-failure/outdated.yaml "$DEMO/request.yaml"
+cp examples/recipe-failure/corrected.yaml "$DEMO/corrected.yaml"
+PAGE="file://$DEMO/index.html"
+OUT="$DEMO/output"
 
-if uv run browser-pilot recipe replay examples/recipe-failure/outdated.yaml \
-  --url "$PAGE" --out "$OUT/outdated"; then
+if uv run browser-pilot recipe replay "$DEMO/request.yaml" \
+  --url "$PAGE" --out "$OUT"; then
   echo "预期过期配方失败，但它运行成功了。" >&2
   exit 1
 else
@@ -1194,15 +1199,16 @@ else
 fi
 ```
 
-过期配方预期以状态码 `2` 失败。打开 `$OUT/outdated/failure.report.md` 查看失败步骤和已完成步骤；本例应在第 2 步（断言）因按钮文案已更新而失败。报告链接到 `$OUT/outdated/failure.png`，可查看失败时的页面状态。截图保存在本机，可能包含个人信息、登录后页面内容或表单数据；分享或提交前请先检查，必要时遮盖敏感信息。确认失败原因后，校验并重放修正版：
+过期配方预期以状态码 `2` 失败。打开 `$OUT/failure.report.md` 查看失败步骤和已完成步骤；本例应在第 2 步（断言）因按钮文案已更新而失败。报告链接到 `$OUT/failure.png`，可查看失败时的页面状态。截图保存在本机，可能包含个人信息、登录后页面内容或表单数据；分享或提交前请先检查，必要时遮盖敏感信息。
+
+确认原因后，用适配当前本地页面的配方替换工作副本并校验：
 
 ```sh
-uv run browser-pilot recipe validate examples/recipe-failure/corrected.yaml
-uv run browser-pilot recipe replay examples/recipe-failure/corrected.yaml \
-  --url "$PAGE" --out "$OUT/corrected"
+cp "$DEMO/corrected.yaml" "$DEMO/request.yaml"
+uv run browser-pilot recipe validate "$DEMO/request.yaml"
 ```
 
-修正版预期以状态码 `0` 完成，成功报告位于 `$OUT/corrected/report.md`。以上命令均从仓库根目录运行，产物保存在 `${TMPDIR:-/tmp}/browser-pilot-recipe-failure`。
+然后复制失败输出中“可手动执行以下脱敏命令重试（不会自动执行）”下方的命令并运行；若当前 shell 没有激活项目虚拟环境，请在复制的 `browser-pilot` 命令前加 `uv run`。建议命令保留原配方路径、`--url` 和 `--out` 参数，因此会从第一步重放刚修正的配方。修正版预期以状态码 `0` 完成，成功报告位于 `$OUT/report.md`。
 
 也可以运行自动检查，让程序启动本地示例站点，并通过真实 Chromium 验证失败现场和修正后的页面结果：
 

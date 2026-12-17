@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 import yaml
 from playwright.sync_api import Page, sync_playwright
@@ -1145,6 +1146,7 @@ def _write_failure_evidence(
         page_url = page.url or page_url
     except Exception:
         pass
+    page_url, _ = _redact_url(page_url)
     try:
         page.screenshot(path=str(screenshot_path), full_page=True)
         screenshot_saved = True
@@ -1170,10 +1172,10 @@ def _write_failure_evidence(
         "",
         "## 修正后手动重新运行",
         "",
-        "请先修正配方并确认已完成步骤的影响，再执行以下命令；程序不会自动重放可能提交数据的步骤。",
+        "请先修正配方并检查已完成步骤的影响。以下命令会从第一步执行整个配方，不是断点续跑，可能重复提交表单、下载文件或执行其他操作；程序不会自动重跑。",
         "",
         *(
-            ["以下敏感参数值已隐藏，请在重试前将 `REPLACE_ME` 替换为实际值。", ""]
+            ["以下命令中的敏感值已使用 `REPLACE_ME` 隐藏，请在执行前替换为实际值。", ""]
             if redacted_params
             else []
         ),
@@ -1264,11 +1266,23 @@ def _redact_rerun_command(command: str) -> tuple[str, bool]:
     try:
         arguments = shlex.split(command)
     except ValueError:
-        return command, False
+        return "browser-pilot recipe replay <请手动检查原命令>", True
 
     redacted = False
     index = 0
     while index < len(arguments):
+        if arguments[index] == "--url" and index + 1 < len(arguments):
+            arguments[index + 1], was_redacted = _redact_url(arguments[index + 1])
+            redacted = redacted or was_redacted
+            index += 2
+            continue
+        if arguments[index].startswith("--url="):
+            url = arguments[index][len("--url="):]
+            redacted_url, was_redacted = _redact_url(url)
+            arguments[index] = "--url=" + redacted_url
+            redacted = redacted or was_redacted
+            index += 1
+            continue
         if arguments[index] == "--param" and index + 1 < len(arguments):
             arguments[index + 1], was_redacted = _redact_param_argument(
                 arguments[index + 1]
@@ -1278,21 +1292,63 @@ def _redact_rerun_command(command: str) -> tuple[str, bool]:
             continue
         if arguments[index].startswith("--param="):
             parameter = arguments[index][len("--param="):]
-            arguments[index] = "--param=" + _redact_param_argument(parameter)[0]
-            redacted = redacted or _redact_param_argument(parameter)[1]
+            redacted_parameter, was_redacted = _redact_param_argument(parameter)
+            arguments[index] = "--param=" + redacted_parameter
+            redacted = redacted or was_redacted
         index += 1
     return shlex.join(arguments), redacted
 
 
 def _redact_param_argument(argument: str) -> tuple[str, bool]:
     name, separator, _ = argument.partition("=")
-    if separator and re.search(
-        r"password|passwd|secret|token|api[_-]?key|access[_-]?key|auth|credential|cookie",
-        name,
-        re.IGNORECASE,
-    ):
+    if separator and _is_sensitive_name(name):
         return f"{name}=REPLACE_ME", True
     return argument, False
+
+
+def _redact_url(url: str) -> tuple[str, bool]:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "REPLACE_ME", True
+
+    redacted = False
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = "REPLACE_ME:REPLACE_ME@" + netloc.rsplit("@", 1)[1]
+        redacted = True
+
+    query, query_redacted = _redact_url_parameters(parts.query)
+    fragment, fragment_redacted = _redact_url_parameters(parts.fragment)
+    redacted = redacted or query_redacted or fragment_redacted
+    return urlunsplit((parts.scheme, netloc, parts.path, query, fragment)), redacted
+
+
+def _redact_url_parameters(value: str) -> tuple[str, bool]:
+    if "=" not in value:
+        return value, False
+
+    redacted = False
+    parameters = []
+    for parameter in value.split("&"):
+        name, separator, _ = parameter.partition("=")
+        if separator and _is_sensitive_name(unquote_plus(name)):
+            parameters.append(f"{name}=REPLACE_ME")
+            redacted = True
+        else:
+            parameters.append(parameter)
+    return "&".join(parameters), redacted
+
+
+def _is_sensitive_name(name: str) -> bool:
+    return bool(
+        re.search(
+            r"password|passwd|secret|token|(?:api|access|client|private|public)?[_-]?key|"
+            r"auth|credential|cookie|session|signature|sig|jwt|bearer|oauth|code",
+            name,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _failure_target(action: str, config: dict[str, Any]) -> str:

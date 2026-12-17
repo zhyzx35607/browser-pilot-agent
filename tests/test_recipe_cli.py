@@ -1,19 +1,74 @@
 import builtins
 import json
+import shlex
 import sys
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import pytest
 import yaml
 from playwright.sync_api import sync_playwright
 
 from browser_pilot.cli import main
+from browser_pilot.runner import _redact_rerun_command
 
 
 def run_cli(monkeypatch, *arguments: str) -> int:
     monkeypatch.setattr(sys, "argv", ["browser-pilot", *arguments])
     return main()
+
+
+def test_recipe_replay_help_explains_manual_full_rerun(monkeypatch, capsys) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        run_cli(monkeypatch, "recipe", "replay", "--help")
+
+    assert exit_info.value.code == 0
+    help_output = capsys.readouterr().out
+    assert "从第一步执行整个配方" in help_output
+    assert "不是断点续跑" in help_output
+    assert "不会自动重跑" in help_output
+
+
+def test_redact_rerun_command_hides_url_credentials_and_secrets() -> None:
+    command = shlex.join(
+        [
+            "browser-pilot",
+            "recipe",
+            "replay",
+            "recipes/recipe with spaces.yaml",
+            "--url",
+            "https://operator:pass-word@example.test/items?region=north&access_token=top-secret#session_key=fragment-secret&tab=1",
+            "--param",
+            "api_key=parameter-secret",
+            "--param",
+            "region=west",
+            "--out",
+            "results/failed run",
+        ]
+    )
+
+    redacted_command, redacted = _redact_rerun_command(command)
+
+    assert redacted
+    assert shlex.split(redacted_command) == [
+        "browser-pilot",
+        "recipe",
+        "replay",
+        "recipes/recipe with spaces.yaml",
+        "--url",
+        "https://REPLACE_ME:REPLACE_ME@example.test/items?region=north&access_token=REPLACE_ME#session_key=REPLACE_ME&tab=1",
+        "--param",
+        "api_key=REPLACE_ME",
+        "--param",
+        "region=west",
+        "--out",
+        "results/failed run",
+    ]
+    assert "pass-word" not in redacted_command
+    assert "top-secret" not in redacted_command
+    assert "fragment-secret" not in redacted_command
+    assert "parameter-secret" not in redacted_command
 
 
 def test_recipe_create_and_validate_named_yaml(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -568,6 +623,9 @@ def test_recipe_replay_failure_keeps_completed_step_evidence(
     assert report_command in error_output
     assert "password=REPLACE_ME" in error_output
     assert "top-secret" not in error_output
+    assert "不是断点续跑" in error_output
+    assert "可能重复提交、下载等操作" in error_output
+    assert "程序不会自动重跑" in error_output
 
 
 def test_recipe_missing_parameter_keeps_target_and_screenshot_without_report(
