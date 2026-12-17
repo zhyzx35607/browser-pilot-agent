@@ -610,21 +610,29 @@ uv run browser-pilot responsive-previews urls.txt \
 
 ## 网页截图画廊
 
-将要检查的网址逐行写入 UTF-8 文本文件，然后一次拍下桌面和手机全页截图，并生成无需联网的本地画廊：
+`screenshots` 从 UTF-8 网址清单逐行读取地址；空行和以 `#` 开头的注释行会被忽略。每个网址都会分别拍摄桌面和手机全页截图，并生成可离线浏览的画廊。将下列内容保存为 `urls.txt`：
 
 ```text
+# 待检查页面
 https://example.com/
 https://example.com/pricing
 https://example.com/contact
 ```
 
 ```sh
+uv run browser-pilot screenshots urls.txt \
+  --out results/gallery --desktop 1440x900 --mobile 390x844
+```
+
+`--out` 指定画廊及截图输出目录，默认为 `results/gallery`。画廊写入 `<目录>/index.html`，PNG 原图保存在 `<目录>/images/`。桌面视口默认 `1440x900`，手机视口默认 `390x844`；可分别用 `--desktop 宽x高`、`--mobile 宽x高` 调整，例如 `--desktop 1280x800 --mobile 430x932`。画廊按页面显示桌面与手机截图、网页标题、原网址和拍摄时间，点击截图可打开原图。命令会打印索引路径；有页面拍摄失败时，会逐视口报告失败网址和原因，并以非零状态码结束。顶部的“选择两张截图生成差异图”区域可在本机选择改动前后的 PNG 并生成差异图；选图和生成均在当前浏览器中完成，不会上传图片。
+
+添加 `--launch` 可在采集后尝试用默认浏览器打开画廊；若省略此参数，或系统无法自动打开，可手动在浏览器中打开 `<目录>/index.html`：
+
+```sh
 uv run browser-pilot screenshots urls.txt --out results/gallery --launch
 ```
 
-默认桌面尺寸为 1440x900，手机尺寸为 390x844。用 `--desktop 宽x高` 和 `--mobile 宽x高` 设置自定义尺寸，例如 `--desktop 1280x800 --mobile 430x932`。命令会在 `results/gallery/index.html` 生成画廊，并把 PNG 原图保存到同一目录的 `images/` 中。画廊按页面展示桌面和手机版截图、网页标题、原网址和拍摄时间，点击图片即可查看原图。画廊顶部的“选择两张截图生成差异图”区域可分别选择本机的前后截图 PNG，点击“生成差异图”后会显示红色高亮的差异预览和“下载差异图 PNG”链接。选图和生成都在当前浏览器中进行，图片不会上传。省略 `--launch` 时，可用浏览器打开 `results/gallery/index.html`。打不开的网址会标出中文错误说明，不会生成截图。
-
-要拍摄需要登录才能访问的页面，先通过带 `--headed` 的浏览器命令登录，再使用相同的 `--profile`。省略 `--profile` 时，命令会沿用 `BROWSER_PILOT_PROFILE` 设置的共享浏览器配置或默认配置：
+每个视口的 HTTP 错误、页面加载或截图错误（包括超时）都会在画廊对应位置显示中文失败说明；其余成功截图仍会保留，画廊也会照常生成。所有视口均成功时退出码为 `0`，任一视口失败时为 `1`；网址清单、参数或浏览器启动等命令级错误返回 `2`。需要登录的页面可先通过带 `--headed` 的浏览器命令登录，再对画廊命令使用相同的 `--profile`；省略 `--profile` 时沿用 `BROWSER_PILOT_PROFILE` 或默认配置：
 
 ```sh
 uv run browser-pilot screenshots urls.txt --out results/gallery \
@@ -644,7 +652,17 @@ uv run browser-pilot screenshots examples/screenshot_gallery/urls.txt \
   --out results/screenshot-gallery --launch
 ```
 
-`uv run python scripts/smoke_screenshot_gallery.py --launch` 可在一次运行中启动示例站、使用真实 Chromium 完成截图与画廊验收。
+运行精简的真实 CLI 烟测。脚本会启动本地网页，并通过正式 `screenshots` 命令与当前环境已安装的 Chromium 验证桌面和手机 PNG、画廊标题和网址，以及 HTTP 404 的中文失败信息。含失败页时，CLI 的预期退出码为 `1`；验证全部通过后，烟测脚本返回 `0`。所有临时文件都会自动清理：
+
+```sh
+python scripts/smoke_page_capture_gallery.py
+```
+
+需要进一步检查画廊的视口布局与原图链接时，可运行完整浏览器烟测。它会拍摄三张示例页面和一个预期失败的网址；默认产物目录为 `results/screenshot-smoke`，若目录已存在会先清理，可用 `--out` 指定其他目录，也可添加 `--launch` 打开画廊：
+
+```sh
+uv run python scripts/smoke_screenshot_gallery.py
+```
 
 ## 保存网页截图并比较变化
 
