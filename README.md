@@ -233,6 +233,39 @@ uv run browser-pilot page-snapshot http://127.0.0.1:8765/index.html \
   --timeout 30000 --profile ./browser-profile --headed
 ```
 
+## 按网址清单批量截取 PNG
+
+`page-screenshots` 从 UTF-8 文本文件读取网址，每行一个网址，空行和以 `#` 开头的注释行会被忽略。它会在输出目录中按清单顺序保存编号 PNG，并在终端逐网址显示处理结果。部分网址失败时仍会报告各网址结果，命令以非零状态码结束。
+
+例如，将多个网址写入 `urls.txt`：
+
+```text
+# 待截图页面
+https://example.com/
+https://example.com/about
+
+https://example.com/contact
+```
+
+通过 `--urls-file` 指定清单，并用 `--out` 指定 PNG 输出目录：
+
+```sh
+uv run browser-pilot page-screenshots --urls-file urls.txt --out results/page-screenshots
+```
+
+需要复用 Chromium 登录状态时，在相关命令中使用相同的 `--profile` 配置目录：
+
+```sh
+uv run browser-pilot page-screenshots --urls-file urls.txt \
+  --out results/page-screenshots --profile ./browser-profile
+```
+
+通过真实 Chromium 运行本地端到端烟测：
+
+```sh
+uv run python scripts/smoke_page_screenshots.py
+```
+
 ## 批量截图并导出网页证据包
 
 `evidence-capture` 可一次接收多个网址。默认截取每个页面的完整内容并生成 PDF 和 HTML 结果页，截图保存在输出目录的 `images/` 子目录。HTML 页面提供截图缩略图、页面标题、来源网址和采集时间，并链接回原始网页。
