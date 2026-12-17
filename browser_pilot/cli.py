@@ -368,6 +368,28 @@ def build_parser() -> argparse.ArgumentParser:
         "--headed", action="store_true", help="显示 Chromium 窗口"
     )
 
+    page_pdfs = commands.add_parser(
+        "page-pdfs", help="从网址清单逐页保存包含标题和来源的 PDF"
+    )
+    page_pdfs.add_argument(
+        "--urls-file", type=Path, required=True, metavar="文本文件",
+        help="逐行列出网页地址的 UTF-8 文本文件",
+    )
+    page_pdfs.add_argument(
+        "--out", type=Path, required=True, metavar="目录", help="PDF 输出目录"
+    )
+    page_pdfs.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="每个页面的最长加载时间（默认：30000）",
+    )
+    page_pdfs.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录",
+    )
+    page_pdfs.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口"
+    )
+
     tables = commands.add_parser(
         "tables", help="table-export 的兼容别名"
     )
@@ -1868,6 +1890,22 @@ def main() -> int:
                         message += f"；详情：{page['detail']}"
                     print(message)
             return 1 if any(not page.get("ok") for page in pages) else 0
+        elif args.command == "page-pdfs":
+            from .page_pdfs.command import export_url_file
+
+            pages = export_url_file(
+                args.urls_file,
+                args.out,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            for page in pages:
+                if page["ok"]:
+                    print(f"成功: {page['url']} -> {page['output']}")
+                else:
+                    print(f"失败: {page['url']} — {page['error']}")
+            return 1 if any(not page["ok"] for page in pages) else 0
         elif args.command == "tables":
             from .table_export.command import run_table_export
 

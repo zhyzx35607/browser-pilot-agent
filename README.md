@@ -266,6 +266,33 @@ uv run browser-pilot page-screenshots --urls-file urls.txt \
 uv run python scripts/smoke_page_screenshots.py
 ```
 
+## 按网址清单批量保存 PDF 阅读稿
+
+`page-pdfs` 从网址清单逐项打开网页并保存 PDF。清单每行填写一个网址，空白行和以 `#` 开头的注释行会被忽略。PDF 按清单顺序在输出目录中编号保存，终端逐项报告处理结果；单个网址失败不会中断后续处理，但只要有失败，命令最终会以非零状态码结束。
+
+例如，将多个网址写入 `urls.txt`：
+
+```text
+# 待保存为 PDF 的页面
+https://example.com/
+https://example.com/about
+
+https://example.com/contact
+```
+
+通过 `--urls-file` 指定清单，并用 `--out` 指定 PDF 输出目录：
+
+```sh
+uv run browser-pilot page-pdfs --urls-file urls.txt --out results/page-pdfs
+```
+
+需要复用 Chromium 登录状态时传入 `--profile`；`--timeout` 设置页面加载时限（毫秒），`--headed` 显示浏览器窗口：
+
+```sh
+uv run browser-pilot page-pdfs --urls-file urls.txt \
+  --out results/page-pdfs --profile ./browser-profile --timeout 30000 --headed
+```
+
 ## 批量截图并导出网页证据包
 
 `evidence-capture` 可一次接收多个网址。默认截取每个页面的完整内容并生成 PDF 和 HTML 结果页，截图保存在输出目录的 `images/` 子目录。HTML 页面提供截图缩略图、页面标题、来源网址和采集时间，并链接回原始网页。
