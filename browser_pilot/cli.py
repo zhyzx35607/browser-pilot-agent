@@ -316,6 +316,36 @@ def build_parser() -> argparse.ArgumentParser:
         "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
     )
 
+    page_snapshot = commands.add_parser(
+        "page-snapshot",
+        help="截取网页并生成标题、网址和加载结果报告",
+        epilog=(
+            "示例：browser-pilot page-snapshot http://127.0.0.1:8000/ "
+            "--out results/page.png\n"
+            "默认在截图旁生成同名 Markdown 报告；可用 --profile 复用登录状态。"
+        ),
+    )
+    page_snapshot.add_argument("url", metavar="网页地址", help="要打开并截取的网页地址")
+    page_snapshot.add_argument(
+        "--out", type=Path, default=Path("网页快照.png"), metavar="PNG路径",
+        help="截图输出路径（默认：网页快照.png）",
+    )
+    page_snapshot.add_argument(
+        "--report", type=Path, metavar="报告路径",
+        help="Markdown 报告路径（默认：与截图同名的 .md 文件）",
+    )
+    page_snapshot.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录；也可设置 BROWSER_PILOT_PROFILE",
+    )
+    page_snapshot.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="网页加载时限（默认：30000）",
+    )
+    page_snapshot.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
+    )
+
     tables = commands.add_parser(
         "tables", help="table-export 的兼容别名"
     )
@@ -1778,6 +1808,23 @@ def main() -> int:
             print(f"来源网址：{result['url']}")
             print(f"PDF 阅读稿：{result['output']}")
             return 0
+        elif args.command == "page-snapshot":
+            from .page_snapshot import run_page_snapshot
+
+            result = run_page_snapshot(
+                args.url,
+                args.out,
+                report=args.report,
+                timeout=args.timeout,
+                profile=args.profile,
+                headed=args.headed,
+            )
+            print(f"网页截图：{result['output']}")
+            print(f"页面报告：{result['report']}")
+            print(f"页面标题：{result['title']}")
+            print(f"最终网址：{result['url']}")
+            print(f"加载结果：{result['load_result']}")
+            return 0 if result["ok"] else 1
         elif args.command == "tables":
             from .table_export.command import run_table_export
 
