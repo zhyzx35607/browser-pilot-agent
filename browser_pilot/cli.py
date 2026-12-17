@@ -1068,6 +1068,42 @@ def build_parser() -> argparse.ArgumentParser:
         "--launch", action="store_true", help="完成后在浏览器中打开 HTML 报告"
     )
 
+    audit_urls = commands.add_parser(
+        "audit-urls",
+        help="批量检查网址并导出 CSV 结果",
+        description=(
+            "使用持久化 Chromium 会话逐项访问网址，记录 HTTP 结果、最终网址、页面标题和失败原因。"
+            "不会递归访问页面中的其他链接。"
+        ),
+        epilog=(
+            "示例：browser-pilot audit-urls https://example.com https://example.org\n"
+            "  --csv results/url-audit.csv --profile ./browser-profile\n"
+            "也可用 --urls-file urls.txt 从 UTF-8 文本文件读取网址。"
+        ),
+    )
+    audit_urls.add_argument(
+        "urls", nargs="*", metavar="网址", help="要逐项检查的网址，可提供多个"
+    )
+    audit_urls.add_argument(
+        "--urls-file", type=Path, metavar="文件",
+        help="逐行列出要检查的网址；空行和 # 注释会被忽略",
+    )
+    audit_urls.add_argument(
+        "--csv", type=Path, default=Path("results/url-audit.csv"), metavar="文件",
+        help="CSV 结果文件路径（默认：results/url-audit.csv）",
+    )
+    audit_urls.add_argument(
+        "--profile", type=Path, metavar="目录",
+        help="复用持久化 Chromium 登录配置目录；也可设置 BROWSER_PILOT_PROFILE",
+    )
+    audit_urls.add_argument(
+        "--timeout", type=_positive_int, default=10_000, metavar="毫秒",
+        help="每个网址的最长等待时间（默认：10000）",
+    )
+    audit_urls.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 检查窗口，沿用已保存的登录状态"
+    )
+
     accessibility_review = commands.add_parser(
         "accessibility-review",
         aliases=["accessibility-report"],
@@ -1860,6 +1896,47 @@ def main() -> int:
                     opened = False
                 if not opened:
                     print(f"无法自动打开报告，请用浏览器打开：{result['html']}")
+            return 0
+        elif args.command == "audit-urls":
+            from .url_audit import run_url_audit
+
+            urls = list(args.urls)
+            if args.urls_file:
+                try:
+                    urls.extend(
+                        line.strip()
+                        for line in args.urls_file.expanduser().read_text(encoding="utf-8").splitlines()
+                        if line.strip() and not line.lstrip().startswith("#")
+                    )
+                except OSError as exc:
+                    raise FileNotFoundError(
+                        f"无法读取网址清单 {args.urls_file}: {exc}"
+                    ) from exc
+            if not urls:
+                raise ValueError("请提供一个或多个网址，或使用 --urls-file 指定网址清单")
+
+            result = run_url_audit(
+                urls,
+                args.csv,
+                headed=args.headed,
+                profile=args.profile,
+                timeout_ms=args.timeout,
+            )
+            for row in result["rows"]:
+                details = [row["http_status"] and f"HTTP {row['http_status']}"]
+                if row["title"]:
+                    details.append(f"标题：{row['title']}")
+                if row["final_url"] and row["final_url"] != row["url"]:
+                    details.append(f"最终网址：{row['final_url']}")
+                if row["error"]:
+                    details.append(f"失败原因：{row['error']}")
+                suffix = "；".join(detail for detail in details if detail)
+                print(f"[{row['status']}] {row['url']}" + (f"；{suffix}" if suffix else ""))
+            failed = sum(row["status"] != "正常" for row in result["rows"])
+            print(
+                f"检查完成：{len(result['rows'])} 个网址，正常 {len(result['rows']) - failed} 个，失败 {failed} 个。"
+            )
+            print(f"CSV 报告：{result['csv']}")
             return 0
         elif args.command in {"accessibility-review", "accessibility-report"}:
             from .accessibility_review import run_accessibility_review
