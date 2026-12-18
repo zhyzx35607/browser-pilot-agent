@@ -13,6 +13,8 @@ from urllib.parse import unquote, urlparse
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, sync_playwright
 
+from ..download_collector.command import _redact_text
+
 _FILE_EXTENSIONS = {
     ".7z", ".avi", ".csv", ".doc", ".docx", ".gz", ".jpeg", ".jpg",
     ".json", ".mp3", ".mp4", ".odt", ".ods", ".pdf", ".png", ".ppt",
@@ -52,19 +54,22 @@ def run_linked_downloads(
                 if saved_state.get("cookies"):
                     context.add_cookies(saved_state["cookies"])
             page = context.pages[0] if context.pages else context.new_page()
-            page.goto(url, wait_until="domcontentloaded")
+            try:
+                page.goto(url, wait_until="domcontentloaded")
+            except PlaywrightError as exc:
+                raise ValueError(_redact_text(str(exc))) from None
             links = _discover_links(page)
             links = _filter_links(links, name_filter, type_filter)
             _print_links(links)
 
             if preview:
                 print("Preview only; no files downloaded.")
-                return {"links": links, "downloaded": [], "failed": []}
+                return {"links": _redact_links(links), "downloaded": [], "failed": []}
 
             chosen = _select_links(links, selection)
             if not chosen:
                 print("No files selected; nothing downloaded.")
-                return {"links": links, "downloaded": [], "failed": []}
+                return {"links": _redact_links(links), "downloaded": [], "failed": []}
 
             output_dir.mkdir(parents=True, exist_ok=True)
             downloaded: list[dict[str, Any]] = []
@@ -75,11 +80,13 @@ def run_linked_downloads(
                     downloaded.append(result)
                     print(f"Saved {result['filename']} ({result['size']} bytes)")
                 except (OSError, PlaywrightError, ValueError) as exc:
-                    failed.append({"link": link, "error": str(exc)})
-                    print(f"Failed {link['text'] or link['target']}: {exc}")
+                    safe_error = _redact_text(str(exc))
+                    failed.append({"link": _redact_link(link), "error": safe_error})
+                    label = _redact_text(link["text"] or link["target"])
+                    print(f"Failed {label}: {safe_error}")
 
             print(f"Download summary: {len(downloaded)} completed, {len(failed)} failed.")
-            return {"links": links, "downloaded": downloaded, "failed": failed}
+            return {"links": _redact_links(links), "downloaded": downloaded, "failed": failed}
         finally:
             try:
                 context.storage_state(path=str(state_file))
@@ -147,8 +154,19 @@ def _print_links(links: list[dict[str, Any]]) -> None:
         return
     print(f"Found {len(links)} matching file link(s):")
     for number, link in enumerate(links, start=1):
-        label = link["text"] or link["download"] or "(untitled link)"
-        print(f"  {number}. {label} — {link['target']}")
+        label = _redact_text(link["text"] or link["download"] or "(untitled link)")
+        print(f"  {number}. {label} — {_redact_text(link['target'])}")
+
+
+def _redact_link(link: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: _redact_text(value) if isinstance(value, str) else value
+        for key, value in link.items()
+    }
+
+
+def _redact_links(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [_redact_link(link) for link in links]
 
 
 def _select_links(links: list[dict[str, Any]], selection: str | None) -> list[dict[str, Any]]:

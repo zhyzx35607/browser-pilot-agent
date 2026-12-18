@@ -14,9 +14,10 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 from .browser_session import browser_profile_path
+from .download_collector.command import unique_filename
 from .page_change_report import PageChangeReport
 
 
@@ -86,6 +87,9 @@ def _validate_recipe_step(action: str, config: dict[str, Any], index: int) -> No
             raise RecipeError(f"第 {index} 步 select 的 'value' 列表只能包含标量")
     elif action in {"click", "wait-for"}:
         _recipe_required(config, "selector", index, action)
+        _nonnegative_int(config.get("timeout", 30_000), "timeout", index)
+        if action == "click" and not isinstance(config.get("expect_download", False), bool):
+            raise RecipeError(f"第 {index} 步 click 的 'expect_download' 必须是布尔值")
         if action == "wait-for":
             state = config.get("state", "visible")
             if not isinstance(state, str) or state not in {
@@ -226,6 +230,8 @@ def run_recipe(
             page_url=current_url,
             step_records=[],
             artifacts=[],
+            downloads=[],
+            download_failures=[],
             report_path=None,
             screenshot_path=None,
             error=exc,
@@ -239,6 +245,10 @@ def run_recipe(
     extraction_stats: dict[str, dict[str, int]] = {}
     extraction_counts: dict[str, dict[str, int]] = {}
     artifacts: list[str] = []
+    downloads: list[dict[str, Any]] = []
+    download_failures: list[dict[str, Any]] = []
+    reserved_download_paths: set[Path] = set()
+    current_step_record: dict[str, Any] | None = None
     page_change_report = (
         PageChangeReport(page_change_report_dir)
         if page_change_report_dir is not None
@@ -283,6 +293,40 @@ def run_recipe(
     else:
         storage_state = None
 
+    def record_download(download: Any) -> None:
+        nonlocal current_step_record
+        path = _reserve_download_path(
+            output_dir,
+            str(download.suggested_filename),
+            reserved_download_paths,
+        )
+        reserved_download_paths.add(path)
+        try:
+            download.save_as(str(path))
+            download_record = {
+                "filename": path.name,
+                "path": str(path.resolve()),
+                "bytes": path.stat().st_size,
+                "status": "completed",
+            }
+            downloads.append(download_record)
+            artifacts.append(str(path))
+            if current_step_record is not None:
+                current_step_record["artifacts"].append(str(path))
+        except Exception:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            record_download_failure(path.name, "download failed")
+        finally:
+            reserved_download_paths.discard(path)
+
+    def record_download_failure(filename: str | None, error: str) -> None:
+        download_failures.append(
+            {"filename": filename, "status": "failed", "error": error}
+        )
+
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not headed)
         try:
@@ -292,6 +336,7 @@ def run_recipe(
                 else browser.new_context()
             )
             try:
+                context.on("page", lambda download_page: download_page.on("download", record_download))
                 page = context.new_page()
                 failure_step = None
                 failure_action = None
@@ -313,6 +358,7 @@ def run_recipe(
                                 "artifacts": [],
                             }
                         )
+                        current_step_record = step_records[-1]
                         config = _substitute_params(raw_config, params or {}, index)
                         failure_target = _failure_target(action, config)
                         step_records[-1]["target"] = failure_target
@@ -359,7 +405,22 @@ def run_recipe(
                             )
                         elif action == "click":
                             selector = _required(config, "selector", index, action)
-                            page.locator(str(selector)).click()
+                            locator = page.locator(str(selector))
+                            timeout = int(config.get("timeout", 30_000))
+                            if config.get("expect_download", False):
+                                click_completed = False
+                                try:
+                                    with page.expect_download(timeout=timeout):
+                                        locator.click(timeout=timeout)
+                                        click_completed = True
+                                except PlaywrightTimeoutError:
+                                    if click_completed:
+                                        record_download_failure(
+                                            None, "download did not start"
+                                        )
+                                    raise
+                            else:
+                                locator.click(timeout=timeout)
                             step_reports.append(f"{index}. Clicked {selector}")
                         elif action == "wait-for":
                             selector = _required(config, "selector", index, action)
@@ -542,6 +603,8 @@ def run_recipe(
                             completed_actions,
                             suggested_rerun,
                             redacted_params,
+                            downloads,
+                            download_failures,
                         )
                         exc.failure_report_path = report_path
                         exc.failure_screenshot_path = screenshot_path
@@ -571,6 +634,8 @@ def run_recipe(
                             getattr(exc, "failure_screenshot_path", None),
                             artifacts,
                         ),
+                        downloads=downloads,
+                        download_failures=download_failures,
                         report_path=getattr(exc, "failure_report_path", None),
                         screenshot_path=getattr(exc, "failure_screenshot_path", None),
                         error=exc,
@@ -601,6 +666,8 @@ def run_recipe(
         artifacts,
         extraction_stats,
         final_screenshot,
+        downloads,
+        download_failures,
     )
     record_path, _, _ = _write_run_record(
         output_dir=output_dir,
@@ -614,6 +681,8 @@ def run_recipe(
         page_url=current_url,
         step_records=step_records,
         artifacts=[*artifacts, str(report_path)],
+        downloads=downloads,
+        download_failures=download_failures,
         report_path=report_path,
         screenshot_path=final_screenshot,
         error=None,
@@ -622,12 +691,16 @@ def run_recipe(
     )
     return {
         "run_id": run_id,
+        "recipe_status": "success",
         "run_record": str(record_path),
         "recipe": recipe_name,
         "url": current_url,
         "extracted": extracted,
         "extraction_stats": extraction_stats,
         "extraction_counts": extraction_counts,
+        "downloads": downloads,
+        "download_failures": download_failures,
+        "download_status": _download_status(downloads, download_failures),
         "steps": step_reports,
         "step_results": [
             {
@@ -663,6 +736,8 @@ def _write_run_record(
     page_url: str,
     step_records: list[dict[str, Any]],
     artifacts: list[str | Path],
+    downloads: list[dict[str, Any]],
+    download_failures: list[dict[str, Any]],
     report_path: Path | None,
     screenshot_path: Path | None,
     error: Exception | None,
@@ -753,12 +828,22 @@ def _write_run_record(
         "recipe": recipe_name,
         "recipe_path": str(recipe_path),
         "status": status,
+        "recipe_status": status,
         "started_at": started.isoformat(),
         "finished_at": finished.isoformat(),
         "page_title": page_title,
         "url": page_url,
         "steps": stored_steps,
         "artifacts": list(artifact_names.values()),
+        "downloads": [
+            {
+                **download,
+                "path": archived_reference(download.get("path")),
+            }
+            for download in downloads
+        ],
+        "download_failures": [dict(failure) for failure in download_failures],
+        "download_status": _download_status(downloads, download_failures),
         "report": archived_reference(report_path),
         "screenshot": archived_reference(screenshot_path),
         "error": str(error) if error is not None else None,
@@ -783,6 +868,37 @@ def _write_run_record(
         record_path.parent / record["report"] if record["report"] else None,
         record_path.parent / record["screenshot"] if record["screenshot"] else None,
     )
+
+
+def _download_status(
+    downloads: list[dict[str, Any]],
+    download_failures: list[dict[str, Any]],
+) -> str:
+    if downloads and download_failures:
+        return "partial"
+    if downloads:
+        return "completed"
+    if download_failures:
+        return "failed"
+    return "none"
+
+
+def _reserve_download_path(
+    output_dir: Path,
+    suggested_filename: str,
+    reserved_paths: set[Path],
+) -> Path:
+    path = unique_filename(output_dir, suggested_filename)
+    if path not in reserved_paths:
+        return path
+
+    stem, suffix = path.stem, path.suffix
+    index = 2
+    while True:
+        candidate = output_dir / f"{stem}_{index}{suffix}"
+        if not candidate.exists() and candidate not in reserved_paths:
+            return candidate
+        index += 1
 
 
 def _resolve_run_artifact(value: str | Path, output_dir: Path) -> Path | None:
@@ -1137,6 +1253,8 @@ def _write_failure_evidence(
     completed_actions: list[str],
     rerun_command: str,
     redacted_params: bool = False,
+    downloads: list[dict[str, Any]] | None = None,
+    download_failures: list[dict[str, Any]] | None = None,
 ) -> tuple[Path | None, Path | None]:
     screenshot_path = output_dir / "failure.png"
     screenshot_saved = False
@@ -1190,6 +1308,10 @@ def _write_failure_evidence(
         ),
         "",
     ]
+    if downloads or download_failures:
+        lines.extend(
+            _download_report_lines(downloads or [], download_failures or [], chinese=True)
+        )
     if screenshot_saved:
         lines.extend(["![失败现场截图](failure.png)", ""])
     try:
@@ -1346,6 +1468,8 @@ def _write_report(
     artifacts: list[str],
     extraction_stats: dict[str, dict[str, int]] | None = None,
     final_screenshot: Path | None = None,
+    downloads: list[dict[str, Any]] | None = None,
+    download_failures: list[dict[str, Any]] | None = None,
 ) -> None:
     lines = [
         f"# Browser Pilot run: {recipe_name}",
@@ -1367,6 +1491,8 @@ def _write_report(
                 f"{stats['rows_skipped']} skipped, {stats['pages_visited']} page(s) visited"
             )
         lines.append("")
+    if downloads or download_failures:
+        lines.extend(_download_report_lines(downloads or [], download_failures or []))
     if final_screenshot is not None:
         lines.extend(
             [
@@ -1388,6 +1514,37 @@ def _write_report(
         ]
     )
     path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _download_report_lines(
+    downloads: list[dict[str, Any]],
+    download_failures: list[dict[str, Any]],
+    *,
+    chinese: bool = False,
+) -> list[str]:
+    status = _download_status(downloads, download_failures)
+    if chinese:
+        lines = ["## 下载", "", f"- 下载状态：{status}"]
+        lines.extend(
+            f"- 已保存 [{item['filename']}]({item['filename']})，{item['bytes']} 字节"
+            for item in downloads
+        )
+        lines.extend(
+            f"- 下载失败：{failure.get('filename') or '文件名未知'}（{failure['error']}）"
+            for failure in download_failures
+        )
+    else:
+        lines = ["## Downloads", "", f"- Status: {status}"]
+        lines.extend(
+            f"- Saved [{item['filename']}]({item['filename']}) ({item['bytes']} bytes)"
+            for item in downloads
+        )
+        lines.extend(
+            f"- Failed {failure.get('filename') or 'download'} ({failure['error']})"
+            for failure in download_failures
+        )
+    lines.append("")
+    return lines
 
 
 def _safe_name(value: str) -> str:

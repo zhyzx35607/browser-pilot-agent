@@ -60,6 +60,26 @@ class ExtractionSummary:
 
 
 @dataclass
+class DownloadSummary:
+    """A completed download and its local output location."""
+
+    filename: str
+    path: str
+    bytes: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "filename": self.filename,
+            "path": self.path,
+            "bytes": self.bytes,
+            "status": "completed",
+        }
+
+    def __getitem__(self, key: str) -> Any:
+        return self.to_dict()[key]
+
+
+@dataclass
 class StepSummary:
     """The normalized result of one recipe step."""
 
@@ -145,9 +165,9 @@ class FailureSummary:
 class RunSummary:
     """Detailed, serializable summary of one Browser Pilot recipe run.
 
-    References intentionally remain exactly as supplied by the runner or
-    persisted record.  In particular, archived names such as ``failure.png``
-    are not rewritten as paths to a different directory.
+    Most evidence references remain exactly as supplied by the runner or
+    persisted record. Archived download paths are resolved against the run
+    record directory so the local file can be located from history.
     """
 
     run_id: str = ""
@@ -159,6 +179,9 @@ class RunSummary:
     url: str = ""
     steps: list[StepSummary] = field(default_factory=list)
     extractions: list[ExtractionSummary] = field(default_factory=list)
+    downloads: list[DownloadSummary] = field(default_factory=list)
+    download_failure_count: int = 0
+    download_status: str = "none"
     artifacts: list[str] = field(default_factory=list)
     report: str | None = None
     screenshot: str | None = None
@@ -210,6 +233,9 @@ class RunSummary:
             "url": self.url,
             "steps": [step.to_dict() for step in self.steps],
             "extractions": [item.to_dict() for item in self.extractions],
+            "downloads": [item.to_dict() for item in self.downloads],
+            "download_failure_count": self.download_failure_count,
+            "download_status": self.download_status,
             "artifacts": list(self.artifacts),
             "report": self.report,
             "screenshot": self.screenshot,
@@ -286,8 +312,18 @@ def build_run_summary(
     if record_path is not None:
         record["run_record"] = str(record_path)
 
+    record_directory = (
+        Path(record_path).expanduser().parent
+        if record_path is not None
+        else Path(source_reference).expanduser().parent
+        if source_reference is not None
+        else None
+    )
     steps = _normalize_steps(record)
     extractions = _normalize_extractions(record, steps)
+    downloads, download_failure_count, download_status = _normalize_downloads(
+        record, record_directory
+    )
     artifacts = _references(record.get("artifacts"))
 
     failure = _normalize_failure(record, steps, artifacts)
@@ -307,6 +343,9 @@ def build_run_summary(
         url=_text(_first_value(record, "url", "page_url")),
         steps=steps,
         extractions=extractions,
+        downloads=downloads,
+        download_failure_count=download_failure_count,
+        download_status=download_status,
         artifacts=artifacts,
         report=_reference_or_none(_first_value(record, "report", "report_path")),
         screenshot=_reference_or_none(
@@ -608,6 +647,77 @@ def _normalize_extractions(
     return output
 
 
+def _normalize_downloads(
+    record: Mapping[str, Any], record_directory: Path | None
+) -> tuple[list[DownloadSummary], int, str]:
+    raw_downloads = record.get("downloads")
+    if isinstance(raw_downloads, Sequence) and not isinstance(
+        raw_downloads, (str, bytes, bytearray)
+    ):
+        download_items = raw_downloads
+    else:
+        download_items = []
+
+    downloads: list[DownloadSummary] = []
+    for item in download_items:
+        if not isinstance(item, Mapping):
+            continue
+        item_status = _text(item.get("status")).casefold()
+        if item_status in {"failed", "failure", "error", "aborted"}:
+            continue
+        raw_path = _first_value(item, "path", "saved_path", "file")
+        if not isinstance(raw_path, (str, Path)) or not str(raw_path).strip():
+            continue
+        path = Path(raw_path).expanduser()
+        if not path.is_absolute():
+            path = (record_directory / path) if record_directory is not None else path
+        absolute_path = path.resolve()
+        filename = _text(_first_value(item, "filename", "name")) or absolute_path.name
+        downloads.append(
+            DownloadSummary(
+                filename=filename,
+                path=str(absolute_path),
+                bytes=max(_integer(_first_value(item, "bytes", "size_bytes"), 0), 0),
+            )
+        )
+
+    raw_failures = record.get("download_failures")
+    if isinstance(raw_failures, Sequence) and not isinstance(
+        raw_failures, (str, bytes, bytearray)
+    ):
+        listed_failure_count = len(raw_failures)
+    elif raw_failures is None:
+        listed_failure_count = 0
+    else:
+        listed_failure_count = 1
+    explicit_status = _text(record.get("download_status")).casefold()
+    failure_count = max(
+        listed_failure_count,
+        _integer(record.get("download_failure_count"), 0),
+        0,
+    )
+    if failure_count == 0 and explicit_status in {"partial", "failed"}:
+        failure_count = 1
+
+    derived_status = "none"
+    if downloads and failure_count:
+        derived_status = "partial"
+    elif downloads:
+        derived_status = "completed"
+    elif failure_count:
+        derived_status = "failed"
+
+    known_statuses = {"none", "completed", "partial", "failed"}
+    status = (
+        derived_status
+        if derived_status != "none"
+        else explicit_status
+        if explicit_status in known_statuses
+        else "none"
+    )
+    return downloads, failure_count, status
+
+
 def _normalize_failure(
     record: Mapping[str, Any], steps: list[StepSummary], artifacts: list[str]
 ) -> FailureSummary | None:
@@ -892,6 +1002,19 @@ def _render_markdown(summary: RunSummary) -> str:
     else:
         lines.append("No extraction outputs.")
 
+    lines.extend(["", "## Downloads", ""])
+    lines.append(f"- Status: {_md(summary.download_status)}")
+    if summary.downloads:
+        for download in summary.downloads:
+            lines.append(
+                f"- `{_md(download.filename)}` ({download.bytes} bytes): "
+                f"`{_md(download.path)}`"
+            )
+    else:
+        lines.append("No completed downloads.")
+    if summary.download_failure_count:
+        lines.append(f"- Failed downloads: {summary.download_failure_count}")
+
     lines.extend(["", "## Steps", ""])
     if summary.steps:
         for step in summary.steps:
@@ -946,6 +1069,7 @@ format_run_summary = render_run_summary
 
 
 __all__ = [
+    "DownloadSummary",
     "ExtractionSummary",
     "FailureSummary",
     "RunSummary",
