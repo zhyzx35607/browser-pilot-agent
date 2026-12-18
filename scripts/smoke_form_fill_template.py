@@ -19,9 +19,11 @@ from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from browser_pilot.form_templates.mapping import fill_fields, preview_fields
 
-ROOT = Path(__file__).resolve().parents[1]
 FIXTURE_ROOT = ROOT / "examples" / "form_template_smoke"
 TEMPLATE_NAME = "中文表单"
 UPDATED_NAME = "更新后的姓名"
