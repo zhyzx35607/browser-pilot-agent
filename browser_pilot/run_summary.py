@@ -925,7 +925,24 @@ def _render_markdown(summary: RunSummary) -> str:
         if failure.screenshot:
             lines.append(f"- Failure screenshot: `{_md(failure.screenshot)}`")
         if failure.rerun_command:
-            lines.append(f"- Rerun command: `{_md(failure.rerun_command)}`")
+            lines.extend(
+                [
+                    "",
+                    "### 修正后手动重新运行",
+                    "",
+                    "请先修正配方并检查已完成步骤的影响。以下命令会从第一步执行整个配方，"
+                    "可能重复提交表单、下载文件或执行其他操作。请在检查后手动执行命令。",
+                    "",
+                ]
+            )
+            if "REPLACE_ME" in failure.rerun_command:
+                lines.extend(
+                    [
+                        "以下命令中的敏感值已使用 `REPLACE_ME` 隐藏，请在执行前替换为实际值。",
+                        "",
+                    ]
+                )
+            lines.extend(["```sh", failure.rerun_command, "```"])
 
     lines.extend(["", "## Run Artifacts", ""])
     if summary.report:

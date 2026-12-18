@@ -524,6 +524,8 @@ def run_recipe(
                             storage_state_file,
                             profile,
                             params,
+                            review=review,
+                            page_change_report_dir=page_change_report_dir,
                         )
                         suggested_rerun, redacted_params = _redact_rerun_command(
                             suggested_rerun
@@ -748,6 +750,9 @@ def _write_run_record(
         else:
             stored_step.pop("screenshot", None)
         stored_steps.append(stored_step)
+
+    if rerun_command is not None:
+        rerun_command, _ = _redact_rerun_command(rerun_command)
 
     record = {
         "run_id": run_id,
@@ -1266,43 +1271,48 @@ def _redact_rerun_command(command: str) -> tuple[str, bool]:
     try:
         arguments = shlex.split(command)
     except ValueError:
-        return "browser-pilot recipe replay <请手动检查原命令>", True
+        return "browser-pilot recipe replay REPLACE_ME", True
 
+    redact_options = {
+        "--u": _redact_url,
+        "--ur": _redact_url,
+        "--url": _redact_url,
+        "--par": _redact_param_argument,
+        "--para": _redact_param_argument,
+        "--param": _redact_param_argument,
+    }
     redacted = False
     index = 0
     while index < len(arguments):
-        if arguments[index] == "--url" and index + 1 < len(arguments):
-            arguments[index + 1], was_redacted = _redact_url(arguments[index + 1])
-            redacted = redacted or was_redacted
-            index += 2
-            continue
-        if arguments[index].startswith("--url="):
-            url = arguments[index][len("--url="):]
-            redacted_url, was_redacted = _redact_url(url)
-            arguments[index] = "--url=" + redacted_url
-            redacted = redacted or was_redacted
+        if arguments[index] == "--":
+            break
+        option, separator, value = arguments[index].partition("=")
+        redact_value = redact_options.get(option)
+        if redact_value is None:
             index += 1
             continue
-        if arguments[index] == "--param" and index + 1 < len(arguments):
-            arguments[index + 1], was_redacted = _redact_param_argument(
-                arguments[index + 1]
-            )
-            redacted = redacted or was_redacted
-            index += 2
-            continue
-        if arguments[index].startswith("--param="):
-            parameter = arguments[index][len("--param="):]
-            redacted_parameter, was_redacted = _redact_param_argument(parameter)
-            arguments[index] = "--param=" + redacted_parameter
-            redacted = redacted or was_redacted
+        if separator:
+            redacted_value, was_redacted = redact_value(value)
+            arguments[index] = option + "=" + redacted_value
+        elif index + 1 < len(arguments):
+            index += 1
+            arguments[index], was_redacted = redact_value(arguments[index])
+        else:
+            break
+        redacted = redacted or was_redacted
         index += 1
     return shlex.join(arguments), redacted
 
 
 def _redact_param_argument(argument: str) -> tuple[str, bool]:
-    name, separator, _ = argument.partition("=")
-    if separator and _is_sensitive_name(name):
+    name, separator, value = argument.partition("=")
+    if not separator:
+        return argument, False
+    if _is_sensitive_name(unquote_plus(name)):
         return f"{name}=REPLACE_ME", True
+    redacted_value, redacted = _redact_url(value)
+    if redacted:
+        return f"{name}={redacted_value}", True
     return argument, False
 
 
@@ -1343,7 +1353,7 @@ def _redact_url_parameters(value: str) -> tuple[str, bool]:
 def _is_sensitive_name(name: str) -> bool:
     return bool(
         re.search(
-            r"password|passwd|secret|token|(?:api|access|client|private|public)?[_-]?key|"
+            r"password|passwd|pwd|passphrase|密码|secret|token|(?:api|access|client|private|public)?[_-]?key|"
             r"auth|credential|cookie|session|signature|sig|jwt|bearer|oauth|code",
             name,
             re.IGNORECASE,
@@ -1373,6 +1383,9 @@ def _suggest_rerun_command(
     storage_state_file: str | Path | None,
     profile: str | Path | None,
     params: dict[str, Any] | None,
+    *,
+    review: bool = False,
+    page_change_report_dir: str | Path | None = None,
 ) -> str:
     command = ["browser-pilot", "recipe", "replay", str(recipe_path), "--out", str(out)]
     if url is not None:
@@ -1389,6 +1402,10 @@ def _suggest_rerun_command(
         command.extend(["--export", str(output_file)])
     if headed:
         command.append("--headed")
+    if review:
+        command.append("--review")
+    if page_change_report_dir is not None:
+        command.extend(["--page-change-report-dir", str(page_change_report_dir)])
     return shlex.join(command)
 
 

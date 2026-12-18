@@ -175,7 +175,7 @@ def main() -> int:
         prefix="browser pilot recipe rerun ", dir=temp_root
     ) as temporary:
         workspace = Path(temporary).resolve()
-        recipe_path = workspace / "recipe with spaces.yaml"
+        recipe_path = workspace / "recipe's $draft with spaces.yaml"
         output_dir = workspace / "failed run output"
         write_recipe(recipe_path)
         environment = prepare_environment(workspace / "bin")
@@ -246,7 +246,7 @@ def main() -> int:
 </tbody></table></main></html>"""
             )
             rerun = subprocess.run(
-                command_arguments,
+                ["sh", "-c", command_text],
                 cwd=ROOT,
                 env=environment,
                 capture_output=True,

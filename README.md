@@ -82,12 +82,13 @@ uv run browser-pilot recipe history open "$RUN_ID" --profile "$PROFILE"
 
 ### 冒烟验证
 
-以下命令分别验证提取恢复流程、CI 风格的本地提取流程，以及运行摘要/历史查看入口。它们都需要已同步的依赖和可启动的 Chromium；默认把临时产物写入 `$TMPDIR`，不会访问外部站点：
+以下命令通过本地网页验证提取恢复、运行摘要与历史查看，以及失败后复制命令重跑。运行前需要同步依赖并准备可启动的 Chromium，临时产物默认写入 `$TMPDIR`。
 
 ```sh
 bash scripts/smoke_extract_recovery.sh
 uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 uv run python scripts/smoke_recipe_run_artifacts.py
+uv run python scripts/smoke_recipe_failure_rerun.py
 ```
 
 其中 `smoke_recipe_run_artifacts.py` 会用真实 Chromium 回放本地配方，并检查 `history list`、`history show --json` 和 `history open` 是否能找到同一份运行报告。更完整的开发与 Ubuntu 验证清单见[开发与验证](#开发与验证)。
@@ -96,11 +97,11 @@ uv run python scripts/smoke_recipe_run_artifacts.py
 
 ### 前置条件
 
-项目需要 Python 3.10 或更新版本。可直接用 `uv` 安装并管理 Python；Playwright Chromium 默认安装在当前用户的缓存目录，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 指定位置。Ubuntu 上运行完整 CI 烟测还需要 PDF 文本检查、虚拟显示和桌面交互工具。
+项目需要 Python 3.10 或更新版本。可直接用 `uv` 安装并管理 Python；Playwright Chromium 默认安装在当前用户的缓存目录，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 指定位置。Ubuntu 上运行完整 Linux 烟测还需要 PDF 文本检查、虚拟显示和桌面交互工具。
 
 ### Ubuntu 冷机器准备
 
-下面的步骤准备与 CI 相同的 Python 3.12、项目依赖和 Chromium。`poppler-utils`、`xdotool` 和 `xvfb` 用于完整 Linux 烟测。
+下面的步骤准备 Python 3.12、项目依赖和 Chromium。`poppler-utils`、`xdotool` 和 `xvfb` 用于完整 Linux 烟测。
 
 ```sh
 sudo apt-get update
@@ -153,7 +154,7 @@ test -s "${TMPDIR:-/tmp}/products.png"
 
 也可用本地文章站点检查正式 CLI。Python 烟测脚本只使用当前已安装的项目环境，启动临时 HTTP 示例站，并通过真实 Chromium 提取文章标题、正文及来源网址；它不会访问外部站点，也不会同步依赖或安装浏览器。需要同步项目依赖时，请使用上面的 `bash scripts/smoke_extract_recovery.sh`。
 
-以下命令可单独运行该 CI 烟测，并同时核验配方回放与 `extract`：
+以下命令可单独运行该提取恢复烟测，并同时核验配方回放与 `extract`：
 
 ```sh
 uv run --no-sync python scripts/smoke_extract_ci_recovery.py
@@ -177,7 +178,8 @@ uv run python scripts/smoke_ci_recipe_recovery.py
 
 - 先记录命令退出码和 stderr，再根据输出中的路径查看现场产物；不要只重复执行失败命令。
 - 配方回放失败时，查看 `failure.report.md` 和 `failure.png`，确认失败步骤、已完成步骤以及页面当时的状态。截图可能包含登录信息或表单数据，分享前请检查并遮盖敏感内容。
-- Browser Pilot 不会自动重放已完成步骤。重新运行前先确认先前的点击或提交是否已经生效，避免重复提交。
+- 手动执行重跑命令会从第一步重新执行整个配方。重新运行前先确认先前的点击、提交或下载是否已经生效，避免重复操作。
+- 终端和失败报告中的脱敏命令可在修复后手动复制执行。若包含 `REPLACE_ME`，请先填回本次运行需要的实际值。
 - 修正 YAML 后先校验，再手动重放；下面的命令演示如何保留提取烟测产物：
 
 ```sh
@@ -190,7 +192,7 @@ SMOKE_EXTRACT_RECOVERY_OUT_DIR="$PWD/results/extract-recovery" \
   bash scripts/smoke_extract_recovery.sh
 ```
 
-完整的过期配方失败现场示例见[配方与其他命令](#配方与其他命令)。
+完整的过期配方失败现场与复制重跑示例见[配方失败后复制命令重跑](#配方失败后复制命令重跑)。
 
 一键验证表单字段地图会打开本地示例表单，通过真实 CLI 扫描字段，并在真实 Chromium 中点击字段地图定位长页面中的控件。
 
@@ -1173,7 +1175,11 @@ uv run browser-pilot recipe replay recipes/products.yaml \
   --out results/products-run
 ```
 
-执行失败时，终端会显示配方名称、步骤序号、操作目标、原始错误，以及本地现场报告和截图路径；如果有可重放命令，也会显示一条脱敏建议。该命令只供手动复制执行，不会自动重跑，也不是断点续跑：再次执行会从第一步开始，可能重复提交表单、下载文件或执行其他操作。运行前请先检查已完成步骤及其副作用是否已经生效。
+### 配方失败后复制命令重跑
+
+执行失败时，终端会显示配方名称、步骤序号、操作目标、原始错误，以及本地现场报告和截图路径。可用的重跑命令会出现在 stderr 中“可手动执行以下脱敏命令重试（不会自动执行）”的下一行，并写入 `failure.report.md`。请在修复失败原因并确认已完成操作的状态后，回到原工作目录手动执行。重跑会从第一步执行整个配方，可能重复提交表单、下载文件或执行其他操作。
+
+建议命令会保留原始配方入口及选项，并为包含空格的路径和参数添加 shell 引号。敏感的 `--param` 值、网址中的账号密码，以及敏感查询参数或片段参数的值会使用 `REPLACE_ME` 占位。复制命令后，请将每处占位符替换为本次运行需要的实际值，并保留参数结构和引号。若当前 shell 尚未激活项目虚拟环境，请在命令开头的 `browser-pilot` 前加上 `uv run`。
 
 可从仓库根目录运行下面的离线示例，观察过期断言如何失败，再修正本地配方并复制 CLI 给出的命令重跑。页面使用本地 `file://` 地址，无需启动 HTTP 服务；工作副本和产物均放在临时目录，不会改动仓库中的示例文件：
 
@@ -1208,15 +1214,18 @@ cp "$DEMO/corrected.yaml" "$DEMO/request.yaml"
 uv run browser-pilot recipe validate "$DEMO/request.yaml"
 ```
 
-然后复制失败输出中“可手动执行以下脱敏命令重试（不会自动执行）”下方的命令并运行；若当前 shell 没有激活项目虚拟环境，请在复制的 `browser-pilot` 命令前加 `uv run`。建议命令保留原配方路径、`--url` 和 `--out` 参数，因此会从第一步重放刚修正的配方。修正版预期以状态码 `0` 完成，成功报告位于 `$OUT/report.md`。
+然后复制失败输出中“可手动执行以下脱敏命令重试（不会自动执行）”下方的命令并运行。建议命令保留原配方路径、`--url` 和 `--out` 参数，因此会从第一步重放刚修正的配方。修正版预期以状态码 `0` 完成，成功报告位于 `$OUT/report.md`。
 
-也可以运行自动检查，让程序启动本地示例站点，并通过真实 Chromium 验证失败现场和修正后的页面结果：
+也可以通过以下自动检查，用本地 HTTP 示例站点和真实 Chromium 验证失败恢复流程。
 
 ```sh
 uv run python scripts/smoke_recipe_failure_scene.py
+uv run python scripts/smoke_recipe_failure_rerun.py
 ```
 
-检查产物保存在临时目录，退出后会自动清理；手动运行上面的命令则保留产物，方便查看报告和截图。
+`smoke_recipe_failure_scene.py` 检查仓库内的过期配方与修正版。`smoke_recipe_failure_rerun.py` 先让配方在等待缺失的 `#items` 表格时失败，再从 stderr 读取建议命令，更新本地页面并执行该命令，最后核对 `items.csv` 内容和 `report.md`。脚本使用包含空格的临时路径，同时检查命令引用是否可用。
+
+两个脚本的检查产物均在退出后自动清理。手动运行上面的过期配方示例会保留产物，方便查看报告和截图。
 
 ### 查看最近运行记录
 
@@ -1543,6 +1552,7 @@ uv run python scripts/smoke_recipe_replay.py
 uv run python scripts/smoke_page_change_report.py
 uv run python scripts/smoke_recipe_form_fill.py
 uv run python scripts/smoke_recipe_failure_scene.py
+uv run python scripts/smoke_recipe_failure_rerun.py
 xvfb-run -a uv run python scripts/smoke_saved_sessions.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_screenshot_gallery.py
