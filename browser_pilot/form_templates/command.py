@@ -17,7 +17,7 @@ from .store import FormTemplateStore
 def with_values(
     fields: list[dict[str, Any]], assignments: list[str] | None
 ) -> list[dict[str, Any]]:
-    """Return copied fields with validated ``key=value`` overrides applied."""
+    """Copy fields and enable those explicitly assigned with ``key=value``."""
     updated = [dict(field) for field in fields]
     assigned: set[int] = set()
     for assignment in assignments or []:
@@ -61,6 +61,7 @@ def with_values(
             ):
                 raise ValueError(f"多选字段的值必须是 JSON 文本数组：{key}")
         field["value"] = value
+        field["skip"] = False
     return updated
 
 
@@ -76,6 +77,9 @@ def create_template(args: Any, store: FormTemplateStore) -> dict[str, Any]:
             fields = collect_fields(page)
             if not fields:
                 raise ValueError("网页上没有可保存的受支持表单字段")
+            if args.set:
+                for field in fields:
+                    field["skip"] = True
             fields = with_values(fields, args.set)
             return store.create(args.name, page.url, fields)
         finally:

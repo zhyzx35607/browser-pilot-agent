@@ -181,7 +181,7 @@ def _plan_fields(page: Page, fields: list[dict[str, Any]]) -> list[dict[str, Any
             "frame_index": -1,
         }
         if template.get("skip"):
-            result.update(message="该字段已标记为跳过。")
+            result.update(status="skipped", message="该字段已标记为跳过。")
             plans.append(plan)
             continue
 

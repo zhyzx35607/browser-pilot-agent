@@ -273,10 +273,10 @@ uv run python scripts/smoke_annotated_capture.py
 uv run --extra dev pytest -q tests/test_form_fill_cli.py
 ```
 
-一键验收本地表单模板：测试会启动示例页面，通过真实 Chromium 创建模板、预览和填入字段，并检查执行结果：
+一键验收本地表单模板。脚本会启动示例页面，通过真实 Chromium 创建模板、预览和填入字段，并检查执行结果。
 
 ```sh
-uv run --extra dev pytest -q tests/test_form_templates_e2e.py
+python scripts/smoke_form_fill_template.py
 ```
 
 ## 生成表单字段地图并定位控件
@@ -1438,7 +1438,7 @@ uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
 
 ## 保存并复用网页填表模板
 
-经常填写同一张申请表时，可以把团队、项目说明等常用值保存为模板，每次只改姓名和邮箱。与 `form-fill-batch --execute` 不同，`form-template` **只填入，不自动提交**，批量执行时也一样。
+经常填写同一张申请表时，可以把团队、项目说明等常用值保存为模板，每次只改姓名和邮箱。下面按创建、列出、预览和执行的顺序演示命令。与 `form-fill-batch --execute` 不同，`form-template` **只填入，不自动提交**，批量执行时也一样。
 
 先在仓库根目录启动本地示例网页：
 
@@ -1446,9 +1446,11 @@ uv run browser-pilot form-fill-batch http://127.0.0.1:8765/ \
 python3 -m http.server 8765 --bind 127.0.0.1 --directory examples/form_map
 ```
 
-### 创建和管理模板
+### 创建模板
 
-在另一个终端执行以下命令，后续示例沿用同一终端的变量。各子命令用相同的 `--profile` 目录复用模板和浏览器配置。`create` 扫描网页并保存模板，可重复传入 `--set 键=值`。键可用字段标签、`name` 属性或 CSS 选择器，本例使用 `name`：
+在另一个终端执行以下命令，后续示例沿用同一终端的变量。各子命令用相同的 `--profile` 目录复用模板和浏览器配置。
+
+`create` 会扫描网页并保存模板。创建时可重复传入 `--set 键=值`，仅选中显式指定的字段，其余字段跳过并保留网页现有值。省略 `--set` 时保存全部可扫描字段。键可用字段标签、`name` 属性或 CSS 选择器，本例使用 `name`。
 
 ```sh
 form_profile="results/form-template-profile"
@@ -1457,11 +1459,18 @@ uv run browser-pilot form-template create 项目申请 "$form_url" \
   --set "applicant=林晓雨" --set "email=lin@example.com" \
   --set "team=product" --set "notes=更新项目申请表" \
   --profile "$form_profile"
+```
+
+### 列出和维护模板
+
+使用 `list` 列出当前配置目录中的模板，使用 `show` 查看某个模板保存的网页地址、字段和值：
+
+```sh
 uv run browser-pilot form-template list --profile "$form_profile"
 uv run browser-pilot form-template show 项目申请 --profile "$form_profile"
 ```
 
-`edit` 保存修改，`copy` 创建独立副本，`delete` 在这里仅删除副本：
+在 `edit`、`preview` 和 `fill` 中，`--set` 会覆盖并启用指定字段，其余字段保留原有选择状态。`edit` 保存修改，`copy` 创建独立副本，`delete` 在这里仅删除副本。
 
 ```sh
 uv run browser-pilot form-template edit 项目申请 \
@@ -1470,18 +1479,27 @@ uv run browser-pilot form-template copy 项目申请 项目申请副本 --profil
 uv run browser-pilot form-template delete 项目申请副本 --profile "$form_profile"
 ```
 
-### 预览和批量填入
+### 预览模板
 
-`preview` 对照真实网页预览字段，不写入控件；`fill` 才实际填入。两者均可用 `--url` 指定目标网址，或用 `--set` 临时覆盖单个值，不修改原模板。例如，把申请人临时改为周明：
+`preview` 对照真实网页显示字段匹配和待填值，不写入控件。可以用 `--url` 临时指定目标网址，用 `--set` 临时覆盖字段值，预览不会修改原模板。下面把申请人临时改为周明，并把预览结果保存为 JSON：
 
 ```sh
 uv run browser-pilot form-template preview 项目申请 \
-  --set "applicant=周明" --profile "$form_profile"
-uv run browser-pilot form-template fill 项目申请 \
-  --set "applicant=周明" --profile "$form_profile"
+  --url "$form_url" --set "applicant=周明" \
+  --out results/form-template-preview --profile "$form_profile"
 ```
 
-使用 `fill --csv` 时，每行在新的浏览器上下文中重新打开目标页，共用指定的配置目录。下面两条记录只覆盖姓名和邮箱，团队和项目说明仍取模板默认值：
+### 执行填入
+
+`fill` 才会把模板值写入网页控件，但仍不会提交表单。单条填写可以用 `--set` 临时覆盖字段；`--out` 会保存逐条截图和 JSON 报告：
+
+```sh
+uv run browser-pilot form-template fill 项目申请 \
+  --url "$form_url" --set "applicant=周明" \
+  --out results/project-request --profile "$form_profile"
+```
+
+使用 `fill --csv` 时，所有行复用同一浏览器上下文，每行重新打开目标页，并共用指定的配置目录。下面两条记录只覆盖姓名和邮箱，团队和项目说明仍取模板默认值。
 
 ```sh
 printf '%s\n' 'applicant,email' '林晓雨,lin@example.com' '周明,zhou@example.com' \
@@ -1492,6 +1510,14 @@ uv run browser-pilot form-template fill 项目申请 \
 ```
 
 如果网页上缺少某个字段，程序会跳过该字段并继续填写其他字段。打开 `results/project-requests` 中的逐条截图和 JSON 结果，核对填入、跳过或失败的字段。省略 `--out` 时，结果保存在 `results/form-templates`。
+
+### 一键冒烟
+
+在依赖和 Playwright Chromium 已准备好的环境中运行以下命令。脚本会启动本地示例页面，验收模板创建、列出、预览、选定字段填入及结果报告，并确认未选字段保持原值、没有自动提交。
+
+```sh
+python scripts/smoke_form_fill_template.py
+```
 
 ### 在网页中预览和填入
 

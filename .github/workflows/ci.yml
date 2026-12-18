@@ -30,6 +30,7 @@ jobs:
           uv run python scripts/smoke_recipe_replay.py
           uv run python scripts/smoke_page_change_report.py
           uv run python scripts/smoke_recipe_form_fill.py
+          uv run python scripts/smoke_form_fill_template.py
           uv run python scripts/smoke_recipe_upload_delivery.py
           uv run python scripts/smoke_recipe_failure_scene.py
           xvfb-run -a uv run python scripts/smoke_saved_sessions.py

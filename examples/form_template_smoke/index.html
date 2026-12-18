@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>填表模板测试页面</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { max-width: 38rem; margin: 2rem auto; font: 16px/1.5 system-ui, sans-serif; }
+    form { display: grid; gap: 1rem; }
+    label { display: grid; gap: .25rem; }
+    input, textarea { box-sizing: border-box; font: inherit; padding: .45rem; }
+    .check { display: flex; grid-template-columns: none; align-items: center; gap: .5rem; }
+  </style>
+</head>
+<body>
+  <h1>填表模板测试页面</h1>
+  <form id="profile-form" action="/submit" method="post">
+    <label for="full-name">姓名
+      <input id="full-name" name="full_name" value="原始姓名">
+    </label>
+    <label for="email">邮箱
+      <input id="email" name="email" type="email" value="keep@example.test">
+    </label>
+    <label for="notes">备注
+      <textarea id="notes" name="notes">保持不变</textarea>
+    </label>
+    <label class="check" for="updates">
+      <input id="updates" name="updates" type="checkbox" checked>
+      接收通知
+    </label>
+    <button type="submit">提交</button>
+  </form>
+  <script>
+    const controls = [...document.querySelectorAll('#profile-form input, #profile-form textarea')];
+    const target = new URLSearchParams(location.search).get('target') === '1';
+    const valueOf = element => element.type === 'checkbox' ? element.checked : element.value;
+    const snapshot = () => Object.fromEntries(controls.map(element => [element.name, valueOf(element)]));
+    const report = (kind, details = {}) => {
+      fetch('/events', {
+        method: 'POST',
+        keepalive: true,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({kind, target, values: snapshot(), ...details})
+      }).catch(() => undefined);
+    };
+
+    const originalConsoleError = console.error.bind(console);
+    console.error = (...args) => {
+      report('console.error', {message: args.map(String).join(' ')});
+      originalConsoleError(...args);
+    };
+    window.addEventListener('error', event => report('pageerror', {message: event.message}));
+    window.addEventListener('unhandledrejection', event => report('pageerror', {message: String(event.reason)}));
+
+    if (target) {
+      const targetValues = {
+        full_name: '目标页姓名',
+        email: 'target@example.test',
+        notes: '目标页备注保持不变',
+        updates: false
+      };
+      controls.forEach(element => {
+        if (element.type === 'checkbox') element.checked = targetValues[element.name];
+        else element.value = targetValues[element.name];
+      });
+    }
+
+    controls.forEach(element => {
+      element.addEventListener('input', () => report('input', {field: element.name}));
+      element.addEventListener('change', () => report('change', {field: element.name}));
+    });
+    document.getElementById('profile-form').addEventListener('submit', event => {
+      event.preventDefault();
+      report('submit');
+    });
+    window.addEventListener('pagehide', () => report('snapshot'));
+    report('ready');
+  </script>
+</body>
+</html>
