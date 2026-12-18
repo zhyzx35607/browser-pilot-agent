@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, sync_playwright
+from playwright.sync_api import (
+    Error as PlaywrightError,
+    Page,
+    TimeoutError as PlaywrightTimeoutError,
+    sync_playwright,
+)
 
 from .browser_session import browser_profile_path
 from .download_collector.command import unique_filename
@@ -47,6 +52,7 @@ def load_recipe(path: str | Path) -> dict[str, Any]:
         if action not in {
             "navigate",
             "fill",
+            "upload",
             "select",
             "click",
             "wait-for",
@@ -85,6 +91,22 @@ def _validate_recipe_step(action: str, config: dict[str, Any], index: int) -> No
             isinstance(value, (str, int, float)) for value in config["value"]
         ):
             raise RecipeError(f"第 {index} 步 select 的 'value' 列表只能包含标量")
+    elif action == "upload":
+        _recipe_target(config, index, action)
+        files = config.get("files")
+        if isinstance(files, str):
+            valid_files = bool(files)
+        elif isinstance(files, list):
+            valid_files = bool(files) and all(
+                isinstance(path, str) and bool(path) for path in files
+            )
+        else:
+            valid_files = False
+        if not valid_files:
+            raise RecipeError(
+                f"第 {index} 步 upload 的 'files' 必须是非空路径字符串或非空字符串列表"
+            )
+        _nonnegative_int(config.get("timeout", 30_000), "timeout", index)
     elif action in {"click", "wait-for"}:
         _recipe_required(config, "selector", index, action)
         _nonnegative_int(config.get("timeout", 30_000), "timeout", index)
@@ -385,6 +407,88 @@ def run_recipe(
                             )
                             step_reports.append(
                                 f"{index}. Filled {_target_description(target_kind, target)}"
+                            )
+                        elif action == "upload":
+                            target_kind, target = _recipe_target(config, index, action)
+                            files = config["files"]
+                            file_names = [files] if isinstance(files, str) else files
+                            recipe_dir = recipe_file.resolve().parent
+                            file_paths = [
+                                candidate.resolve()
+                                if (candidate := Path(file_name).expanduser()).is_absolute()
+                                else (recipe_dir / candidate).resolve()
+                                for file_name in file_names
+                            ]
+                            for file_path in file_paths:
+                                if not file_path.is_file():
+                                    raise RecipeError(
+                                        f"第 {index} 步 upload 的文件不存在或不是普通文件：{file_path}；"
+                                        "请检查 files 中的路径；相对路径以配方目录为基准，"
+                                        "不能指定目录或通配符。"
+                                    )
+                            locator = (
+                                page.get_by_label(target, exact=True)
+                                if target_kind == "label"
+                                else page.locator(target)
+                            )
+                            description = _target_description(target_kind, target)
+                            control_count = locator.count()
+                            if control_count == 0:
+                                try:
+                                    locator.first.wait_for(
+                                        state="attached",
+                                        timeout=int(config.get("timeout", 30_000)),
+                                    )
+                                except PlaywrightTimeoutError as exc:
+                                    raise RecipeError(
+                                        f"第 {index} 步 upload 未找到文件控件 {description}；"
+                                        "请检查 label/selector 是否正确，"
+                                        "必要时先用 wait-for 等待控件出现。"
+                                    ) from exc
+                                control_count = locator.count()
+                            if control_count != 1:
+                                raise RecipeError(
+                                    f"第 {index} 步 upload 的目标 {description} "
+                                    f"匹配 {control_count} 个元素，不是可用的唯一文件控件；"
+                                    "请调整 label/selector，使其只匹配一个 "
+                                    '<input type="file">。'
+                                )
+                            is_file_input = locator.evaluate(
+                                "element => element instanceof HTMLInputElement "
+                                "&& element.type === 'file'"
+                            )
+                            if not is_file_input:
+                                raise RecipeError(
+                                    f"第 {index} 步 upload 的目标 {description} "
+                                    "不是可用的唯一文件控件；请将 label/selector "
+                                    '定位到 <input type="file">。'
+                                )
+                            allows_multiple = locator.evaluate("element => element.multiple")
+                            if len(file_paths) > 1 and not allows_multiple:
+                                raise RecipeError(
+                                    f"第 {index} 步 upload 的目标 {description} "
+                                    "不支持多个文件；请使用带 multiple 属性的 "
+                                    '<input type="file">。'
+                                )
+                            try:
+                                locator.set_input_files(
+                                    [str(file_path) for file_path in file_paths],
+                                    timeout=int(config.get("timeout", 30_000)),
+                                )
+                            except PlaywrightTimeoutError as exc:
+                                raise RecipeError(
+                                    f"第 {index} 步 upload 未找到文件控件 {description}；"
+                                    "请检查 label/selector 是否正确，"
+                                    "必要时先用 wait-for 等待控件出现。"
+                                ) from exc
+                            except PlaywrightError as exc:
+                                raise RecipeError(
+                                    f"第 {index} 步 upload 的目标 {description} "
+                                    '不是可用的 <input type="file">；请检查目标和文件权限。'
+                                ) from exc
+                            step_reports.append(
+                                f"{index}. Delivered {len(file_paths)} file(s) to "
+                                f"{description}; website receipt not confirmed"
                             )
                         elif action == "select":
                             target_kind, target = _recipe_target(config, index, action)
@@ -1326,6 +1430,7 @@ def _failure_action_label(action: str) -> str:
     return {
         "navigate": "导航",
         "fill": "填写",
+        "upload": "上传文件",
         "select": "选择",
         "click": "点击",
         "wait-for": "等待",
@@ -1342,6 +1447,15 @@ def _failure_step_description(action: str, step: str) -> str:
         return detail.replace("Navigated to ", "已导航至 ", 1)
     if action == "fill":
         return detail.replace("Filled ", "已填写元素 ", 1)
+    if action == "upload":
+        match = re.match(
+            r"(?:Delivered|Uploaded) (\d+) file\(s\) to (.+?)(?:; website receipt not confirmed)?$",
+            detail,
+        )
+        if match:
+            count, target = match.groups()
+            return f"已将 {count} 个文件交给文件控件 {target}；尚未确认网站接收"
+        return "文件已交给文件控件；尚未确认网站接收"
     if action == "select":
         _, separator, selector = detail.rpartition(" in ")
         return f"已在元素 {selector} 中选择选项" if separator else "已完成选项选择"
