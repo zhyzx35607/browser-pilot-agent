@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import pytest
 import yaml
 from playwright.sync_api import sync_playwright
 
@@ -89,6 +90,10 @@ def test_recipe_validate_rejects_invalid_upload_configuration(
         {"label": "附件", "selector": "#attachment", "files": "attachment.txt"},
         {"selector": "#attachment", "files": []},
         {"selector": "#attachment", "files": ["attachment.txt", 1]},
+        {"selector": "#attachment", "files": None},
+        {"selector": "#attachment", "files": ""},
+        {"selector": "#attachment", "files": [""]},
+        {"selector": "#attachment", "files": True},
     ]
 
     for index, upload_config in enumerate(invalid_upload_configs):
@@ -441,6 +446,7 @@ def test_recipe_replay_uploads_files_relative_to_recipe_directory(
     page_file.write_text(
         "<label for='attachments'>附件</label>"
         "<input id='attachments' type='file' multiple>"
+        "<label for='backup'>附件备份</label><input id='backup' type='file'>"
         "<p id='uploaded'></p>"
         "<script>document.querySelector('#attachments').addEventListener('change', (event) => {"
         "document.querySelector('#uploaded').textContent = "
@@ -464,6 +470,7 @@ def test_recipe_replay_uploads_files_relative_to_recipe_directory(
         encoding="utf-8",
     )
     output_dir = tmp_path / "run"
+    monkeypatch.chdir(tmp_path.parent)
 
     assert run_cli(
         monkeypatch,
@@ -475,12 +482,71 @@ def test_recipe_replay_uploads_files_relative_to_recipe_directory(
     ) == 0
 
     output = capsys.readouterr().out
-    assert "第 2 步（上传文件）：已向元素 label '附件' 上传 2 个文件" in output
+    assert (
+        "第 2 步（上传文件）：已将 2 个文件交给文件控件 label '附件'；尚未确认网站接收"
+        in output
+    )
     run_records = list((output_dir / "runs").glob("*/run.json"))
     assert len(run_records) == 1
     run_record = json.loads(run_records[0].read_text(encoding="utf-8"))
     assert run_record["steps"][1]["action"] == "upload"
     assert run_record["steps"][1]["status"] == "success"
+    assert run_record["steps"][1]["result"] == (
+        "Delivered 2 file(s) to label '附件'; website receipt not confirmed"
+    )
+
+
+@pytest.mark.parametrize(
+    ("upload_config", "expected_error", "suggestion"),
+    [
+        ({"selector": "#attachments", "files": "missing.txt"},
+         "文件不存在或不是普通文件", "相对路径以配方目录为基准"),
+        ({"selector": "#attachments", "files": "."},
+         "文件不存在或不是普通文件", "不能指定目录或通配符"),
+        ({"selector": "#attachments", "files": "*.txt"},
+         "文件不存在或不是普通文件", "不能指定目录或通配符"),
+        ({"selector": "#missing", "files": "first.txt"},
+         "未找到文件控件 #missing", "wait-for"),
+        ({"selector": "#text", "files": "first.txt"},
+         "不是可用的唯一文件控件", '<input type="file">'),
+        ({"selector": "input[type=file]", "files": "first.txt"},
+         "不是可用的唯一文件控件", "只匹配一个"),
+        ({"selector": "#single", "files": ["first.txt", "second.txt"]},
+         "不支持多个文件", "带 multiple 属性"),
+    ],
+)
+def test_recipe_upload_failures_offer_actionable_chinese_help(
+    tmp_path: Path, monkeypatch, capsys, upload_config, expected_error, suggestion
+) -> None:
+    page_file = tmp_path / "upload.html"
+    page_file.write_text(
+        "<input id='attachments' type='file' multiple>"
+        "<input id='single' type='file'><input id='text' type='text'>",
+        encoding="utf-8",
+    )
+    for filename in ("first.txt", "second.txt"):
+        (tmp_path / filename).write_text("synthetic attachment", encoding="utf-8")
+    recipe_path = tmp_path / "upload.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump({"steps": [
+            {"navigate": {"url": page_file.as_uri()}},
+            {"upload": {"timeout": 200, **upload_config}},
+        ]}),
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "run"
+
+    assert run_cli(
+        monkeypatch, "recipe", "replay", str(recipe_path), "--out", str(output_dir)
+    ) == 2
+
+    error = capsys.readouterr().err
+    assert expected_error in error
+    assert suggestion in error
+    record_path = next((output_dir / "runs").glob("*/run.json"))
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    assert record["steps"][1]["status"] == "failed"
+    assert record["steps"][1]["error"] in error
 
 
 def test_recipe_replay_help_explains_review_mode_in_chinese(

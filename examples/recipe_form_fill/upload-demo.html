@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>本地附件选择演练</title>
+    <style>
+      body { color: #172554; background: #f8fafc; font: 18px sans-serif; margin: 4rem auto; max-width: 48rem; padding: 0 1.5rem; }
+      main { background: white; border: 1px solid #cbd5e1; border-radius: 1rem; padding: 2rem; }
+      button { background: #1d4ed8; border: 0; border-radius: .5rem; color: white; cursor: pointer; margin-top: 1.25rem; padding: .75rem 1rem; }
+      #upload-status { color: #14532d; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>本地附件选择演练</h1>
+      <p>此静态页面只显示浏览器控件中选择的文件，不会发送或接收文件。</p>
+      <label for="attachments">选择一个或多个附件</label>
+      <input id="attachments" name="attachments" type="file" multiple>
+      <br>
+      <button id="check-selection" type="button">检查本地选择</button>
+      <p id="upload-status" role="status">尚未检查本地选择</p>
+    </main>
+    <script>
+      document.querySelector("#check-selection").addEventListener("click", () => {
+        const files = document.querySelector("#attachments").files;
+        const status = files.length
+          ? `已选择 ${files.length} 个附件：${Array.from(files, (file) => file.name).join("、")}`
+          : "未选择附件";
+        document.querySelector("#upload-status").textContent = status;
+      });
+    </script>
+  </body>
+</html>

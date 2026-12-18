@@ -1559,6 +1559,48 @@ uv run browser-pilot recipe replay examples/recipe_form_fill/form_fill.yaml \
 uv run python scripts/smoke_recipe_form_fill.py
 ```
 
+## 上传明确指定的本地附件
+
+配方可用 `upload` 将明确列出的文件交给页面上的文件控件。`label` 或 `selector` 必须唯一定位到 `<input type="file">`；一次指定多个文件时控件必须支持 `multiple`。文件名按配方文件所在目录解析相对路径，也可以写绝对路径；程序只检查并读取 `files` 中列出的普通文件，不搜索目录、不展开通配符。成功消息只表示浏览器已把所列文件交给控件，不代表网站已接收；如需上传给网站，配方还应执行页面提供的提交操作，并用页面断言核对结果。
+
+下面的配方可以复制到 `examples/recipe_form_fill/upload.yaml`，在本地页面选择两个测试附件，并由页面显示所选文件名：
+
+```yaml
+name: 指定附件演练
+steps:
+  - navigate:
+      url: "{{url}}"
+  - upload:
+      label: "选择一个或多个附件"
+      files:
+        - "synthetic-alpha.txt"
+        - "synthetic-beta.bin"
+  - click:
+      selector: "#check-selection"
+  - assert:
+      selector: "#upload-status"
+      text: "已选择 2 个附件"
+```
+
+若要在本地页面尝试，先在配方文件旁创建两个合成附件，再在一个终端启动静态页面：
+
+```sh
+printf 'synthetic attachment alpha\n' > examples/recipe_form_fill/synthetic-alpha.txt
+printf 'synthetic attachment beta\n' > examples/recipe_form_fill/synthetic-beta.bin
+python3 -m http.server 8765 --bind 127.0.0.1 \
+  --directory examples/recipe_form_fill
+```
+
+将上面配方保存为 `examples/recipe_form_fill/upload.yaml`，然后在另一个终端执行：
+
+```sh
+uv run browser-pilot recipe replay examples/recipe_form_fill/upload.yaml \
+  --url http://127.0.0.1:8765/upload-demo.html \
+  --out results/local-file-upload
+```
+
+此页面只演练控件选择，不会发送或接收文件。正式网站的接收结果须由其页面响应或其他可信确认方式单独验证。仓库中的真实 Chromium/HTTP multipart 接收端烟测可通过 `uv run python scripts/smoke_recipe_upload_delivery.py` 重现；它只使用临时目录内生成的合成附件，并验证接收文件名、数量和字节内容。
+
 ## 开发与验证
 
 ### 快速回归
