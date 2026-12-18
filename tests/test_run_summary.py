@@ -208,6 +208,73 @@ def test_serialized_extractions_keep_only_metric_fields_in_stats_and_counts() ->
     assert extraction.artifacts == ["orders.csv"]
 
 
+def test_download_summary_resolves_archived_paths_and_hides_failure_details(
+    tmp_path: Path,
+) -> None:
+    record_path = tmp_path / "runs" / "run-123" / "run.json"
+    record_path.parent.mkdir(parents=True)
+    (record_path.parent / "downloads").mkdir()
+    download_path = record_path.parent / "downloads" / "orders.csv"
+    download_path.write_text("id,name\n1,Tea\n", encoding="utf-8")
+    record_path.write_text(
+        json.dumps(
+            {
+                "status": "success",
+                "downloads": [
+                    {
+                        "filename": "orders.csv",
+                        "path": "downloads/orders.csv",
+                        "bytes": 14,
+                        "status": "completed",
+                    },
+                    {
+                        "filename": "private.csv",
+                        "path": "downloads/private.csv",
+                        "status": "failed",
+                        "error": "secret URL and token",
+                    },
+                ],
+                "download_failures": [
+                    {"filename": "private.csv", "error": "secret URL and token"}
+                ],
+                "download_status": "partial",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = build_run_summary(record_path)
+    serialized = summary.to_dict()
+    markdown = render_run_summary(summary)
+
+    assert summary.status == "success"
+    assert summary.download_status == "partial"
+    assert summary.download_failure_count == 1
+    assert summary.downloads[0].filename == "orders.csv"
+    assert summary.downloads[0].path == str(download_path.resolve())
+    assert summary.downloads[0].bytes == 14
+    assert len(summary.downloads) == 1
+    assert serialized["downloads"] == [
+        {
+            "filename": "orders.csv",
+            "path": str(download_path.resolve()),
+            "bytes": 14,
+            "status": "completed",
+        }
+    ]
+    assert "secret URL and token" not in json.dumps(serialized)
+    assert "secret URL and token" not in markdown
+    assert "Failed downloads: 1" in markdown
+
+
+def test_legacy_failed_download_status_implies_at_least_one_failure() -> None:
+    summary = build_run_summary({"status": "success", "download_status": "failed"})
+
+    assert summary.status == "success"
+    assert summary.download_status == "failed"
+    assert summary.download_failure_count == 1
+
+
 def test_markdown_json_and_file_rendering_preserve_chinese(tmp_path: Path) -> None:
     record = {
         "run_id": "中文-id",

@@ -2222,7 +2222,9 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             if args.json:
                 print(json.dumps(record, ensure_ascii=False, indent=2, default=str))
                 return 0
-            _print_run_history_detail(record, args.run_id)
+            _print_run_history_detail(
+                record, args.run_id, record_path=history.resolve(args.run_id)
+            )
             return 0
 
         if args.history_command == "open":
@@ -2486,6 +2488,8 @@ def _print_recipe_run_summary(result: dict[str, object]) -> None:
         skipped_text = f"（跳过 {skipped} 行）" if skipped is not None else ""
         print(f"- {name}：{extracted} 行{skipped_text}")
 
+    _print_download_summary(result)
+
     report = result.get("report")
     if report:
         print(f"执行报告：{report}")
@@ -2585,7 +2589,12 @@ def _print_page_change_report_locations(directory: str | Path) -> None:
     print(f"改动后截图：{report_dir / 'after.png'}")
 
 
-def _print_run_history_detail(record: dict[str, object], run_id: str) -> None:
+def _print_run_history_detail(
+    record: dict[str, object],
+    run_id: str,
+    *,
+    record_path: str | Path | None = None,
+) -> None:
     print(f"运行记录：{record.get('run_id') or run_id}")
     print(f"任务配方：{record.get('recipe', '')}")
     print(f"状态：{record.get('status', 'unknown')}")
@@ -2605,6 +2614,7 @@ def _print_run_history_detail(record: dict[str, object], run_id: str) -> None:
             detail = step.get("result") or step.get("error") or ""
             suffix = f"：{detail}" if detail else ""
             print(f"第 {number} 步（{_failure_action_label(str(action))}）：{status}{suffix}")
+    _print_download_summary(record, record_path=record_path)
     artifacts = record.get("artifacts")
     if isinstance(artifacts, list) and artifacts:
         print("产物：")
@@ -2613,6 +2623,31 @@ def _print_run_history_detail(record: dict[str, object], run_id: str) -> None:
     report = record.get("report")
     if report:
         print(f"执行报告：{report}")
+
+
+def _print_download_summary(
+    source: Mapping[str, object], *, record_path: str | Path | None = None
+) -> None:
+    from .run_summary import build_run_summary
+
+    summary = build_run_summary(source, record_path=record_path)
+    status_labels = {
+        "none": "无下载",
+        "completed": "已完成",
+        "partial": "部分完成",
+        "failed": "失败",
+    }
+    print(f"下载状态：{status_labels.get(summary.download_status, summary.download_status)}")
+    if summary.downloads:
+        for download in summary.downloads:
+            print(
+                f"下载文件：{download.filename}（{download.bytes} 字节），"
+                f"保存至 {download.path}"
+            )
+    else:
+        print("下载文件：无")
+    if summary.download_failure_count:
+        print(f"下载失败数：{summary.download_failure_count}")
 
 
 def _parse_recipe_params(values: list[str]) -> dict[str, str]:

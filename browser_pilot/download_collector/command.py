@@ -8,7 +8,7 @@ import re
 from email.message import Message
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, unquote_plus, urlparse, urlsplit, urlunsplit
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import BrowserContext, Page, sync_playwright
@@ -24,6 +24,12 @@ _FILE_EXTENSIONS = {
 _MANIFEST_FIELDS = (
     "status", "filename", "saved_path", "source_url", "source_page", "bytes", "error"
 )
+_URL_PATTERN = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s<>\"'`]+")
+_SENSITIVE_QUERY_KEYS = {
+    "accesskey", "apikey", "auth", "authorization", "clientassertion", "code",
+    "credential", "key", "jwt", "password", "passwd", "secret", "session",
+    "sig", "signature", "state", "token",
+}
 
 
 def run_downloads(
@@ -42,7 +48,10 @@ def run_downloads(
         context = open_browser_session(playwright, headed=headed, profile=profile)
         try:
             page = context.pages[0] if context.pages else context.new_page()
-            page.goto(url, wait_until="domcontentloaded")
+            try:
+                page.goto(url, wait_until="domcontentloaded")
+            except PlaywrightError as exc:
+                raise ValueError(_redact_text(str(exc))) from exc
             if headed:
                 try:
                     input("Sign in or navigate in Chromium, then press Enter to list files: ")
@@ -54,7 +63,7 @@ def run_downloads(
 
             if preview:
                 print("Preview only; no files downloaded.")
-                return {"links": links, "downloaded": [], "failed": [], "manifest": None}
+                return {"links": _redact_links(links), "downloaded": [], "failed": [], "manifest": None}
 
             if selection is None and filename_pattern is None:
                 try:
@@ -66,7 +75,7 @@ def run_downloads(
             chosen = select_links(links, selection, filename_pattern)
             if not chosen:
                 print("No files selected; nothing downloaded.")
-                return {"links": links, "downloaded": [], "failed": [], "manifest": None}
+                return {"links": _redact_links(links), "downloaded": [], "failed": [], "manifest": None}
 
             output_dir.mkdir(parents=True, exist_ok=True)
             downloaded: list[dict[str, Any]] = []
@@ -87,10 +96,11 @@ def run_downloads(
                     })
                     print(
                         f"Saved {result['filename']} ({result['size']} bytes) "
-                        f"from {source_page}: {result['path']}"
+                        f"from {_redact_text(source_page)}: {result['path']}"
                     )
                 except (OSError, PlaywrightError, ValueError) as exc:
-                    failure = {"link": link, "error": str(exc)}
+                    safe_error = _redact_text(str(exc))
+                    failure = {"link": _redact_link(link), "error": safe_error}
                     failed.append(failure)
                     manifest_rows.append({
                         "status": "failed",
@@ -99,16 +109,17 @@ def run_downloads(
                         "source_url": link["url"],
                         "source_page": source_page,
                         "bytes": "",
-                        "error": str(exc),
+                        "error": safe_error,
                     })
-                    print(f"Failed {link['filename'] or link['label'] or link['url']}: {exc}")
+                    safe_label = _redact_text(link["filename"] or link["label"] or link["url"])
+                    print(f"Failed {safe_label}: {safe_error}")
 
             manifest = output_dir / "manifest.csv"
             write_manifest(manifest, manifest_rows)
             print(f"Manifest: {manifest}")
             print(f"Download summary: {len(downloaded)} completed, {len(failed)} failed.")
             return {
-                "links": links,
+                "links": _redact_links(links),
                 "downloaded": downloaded,
                 "failed": failed,
                 "manifest": manifest,
@@ -183,7 +194,7 @@ def write_manifest(path: str | Path, rows: Iterable[dict[str, Any]]) -> Path:
     with manifest.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=_MANIFEST_FIELDS, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(_redact_manifest_row(row) for row in rows)
     return manifest
 
 
@@ -232,8 +243,8 @@ def _print_links(links: list[dict[str, Any]]) -> None:
         return
     print(f"Found {len(links)} downloadable link(s):")
     for number, link in enumerate(links, start=1):
-        label = link["label"] or link["filename"] or "(untitled link)"
-        print(f"  {number}. {label} — {link['url']}")
+        label = _redact_text(link["label"] or link["filename"] or "(untitled link)")
+        print(f"  {number}. {label} — {_redact_text(link['url'])}")
 
 
 def _download_link(
@@ -303,3 +314,81 @@ def _response_filename(disposition: str) -> str | None:
 
 def _url_filename(url: str) -> str:
     return unquote(Path(urlparse(url).path).name)
+
+
+def _redact_links(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [_redact_link(link) for link in links]
+
+
+def _redact_link(link: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: _redact_text(value) if isinstance(value, str) else value
+        for key, value in link.items()
+    }
+
+
+def _redact_manifest_row(row: dict[str, Any]) -> dict[str, Any]:
+    safe_row = dict(row)
+    for field in ("source_url", "source_page", "error"):
+        value = safe_row.get(field)
+        if isinstance(value, str):
+            safe_row[field] = _redact_text(value)
+    return safe_row
+
+
+def _redact_text(value: str) -> str:
+    def redact_match(match: re.Match[str]) -> str:
+        candidate = match.group(0)
+        trailing = ""
+        while candidate.endswith((".", ",", ";", ":", "!", "?")):
+            candidate, suffix = candidate[:-1], candidate[-1]
+            trailing = suffix + trailing
+        while candidate.endswith(")") and candidate.count(")") > candidate.count("("):
+            candidate, suffix = candidate[:-1], candidate[-1]
+            trailing = suffix + trailing
+        return _redact_url(candidate) + trailing
+
+    return _URL_PATTERN.sub(redact_match, value)
+
+
+def _redact_url(value: str) -> str:
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return value
+    if not parsed.scheme or not parsed.netloc:
+        return value
+
+    netloc = parsed.netloc
+    if "@" in netloc:
+        netloc = f"REDACTED@{netloc.rsplit('@', 1)[1]}"
+
+    query = _redact_parameter_list(parsed.query)
+    fragment = _redact_parameter_list(parsed.fragment)
+    return urlunsplit((parsed.scheme, netloc, parsed.path, query, fragment))
+
+
+def _redact_parameter_list(parameters: str) -> str:
+    parts = []
+    for part in parameters.split("&"):
+        key, separator, _ = part.partition("=")
+        prefix = ""
+        parameter_key = key
+        if "?" in parameter_key:
+            prefix, parameter_key = parameter_key.rsplit("?", 1)
+            prefix += "?"
+        if separator and _is_sensitive_query_key(unquote_plus(parameter_key)):
+            part = f"{prefix}{parameter_key}=REDACTED"
+        parts.append(part)
+    return "&".join(parts)
+
+
+def _is_sensitive_query_key(key: str) -> bool:
+    normalized = re.sub(r"[^a-z0-9]", "", key.casefold())
+    return normalized in _SENSITIVE_QUERY_KEYS or any(
+        marker in normalized
+        for marker in (
+            "token", "secret", "password", "passwd", "authorization", "credential",
+            "signature", "session", "apikey", "accesskey", "privatekey", "authkey",
+        )
+    )

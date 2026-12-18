@@ -41,6 +41,61 @@ uv run playwright install chromium
 
 Linux 若缺少 Chromium 系统库，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的冷机器准备方式见[安装与快速运行](#安装与快速运行)。
 
+### 下载网页文件
+
+配方执行期间，点击可以启动浏览器下载；下载文件会保存到 `recipe replay` 的 `--out` 目录，运行报告和运行记录也会汇总下载结果。下面用仓库自带的本地站点演示登录、下载和查看结果。
+
+在一个终端启动示例站点，并保持运行：
+
+```sh
+uv run python examples/download_collector/server.py
+```
+
+在另一个终端创建包含登录和下载步骤的配方：
+
+```sh
+: "${TMPDIR:?请先设置 TMPDIR}"
+RECIPE="$TMPDIR/browser-pilot-download.yaml"
+OUT="$TMPDIR/browser-pilot-download-results"
+
+cat > "$RECIPE" <<'YAML'
+name: download-reports
+steps:
+  - navigate:
+      url: http://127.0.0.1:8765/
+  - fill:
+      selector: 'input[name="username"]'
+      value: demo
+  - fill:
+      selector: 'input[name="password"]'
+      value: download
+  - click:
+      selector: 'button[type="submit"]'
+  - click:
+      selector: 'a[href="/attachments/quarterly-report"]'
+      expect_download: true
+  - click:
+      selector: 'a[href="/region-a/report"]'
+      expect_download: true
+  - click:
+      selector: 'a[href="/region-b/report"]'
+      expect_download: true
+YAML
+
+uv run browser-pilot recipe validate "$RECIPE"
+uv run browser-pilot recipe replay "$RECIPE" --out "$OUT"
+```
+
+配方通过 `expect_download: true` 等待对应点击启动下载。`--out` 目录根部会保存下载文件；同名文件会自动添加编号后缀，例如 `report.csv` 和 `report_2.csv`。查看文件、Markdown 报告和运行记录：
+
+```sh
+find "$OUT" -maxdepth 3 -type f -print
+cat "$OUT/report.md"
+cat "$OUT"/runs/*/run.json
+```
+
+`run.json` 中的 `downloads` 记录已保存文件及其路径，`download_status` 为 `completed`、`partial`、`failed` 或 `none`。没有触发下载且没有下载步骤失败时，`downloads` 和 `download_failures` 都为空，状态为 `none`；浏览器下载事件已触发但文件保存失败时，失败项会写入 `download_failures`，配方仍可完成。标记了 `expect_download: true` 的点击若未在等待时间内启动下载，则该配方步骤失败。
+
 ### 一键运行
 
 在仓库根目录执行下面的命令，先校验再回放本地配方。`--out` 保存本次运行的报告、截图和提取结果，`--profile` 保存可查询的运行历史：

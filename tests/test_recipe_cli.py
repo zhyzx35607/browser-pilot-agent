@@ -8,7 +8,11 @@ from urllib.parse import unquote, urlparse
 import yaml
 from playwright.sync_api import sync_playwright
 
-from browser_pilot.cli import main
+from browser_pilot.cli import (
+    _print_recipe_run_summary,
+    _print_run_history_detail,
+    main,
+)
 
 
 def run_cli(monkeypatch, *arguments: str) -> int:
@@ -137,6 +141,72 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
     assert "第 2 步（填写）" in output
     assert "第 5 步（提取）" in output
     assert "Navigated to " not in output
+
+
+def test_recipe_run_summary_prints_completed_download_details(
+    tmp_path: Path, capsys
+) -> None:
+    downloaded_file = tmp_path / "report.csv"
+    downloaded_file.write_text("id\n1\n", encoding="utf-8")
+
+    _print_recipe_run_summary(
+        {
+            "recipe": "orders",
+            "steps": [],
+            "downloads": [
+                {
+                    "filename": "report.csv",
+                    "path": str(downloaded_file),
+                    "bytes": 5,
+                    "status": "completed",
+                }
+            ],
+            "download_status": "completed",
+        }
+    )
+
+    output = capsys.readouterr().out
+    assert "下载状态：已完成" in output
+    assert f"下载文件：report.csv（5 字节），保存至 {downloaded_file.resolve()}" in output
+
+
+def test_history_detail_prints_resolved_downloads_and_failure_count(
+    tmp_path: Path, capsys
+) -> None:
+    record_path = tmp_path / "history" / "run-1" / "run.json"
+    record_path.parent.mkdir(parents=True)
+    (record_path.parent / "report.csv").write_text("id\n1\n", encoding="utf-8")
+
+    _print_run_history_detail(
+        {
+            "run_id": "run-1",
+            "recipe": "orders",
+            "status": "success",
+            "downloads": [
+                {
+                    "filename": "report.csv",
+                    "path": "report.csv",
+                    "bytes": 5,
+                    "status": "completed",
+                }
+            ],
+            "download_failures": [
+                {"filename": "failed.csv", "error": "secret URL and token"}
+            ],
+            "download_status": "partial",
+        },
+        "run-1",
+        record_path=record_path,
+    )
+
+    output = capsys.readouterr().out
+    assert "下载状态：部分完成" in output
+    assert (
+        f"下载文件：report.csv（5 字节），保存至 "
+        f"{(record_path.parent / 'report.csv').resolve()}"
+    ) in output
+    assert "下载失败数：1" in output
+    assert "secret URL and token" not in output
 
 
 def test_bare_run_prints_run_record_and_archives_profile_history(
