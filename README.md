@@ -1015,7 +1015,9 @@ uv run browser-pilot read-pack https://example.com/article \
 
 `table-export` 可打开指定网页，也可通过 `--cdp-url` 连接已启动并开放 CDP 调试端口的 Chromium，处理其中当前页面的表格。省略网页地址并使用 `--cdp-url` 时，可直接从当前 Chromium 页面开始；省略 `--table-selector` 后，命令会列出页面中的 HTML 表格供交互选择。也可以继续用 `--table-selector`（兼容别名 `--selector`）传 CSS 选择器指定唯一表格。
 
-选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出，输入 `n` 取消。默认只导出该页面当前已加载并呈现的表格数据，不会滚动页面寻找更多行、调用网站接口或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
+未提供 `--table-selector` 时，命令会自动发现当前页面中可见的 HTML 表格，等待页面脚本完成短暂的延迟渲染，然后按页面顺序列出表格编号、标题、行数和表头。可以输入编号交互选择，也可以用 `--table-index`（从 1 开始）直接选择指定表格；`--table-index` 与 `--table-selector` 不能同时使用。自动发现适用于页面内已渲染为 HTML `<table>` 的动态表格，例如脚本异步填充行的表格。
+
+选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出，输入 `n` 取消。适用范围是当前页面已加载、可见且呈现为 HTML `<table>` 的数据，包括页面脚本已经填充到 DOM 中的动态表格。默认只导出当前页面已加载并呈现的表格数据，不会滚动页面寻找更多行、调用网站接口或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
 
 CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
 
@@ -1032,6 +1034,13 @@ uv run browser-pilot table-export \
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
   --table-selector "table.orders" --out orders.csv
+```
+
+页面包含多个可见表格时，也可以按自动发现列表中的编号选择，例如选择第二个表格：
+
+```sh
+uv run browser-pilot table-export https://example.com/orders \
+  --table-index 2 --out orders.csv
 ```
 
 若要翻页，可再指定下一页控件和最大页数：
@@ -1081,6 +1090,12 @@ uv run python scripts/smoke_table_export.py
 ```
 
 烟测会验证预览、CSV 表头与特殊字符、三页导出、单页上限、末页禁用控件、重复页保护、异步加载，以及不会误点表单提交按钮。
+
+也可以直接运行单页自动发现烟测，脚本会启动本地页面和真实 Chromium，验证两张表的发现、编号选择、延迟填充的动态表格导出、独立读取 CSV，以及无表页面的中文提示和不生成文件：
+
+```sh
+uv run python scripts/smoke_page_table_csv_export.py
+```
 
 ## 录制并重放网页操作
 

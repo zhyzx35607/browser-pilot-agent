@@ -1,0 +1,906 @@
+commit 40444026bc2fa36ec28d5f2c3aff4bfe36f87cce
+Author:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+AuthorDate: Fri Dec 18 20:50:52 2026 +0000
+Commit:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+CommitDate: Fri Dec 18 20:50:52 2026 +0000
+
+    feat(standalone_products): 将网页中的表格直接导出为 CSV
+
+diff --git a/README.md b/README.md
+index 6d556af..552bad1 100644
+--- a/README.md
++++ b/README.md
+@@ -1015,7 +1015,9 @@ uv run browser-pilot read-pack https://example.com/article \
+ 
+ `table-export` 可打开指定网页，也可通过 `--cdp-url` 连接已启动并开放 CDP 调试端口的 Chromium，处理其中当前页面的表格。省略网页地址并使用 `--cdp-url` 时，可直接从当前 Chromium 页面开始；省略 `--table-selector` 后，命令会列出页面中的 HTML 表格供交互选择。也可以继续用 `--table-selector`（兼容别名 `--selector`）传 CSS 选择器指定唯一表格。
+ 
+-选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出，输入 `n` 取消。默认只导出该页面当前已加载并呈现的表格数据，不会滚动页面寻找更多行、调用网站接口或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
++未提供 `--table-selector` 时，命令会自动发现当前页面中可见的 HTML 表格，等待页面脚本完成短暂的延迟渲染，然后按页面顺序列出表格编号、标题、行数和表头。可以输入编号交互选择，也可以用 `--table-index`（从 1 开始）直接选择指定表格；`--table-index` 与 `--table-selector` 不能同时使用。自动发现适用于页面内已渲染为 HTML `<table>` 的动态表格，例如脚本异步填充行的表格。
++
++选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出，输入 `n` 取消。适用范围是当前页面已加载、可见且呈现为 HTML `<table>` 的数据，包括页面脚本已经填充到 DOM 中的动态表格。默认只导出当前页面已加载并呈现的表格数据，不会滚动页面寻找更多行、调用网站接口或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
+ 
+ CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
+ 
+@@ -1034,6 +1036,13 @@ uv run browser-pilot table-export https://example.com/orders \
+   --table-selector "table.orders" --out orders.csv
+ ```
+ 
++页面包含多个可见表格时，也可以按自动发现列表中的编号选择，例如选择第二个表格：
++
++```sh
++uv run browser-pilot table-export https://example.com/orders \
++  --table-index 2 --out orders.csv
++```
++
+ 若要翻页，可再指定下一页控件和最大页数：
+ 
+ ```sh
+@@ -1082,6 +1091,12 @@ uv run python scripts/smoke_table_export.py
+ 
+ 烟测会验证预览、CSV 表头与特殊字符、三页导出、单页上限、末页禁用控件、重复页保护、异步加载，以及不会误点表单提交按钮。
+ 
++也可以直接运行单页自动发现烟测，脚本会启动本地页面和真实 Chromium，验证延迟填充的动态表格、自动发现与编号选择，并读取导出的 CSV：
++
++```sh
++uv run python scripts/smoke_page_table_csv_export.py
++```
++
+ ## 录制并重放网页操作
+ 
+ `recipe record` 会启动真实 Chromium 会话，并在网页右上角显示步骤编辑器。照常浏览网页时，Browser Pilot 会将导航、点击、文本输入和下拉选择记录为可读步骤；快捷键 `Ctrl+Alt+Shift+S` 添加截图，`Ctrl+Alt+Shift+W` 添加等待，`Ctrl+Alt+Shift+A` 添加验证，`Ctrl+Alt+Shift+E` 提取悬停或聚焦元素的文本。可以在面板中修改每步 JSON、选择器和值或删除步骤，再保存为命名配方。配方也可在命令行查看和编辑。填表值保存在 `fill` 或 `select` 步骤的 `value` 字段中，可将固定值改成 `{{param:变量名}}`，之后用 `--param` 传入本次运行的值。关闭浏览器或在终端按 `Ctrl+C` 会自动保存当前步骤。
+diff --git a/browser_pilot/cli.py b/browser_pilot/cli.py
+index a31a4eb..afe7f0d 100644
+--- a/browser_pilot/cli.py
++++ b/browser_pilot/cli.py
+@@ -262,6 +262,11 @@ def build_parser() -> argparse.ArgumentParser:
+         "--table-selector", "--selector", "--table", dest="table_selector",
+         metavar="CSS选择器", help="目标 HTML 表格的 CSS 选择器",
+     )
++    table_export.add_argument(
++        "--table-index", "--index", dest="table_index", type=_positive_int,
++        metavar="编号",
++        help="按可见表格编号选择目标表格（从 1 开始，省略时交互选择）",
++    )
+     table_export.add_argument(
+         "--cdp-url", metavar="调试地址",
+         help="连接已打开的 Chromium 并选择当前页面中的可见表格",
+@@ -397,7 +402,11 @@ def build_parser() -> argparse.ArgumentParser:
+     tables.add_argument("url", metavar="网页地址", help="包含表格的网页地址")
+     tables.add_argument(
+         "--table-selector", "--selector", "--table", dest="table_selector",
+-        metavar="CSS选择器", required=True, help="表格的 CSS 选择器"
++        metavar="CSS选择器", help="目标 HTML 表格的 CSS 选择器"
++    )
++    tables.add_argument(
++        "--table-index", "--index", dest="table_index", type=_positive_int,
++        metavar="编号", help="按可见表格编号选择目标表格（从 1 开始，省略时交互选择）"
+     )
+     tables.add_argument(
+         "--next-selector", "--next", dest="next_selector",
+@@ -1814,6 +1823,8 @@ def main() -> int:
+             print(f"行级结果报告：{result['report']}")
+             return 1 if any(row["status"] == "failed" for row in result["rows"]) else 0
+         elif args.command == "table-export":
++            if args.table_selector and args.table_index is not None:
++                raise ValueError("--table-selector 与 --table-index 不能同时使用")
+             if args.cdp_url:
+                 if args.url:
+                     raise ValueError("使用 --cdp-url 时不能再指定网页地址")
+@@ -1825,18 +1836,18 @@ def main() -> int:
+                     args.cdp_url,
+                     args.out,
+                     selector=args.table_selector,
++                    table_index=args.table_index,
+                 )
+             else:
+                 if not args.url:
+                     raise ValueError("请指定网页地址，或使用 --cdp-url 连接当前页面")
+-                if not args.table_selector:
+-                    raise ValueError("使用网页地址时必须指定 --table-selector")
+                 from .table_export.command import run_table_export
+ 
+                 result = run_table_export(
+                     args.url,
+                     args.out,
+                     selector=args.table_selector,
++                    table_index=args.table_index,
+                     next_selector=args.next_selector,
+                     max_pages=args.max_pages,
+                     headed=args.headed,
+@@ -1919,12 +1930,15 @@ def main() -> int:
+                     print(f"失败: {page['url']} — {page['error']}")
+             return 1 if any(not page["ok"] for page in pages) else 0
+         elif args.command == "tables":
++            if args.table_selector and args.table_index is not None:
++                raise ValueError("--table-selector 与 --table-index 不能同时使用")
+             from .table_export.command import run_table_export
+ 
+             result = run_table_export(
+                 args.url,
+                 args.out,
+                 selector=args.table_selector,
++                table_index=args.table_index,
+                 next_selector=args.next_selector,
+                 max_pages=args.pages,
+                 headed=args.headed,
+diff --git a/browser_pilot/table_export/command.py b/browser_pilot/table_export/command.py
+index 4b11dbe..e7f5053 100644
+--- a/browser_pilot/table_export/command.py
++++ b/browser_pilot/table_export/command.py
+@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
+ 
+ from ..browser_session import open_browser_session, save_browser_session
+ from ..table_export_reports import write_table_export
++from .discovery import list_visible_tables
+ from .extractor import extract_table
+ from .preview import preview_selected_table
+ 
+@@ -17,7 +18,8 @@ def run_table_export(
+     url: str,
+     output: str | Path,
+     *,
+-    selector: str,
++    selector: str | None = None,
++    table_index: int | None = None,
+     next_selector: str | None = None,
+     max_pages: int = 1,
+     headed: bool = False,
+@@ -31,6 +33,8 @@ def run_table_export(
+         raise ValueError("--max-pages 必须至少为 1")
+     if max_pages > 1 and not next_selector:
+         raise ValueError("采集多页时必须提供 --next-selector")
++    if selector is not None and table_index is not None:
++        raise ValueError("--table-selector 与 --table-index 不能同时使用")
+ 
+     visited_pages: list[tuple[str, int]] = []
+     with sync_playwright() as playwright:
+@@ -38,6 +42,8 @@ def run_table_export(
+         page = context.new_page()
+         try:
+             page.goto(url, wait_until="domcontentloaded")
++            if selector is None:
++                selector = _choose_visible_table(page, table_index=table_index)
+             preview_selected_table(page, selector)
+             try:
+                 answer = input("按 Enter 确认导出，输入 n 取消：").strip().casefold()
+@@ -98,17 +104,20 @@ def run_table_export_from_cdp(
+     output: str | Path,
+     *,
+     selector: str | None = None,
++    table_index: int | None = None,
+ ) -> dict[str, Any]:
+     """Export the current page's loaded table without taking over its session."""
+     output_path = Path(output).expanduser().resolve()
+     if output_path.suffix.lower() != ".csv":
+         raise ValueError("输出路径必须使用 .csv 扩展名")
++    if selector is not None and table_index is not None:
++        raise ValueError("--table-selector 与 --table-index 不能同时使用")
+ 
+     with sync_playwright() as playwright:
+         browser = playwright.chromium.connect_over_cdp(cdp_url, timeout=10_000)
+         page = _current_page_with_tables(browser.contexts)
+         if selector is None:
+-            selector = _choose_visible_table(page)
++            selector = _choose_visible_table(page, table_index=table_index)
+ 
+         preview_selected_table(page, selector)
+         try:
+@@ -155,7 +164,8 @@ def _current_page_with_tables(contexts: list[Any]) -> Any:
+                   focused: document.hasFocus(),
+                   hasVisibleTable: [...document.querySelectorAll('table')].some(table => {
+                     const style = getComputedStyle(table);
+-                    return table.getClientRects().length > 0 &&
++                    return !table.hidden &&
++                      table.getClientRects().length > 0 &&
+                       style.display !== 'none' && style.visibility !== 'hidden';
+                   })
+                 })"""
+@@ -168,50 +178,10 @@ def _current_page_with_tables(contexts: list[Any]) -> Any:
+     return focused_pages[-1] if focused_pages else candidates[-1][0]
+ 
+ 
+-def _choose_visible_table(page: Any) -> str:
+-    tables = page.evaluate(
+-        """() => {
+-          const visible = [...document.querySelectorAll('table')].filter(table => {
+-            const style = getComputedStyle(table);
+-            return table.getClientRects().length > 0 &&
+-              style.display !== 'none' && style.visibility !== 'hidden';
+-          });
+-          const selectorFor = table => {
+-            if (table.id) {
+-              const idSelector = `#${CSS.escape(table.id)}`;
+-              if (document.querySelectorAll(idSelector).length === 1) return idSelector;
+-            }
+-            const parts = [];
+-            let element = table;
+-            while (element && element.nodeType === Node.ELEMENT_NODE) {
+-              let part = element.localName;
+-              if (element.id) {
+-                const idSelector = `#${CSS.escape(element.id)}`;
+-                if (document.querySelectorAll(idSelector).length === 1) {
+-                  parts.unshift(idSelector);
+-                  break;
+-                }
+-              }
+-              const sameTag = [...element.parentElement?.children || []]
+-                .filter(sibling => sibling.localName === element.localName);
+-              if (sameTag.length > 1) part += `:nth-of-type(${sameTag.indexOf(element) + 1})`;
+-              parts.unshift(part);
+-              element = element.parentElement;
+-            }
+-            return parts.join(' > ');
+-          };
+-          return visible.map(table => ({
+-            selector: selectorFor(table),
+-            caption: table.caption?.innerText.trim() || '',
+-            headers: [...table.querySelectorAll('thead tr:last-child th')]
+-              .map(cell => cell.innerText.trim()).filter(Boolean),
+-            rows: [...table.querySelectorAll('tbody tr')].filter(row =>
+-              row.getClientRects().length > 0).length
+-          }));
+-        }"""
+-    )
++def _choose_visible_table(page: Any, *, table_index: int | None = None) -> str:
++    tables = list_visible_tables(page)
+     if not tables:
+-        raise ValueError("当前 Chromium 页面没有可见的 HTML 表格")
++        raise ValueError("当前页面没有可见的 HTML 表格")
+     print(f"当前页面：{page.url}")
+     print("可见表格：")
+     for index, table in enumerate(tables, start=1):
+@@ -221,16 +191,19 @@ def _choose_visible_table(page: Any) -> str:
+             f"  {index}. {caption}；{table['rows']} 行；"
+             f"表头：{headers}"
+         )
+-    try:
+-        answer = input("输入表格序号选择，输入 q 取消：").strip().casefold()
+-    except EOFError as exc:
+-        raise ValueError("未收到表格序号，已取消") from exc
+-    if answer in {"q", "n", "no", "否", "不"}:
+-        raise ValueError("已取消导出")
+-    try:
+-        index = int(answer)
+-    except ValueError as exc:
+-        raise ValueError("表格序号必须为数字") from exc
++    if table_index is None:
++        try:
++            answer = input("输入表格序号选择，输入 q 取消：").strip().casefold()
++        except EOFError as exc:
++            raise ValueError("未收到表格序号，已取消") from exc
++        if answer in {"q", "n", "no", "否", "不"}:
++            raise ValueError("已取消导出")
++        try:
++            index = int(answer)
++        except ValueError as exc:
++            raise ValueError("表格序号必须为数字") from exc
++    else:
++        index = table_index
+     if not 1 <= index <= len(tables):
+         raise ValueError(f"表格序号必须在 1 到 {len(tables)} 之间")
+     return tables[index - 1]["selector"]
+diff --git a/browser_pilot/table_export/discovery.py b/browser_pilot/table_export/discovery.py
+new file mode 100644
+index 0000000..ba952d8
+--- /dev/null
++++ b/browser_pilot/table_export/discovery.py
+@@ -0,0 +1,193 @@
++"""Discover visible HTML tables on a live Playwright page.
++
++The table-export command accepts a CSS selector for compatibility with existing
++workflows, but callers can also ask the page for its visible tables and choose
++one by index.  Discovery waits briefly for client-side rendering to settle so a
++page that inserts rows after ``DOMContentLoaded`` is represented accurately.
++"""
++
++from __future__ import annotations
++
++from typing import Any
++
++from playwright.sync_api import Page
++from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
++
++# A page can finish navigation before a framework has inserted its table.  Keep
++# this bounded so a page with no tables fails promptly while allowing ordinary
++# delayed rendering to complete.
++DEFAULT_DISCOVERY_TIMEOUT_MS = 5_000
++DEFAULT_SETTLE_MS = 500
++
++_VISIBLE_TABLES_SCRIPT = """() => {
++  const visible = element => {
++    const style = getComputedStyle(element);
++    return !element.hidden &&
++      element.getClientRects().length > 0 &&
++      style.display !== 'none' &&
++      style.visibility !== 'hidden';
++  };
++  return [...document.querySelectorAll('table')].filter(visible).length > 0;
++}"""
++
++_STABLE_VISIBLE_TABLES_SCRIPT = """async ({settleMs}) => {
++  const visible = element => {
++    const style = getComputedStyle(element);
++    return !element.hidden &&
++      element.getClientRects().length > 0 &&
++      style.display !== 'none' &&
++      style.visibility !== 'hidden';
++  };
++  const snapshot = () => [...document.querySelectorAll('table')]
++    .filter(visible)
++    .map(table => table.outerHTML)
++    .join('\\u0000');
++  if (!snapshot()) return false;
++  const before = snapshot();
++  await new Promise(resolve => setTimeout(resolve, settleMs));
++  return snapshot() === before;
++}"""
++
++
++def wait_for_visible_tables(
++    page: Page,
++    *,
++    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
++    settle_ms: int = DEFAULT_SETTLE_MS,
++) -> None:
++    """Wait until at least one visible table exists and its markup settles.
++
++    A timeout while waiting for stability is tolerated when a visible table is
++    already present.  Some dashboards continuously update timestamps or row
++    counters, and those pages still have a useful table to export.  A timeout
++    while waiting for any visible table raises ``ValueError`` with a concise
++    message for the command layer.
++    """
++    if timeout_ms < 1:
++        raise ValueError("表格发现超时必须为正数")
++    if settle_ms < 0:
++        raise ValueError("表格稳定等待时间不能为负数")
++
++    try:
++        page.wait_for_function(
++            _VISIBLE_TABLES_SCRIPT,
++            timeout=timeout_ms,
++        )
++    except PlaywrightTimeoutError as exc:
++        raise ValueError("当前页面没有可见的 HTML 表格") from exc
++
++    try:
++        page.wait_for_function(
++            _STABLE_VISIBLE_TABLES_SCRIPT,
++            arg={"settleMs": settle_ms},
++            timeout=timeout_ms,
++        )
++    except PlaywrightTimeoutError:
++        # A visible table was confirmed above.  Continue with its current
++        # snapshot if the page keeps changing during the settle window.
++        return
++
++
++def list_visible_tables(
++    page: Page,
++    *,
++    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
++    settle_ms: int = DEFAULT_SETTLE_MS,
++) -> list[dict[str, Any]]:
++    """Return visible table metadata in document order.
++
++    Each dictionary contains a unique CSS ``selector``, optional ``caption``,
++    visible body ``rows`` count, and the table's extracted ``headers``.  The
++    generated selector is suitable for ``page.locator`` and remains scoped to
++    the same table if sibling tables share a tag name.
++    """
++    wait_for_visible_tables(page, timeout_ms=timeout_ms, settle_ms=settle_ms)
++    tables = page.evaluate(
++        """() => {
++          const visible = element => {
++            const style = getComputedStyle(element);
++            return !element.hidden &&
++              element.getClientRects().length > 0 &&
++              style.display !== 'none' &&
++              style.visibility !== 'hidden';
++          };
++          const selectorFor = table => {
++            if (table.id) {
++              const idSelector = `#${CSS.escape(table.id)}`;
++              if (document.querySelectorAll(idSelector).length === 1) return idSelector;
++            }
++            const parts = [];
++            let element = table;
++            while (element && element.nodeType === Node.ELEMENT_NODE) {
++              let part = element.localName;
++              if (element.id) {
++                const idSelector = `#${CSS.escape(element.id)}`;
++                if (document.querySelectorAll(idSelector).length === 1) {
++                  parts.unshift(idSelector);
++                  break;
++                }
++              }
++              const parent = element.parentElement;
++              const sameTag = parent
++                ? [...parent.children].filter(sibling => sibling.localName === element.localName)
++                : [];
++              if (sameTag.length > 1) {
++                part += `:nth-of-type(${sameTag.indexOf(element) + 1})`;
++              }
++              parts.unshift(part);
++              element = parent;
++            }
++            return parts.join(' > ');
++          };
++          const headerRowsFor = table => {
++            const rows = [...table.querySelectorAll('thead tr')];
++            if (!rows.length) {
++              const first = [...table.rows].find(row =>
++                row.getClientRects().length > 0 &&
++                [...row.cells].length > 0 &&
++                [...row.cells].every(cell => cell.tagName === 'TH')
++              );
++              if (first) rows.push(first);
++            }
++            return rows;
++          };
++          const headerText = table => {
++            return headerRowsFor(table)
++              .flatMap(row => [...row.cells].map(cell => cell.innerText.trim()))
++              .filter(Boolean);
++          };
++          return [...document.querySelectorAll('table')]
++            .filter(visible)
++            .map((table, index) => ({
++              index: index + 1,
++              selector: selectorFor(table),
++              caption: table.caption?.innerText.trim() || '',
++              headers: headerText(table),
++              rows: [...table.querySelectorAll('tbody tr, tr')]
++                .filter(row => row.getClientRects().length > 0 &&
++                  !row.closest('thead') && !row.closest('tfoot') &&
++                  !headerRowsFor(table).includes(row)).length
++            }));
++        }"""
++    )
++    if not tables:
++        # This should only occur if the table disappeared after the wait.  Keep
++        # the public error deterministic instead of returning an empty menu.
++        raise ValueError("当前页面没有可见的 HTML 表格")
++    return tables
++
++
++def choose_visible_table(
++    page: Page,
++    index: int,
++    *,
++    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
++    settle_ms: int = DEFAULT_SETTLE_MS,
++) -> str:
++    """Resolve a one-based visible table index to its unique CSS selector."""
++    if index < 1:
++        raise ValueError("表格序号必须至少为 1")
++    tables = list_visible_tables(page, timeout_ms=timeout_ms, settle_ms=settle_ms)
++    if index > len(tables):
++        raise ValueError(f"表格序号必须在 1 到 {len(tables)} 之间")
++    return str(tables[index - 1]["selector"])
+diff --git a/browser_pilot/table_export/extractor.py b/browser_pilot/table_export/extractor.py
+index ab2c982..aeaad60 100644
+--- a/browser_pilot/table_export/extractor.py
++++ b/browser_pilot/table_export/extractor.py
+@@ -9,11 +9,85 @@ from typing import Any
+ from playwright.sync_api import Page
+ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+ 
++from .discovery import DEFAULT_DISCOVERY_TIMEOUT_MS, DEFAULT_SETTLE_MS
+ 
+-def preview_table(page: Page, selector: str) -> dict[str, Any]:
++
++_TABLE_STABLE_SCRIPT = """async ({selector, settleMs}) => {
++  const table = document.querySelector(selector);
++  if (!table) return false;
++  const style = getComputedStyle(table);
++  if (table.hidden || table.getClientRects().length === 0 ||
++      style.display === 'none' || style.visibility === 'hidden') {
++    return false;
++  }
++  const snapshot = () => table.outerHTML;
++  const before = snapshot();
++  await new Promise(resolve => setTimeout(resolve, settleMs));
++  const current = document.querySelector(selector);
++  if (!current) return false;
++  const currentStyle = getComputedStyle(current);
++  return !current.hidden && current.getClientRects().length > 0 &&
++    currentStyle.display !== 'none' && currentStyle.visibility !== 'hidden' &&
++    current.outerHTML === before;
++}"""
++
++
++def wait_for_table_ready(
++    page: Page,
++    selector: str,
++    *,
++    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
++    settle_ms: int = DEFAULT_SETTLE_MS,
++) -> None:
++    """Wait for a visible table to be attached and briefly DOM-stable.
++
++    Frameworks frequently append table rows after ``DOMContentLoaded``.  A
++    short stability window lets preview and extraction observe those rows while
++    retaining a bounded wait for a selector that never appears.  If a visible
++    table keeps changing, extraction proceeds with its latest snapshot once the
++    timeout elapses.
++    """
++    if not selector.strip():
++        raise ValueError("表格选择器不能为空")
++    if timeout_ms < 1:
++        raise ValueError("表格发现超时必须为正数")
++    if settle_ms < 0:
++        raise ValueError("表格稳定等待时间不能为负数")
++
++    table = page.locator(selector).first
++    try:
++        table.wait_for(state="visible", timeout=timeout_ms)
++    except PlaywrightTimeoutError as exc:
++        raise ValueError(f"网页中没有找到可见的表格：{selector}") from exc
++
++    try:
++        page.wait_for_function(
++            _TABLE_STABLE_SCRIPT,
++            arg={"selector": selector, "settleMs": settle_ms},
++            timeout=timeout_ms,
++        )
++    except PlaywrightTimeoutError:
++        # The first wait confirmed a visible table.  A live dashboard can keep
++        # changing markup indefinitely, so use the current table rather than
++        # failing an otherwise valid export.
++        return
++
++
++def preview_table(
++    page: Page,
++    selector: str,
++    *,
++    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
++    settle_ms: int = DEFAULT_SETTLE_MS,
++) -> dict[str, Any]:
+     """Return a selected table's headers and up to five sample rows."""
++    wait_for_table_ready(
++        page,
++        selector,
++        timeout_ms=timeout_ms,
++        settle_ms=settle_ms,
++    )
+     table = page.locator(selector).first
+-    table.wait_for(state="attached")
+     data = table.evaluate(_read_table_script())
+     return {
+         "selector": selector,
+@@ -31,6 +105,8 @@ def extract_table(
+     max_pages: int = 1,
+     progress_callback: Callable[[int, int, str, int], None] | None = None,
+     include_source: bool = False,
++    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
++    settle_ms: int = DEFAULT_SETTLE_MS,
+ ) -> tuple[list[dict[str, str]], dict[str, Any]]:
+     """Extract table rows and optionally follow a Next control.
+ 
+@@ -48,13 +124,19 @@ def extract_table(
+     stop_reason = ""
+ 
+     for page_number in range(1, max_pages + 1):
++        wait_for_table_ready(
++            page,
++            selector,
++            timeout_ms=timeout_ms,
++            settle_ms=settle_ms,
++        )
+         tables = page.locator(selector)
+-        if tables.count() == 0:
++        table_count = tables.count()
++        if table_count == 0:
+             raise ValueError(f"网页中没有找到匹配的表格：{selector}")
+-        if tables.count() > 1:
++        if table_count > 1:
+             raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
+         table = tables.first
+-        table.wait_for(state="attached")
+         page_headers, page_rows, signature = _read_table(table)
+         if headers is None:
+             headers = page_headers
+diff --git a/browser_pilot/table_export/preview.py b/browser_pilot/table_export/preview.py
+index 51869f4..3fff030 100644
+--- a/browser_pilot/table_export/preview.py
++++ b/browser_pilot/table_export/preview.py
+@@ -8,11 +8,16 @@ from playwright.sync_api import Error as PlaywrightError
+ from playwright.sync_api import Page
+ 
+ from .extractor import preview_table as inspect_table
++from .extractor import wait_for_table_ready
+ 
+ 
+ def preview_selected_table(page: Page, selector: str) -> dict[str, Any]:
+     """Show a selected table's headers and sample rows before export."""
+     try:
++        # A page can finish navigation before a client-side framework inserts
++        # the table.  Wait before checking the locator so delayed tables are
++        # handled through the same bounded readiness path as extraction.
++        wait_for_table_ready(page, selector)
+         locator = page.locator(selector)
+         if locator.count() == 0:
+             raise ValueError(f"没有找到匹配的表格：{selector}")
+diff --git a/scripts/smoke_page_table_csv_export.py b/scripts/smoke_page_table_csv_export.py
+new file mode 100644
+index 0000000..d1efd1b
+--- /dev/null
++++ b/scripts/smoke_page_table_csv_export.py
+@@ -0,0 +1,275 @@
++#!/usr/bin/env python3
++"""用真实 Chromium 与 CLI 验证页面表格发现、选择和 CSV 导出。"""
++
++from __future__ import annotations
++
++import csv
++import os
++import subprocess
++import sys
++import tempfile
++import threading
++import time
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++from pathlib import Path
++
++from playwright.sync_api import sync_playwright
++
++PROJECT_ROOT = Path(__file__).resolve().parents[1]
++EXPECTED_HEADERS = ["订单号", "商品", "备注", "来源页"]
++EXPECTED_ROWS = [
++    ["ORD-2026-001", "桂花乌龙茶", '礼盒含逗号, 和 "引号"。'],
++    ["ORD-2026-002", "青梅蜜饯", "第一行\n第二行，包装内附手写卡片。"],
++]
++
++
++class TablePageHandler(BaseHTTPRequestHandler):
++    """提供包含静态表和延迟填充表格的本地页面。"""
++
++    def do_GET(self) -> None:
++        if self.path != "/tables.html":
++            self.send_error(404)
++            return
++
++        body = """<!doctype html>
++          <html lang="zh-CN">
++          <meta charset="utf-8">
++          <title>表格发现烟测</title>
++          <body>
++            <table id="warehouse-table">
++              <caption>仓库概览（固定表）</caption>
++              <thead><tr><th>仓库</th><th>库存</th></tr></thead>
++              <tbody><tr><td>杭州仓</td><td>128</td></tr></tbody>
++            </table>
++            <table id="dynamic-orders-table">
++              <caption>订单明细（动态表）</caption>
++              <thead><tr><th>订单号</th><th>商品</th><th>备注</th></tr></thead>
++              <tbody></tbody>
++            </table>
++            <script>
++              window.setTimeout(() => {
++                document.querySelector('#dynamic-orders-table tbody').innerHTML =
++                  '<tr><td>ORD-2026-001</td><td>桂花乌龙茶</td>' +
++                    '<td>礼盒含逗号, 和 "引号"。</td></tr>' +
++                  '<tr><td>ORD-2026-002</td><td>青梅蜜饯</td>' +
++                    '<td>第一行<br>第二行，包装内附手写卡片。</td></tr>';
++              }, 350);
++            </script>
++          </body>
++          </html>""".encode("utf-8")
++        self.send_response(200)
++        self.send_header("Content-Type", "text/html; charset=utf-8")
++        self.send_header("Content-Length", str(len(body)))
++        self.end_headers()
++        self.wfile.write(body)
++
++    def log_message(self, format: str, *args: object) -> None:
++        pass
++
++
++def _captured_text(value: str | bytes | None) -> str:
++    if isinstance(value, bytes):
++        return value.decode("utf-8", errors="replace")
++    return value or ""
++
++
++def _wait_for_cdp_port(
++    browser_process: subprocess.Popen[bytes], active_port_path: Path, log_path: Path
++) -> str:
++    deadline = time.monotonic() + 15
++    while not active_port_path.exists():
++        if browser_process.poll() is not None:
++            raise RuntimeError(
++                "Chromium 启动失败\n" + log_path.read_text(encoding="utf-8")
++            )
++        if time.monotonic() >= deadline:
++            raise TimeoutError(
++                "Chromium CDP 端口启动超时\n" + log_path.read_text(encoding="utf-8")
++            )
++        time.sleep(0.1)
++    return active_port_path.read_text(encoding="utf-8").splitlines()[0]
++
++
++def _read_csv(output_path: Path) -> tuple[list[str], list[dict[str, str]]]:
++    if not output_path.is_file() or output_path.stat().st_size == 0:
++        raise AssertionError("CLI 未生成非空 CSV 文件")
++    with output_path.open(encoding="utf-8", newline="") as csv_file:
++        reader = csv.DictReader(csv_file)
++        if reader.fieldnames is None:
++            raise AssertionError("CSV 缺少表头")
++        return reader.fieldnames, list(reader)
++
++
++def _run_cli(
++    endpoint: str,
++    output_path: Path,
++    *,
++    selector: str | None = None,
++    table_index: int | None = None,
++) -> subprocess.CompletedProcess[str]:
++    command = [
++        sys.executable,
++        "-m",
++        "browser_pilot.cli",
++        "table-export",
++        "--cdp-url",
++        endpoint,
++        "--out",
++        str(output_path),
++    ]
++    input_text = "\n"
++    if selector is not None:
++        command.extend(["--table-selector", selector])
++    if table_index is not None:
++        command.extend(["--table-index", str(table_index)])
++    try:
++        result = subprocess.run(
++            command,
++            cwd=PROJECT_ROOT,
++            env=os.environ.copy(),
++            input=input_text,
++            capture_output=True,
++            text=True,
++            encoding="utf-8",
++            check=False,
++            timeout=60,
++        )
++    except subprocess.TimeoutExpired as exc:
++        raise RuntimeError(
++            "表格导出 CLI 超时\n"
++            f"标准输出：\n{_captured_text(exc.stdout)}\n"
++            f"标准错误：\n{_captured_text(exc.stderr)}"
++        ) from exc
++    if result.returncode:
++        raise RuntimeError(
++            f"表格导出 CLI 退出码为 {result.returncode}\n"
++            f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
++        )
++    return result
++
++
++def _check_cli_output(
++    result: subprocess.CompletedProcess[str],
++    page_url: str,
++    *,
++    discovered: bool = True,
++) -> None:
++    expected_output = (
++        ("可见表格：", "1. 仓库概览（固定表）", "2. 订单明细（动态表）")
++        if discovered
++        else ()
++    ) + (
++        "表格预览：订单明细（动态表）（#dynamic-orders-table）",
++        "表头：订单号 | 商品 | 备注",
++        '示例行 1：ORD-2026-001 | 桂花乌龙茶 | 礼盒含逗号, 和 "引号"。',
++        "示例行 2：ORD-2026-002 | 青梅蜜饯 | 第一行\n第二行，包装内附手写卡片。",
++        "按 Enter 确认导出",
++        page_url,
++    )
++    for expected in expected_output:
++        if expected not in result.stdout:
++            raise AssertionError(f"CLI 输出缺少 {expected!r}\n{result.stdout}")
++    if not result.stdout.index("表格预览：") < result.stdout.index("按 Enter 确认导出"):
++        raise AssertionError("CLI 应先显示所选动态表的预览，再提示确认导出")
++
++
++def _check_csv(output_path: Path, page_url: str) -> None:
++    headers, rows = _read_csv(output_path)
++    if headers != EXPECTED_HEADERS:
++        raise AssertionError(f"CSV 表头不正确：{headers!r}")
++    actual_rows = [[row[column] for column in EXPECTED_HEADERS[:-1]] for row in rows]
++    if actual_rows != EXPECTED_ROWS:
++        raise AssertionError(f"CSV 数据不正确：{actual_rows!r}")
++    if any(row["来源页"] != page_url for row in rows):
++        raise AssertionError(f"CSV 来源页应均为 {page_url!r}")
++    if any("杭州仓" in value for row in rows for value in row.values()):
++        raise AssertionError("CSV 包含未选择的仓库概览表")
++
++    raw_csv = output_path.read_text(encoding="utf-8")
++    for expected in ('"礼盒含逗号, 和 ""引号""。"', '"第一行\n第二行，包装内附手写卡片。"'):
++        if expected not in raw_csv:
++            raise AssertionError(f"CSV 特殊字符未正确转义：{expected!r}")
++
++    summary_path = output_path.with_suffix(".summary.md")
++    if not summary_path.is_file():
++        raise AssertionError("CLI 未生成 CSV 采集说明")
++    summary = summary_path.read_text(encoding="utf-8")
++    for expected in ("实际采集页数：1", "采集行数：2", page_url):
++        if expected not in summary:
++            raise AssertionError(f"采集说明缺少 {expected!r}：\n{summary}")
++
++
++def main() -> int:
++    server = ThreadingHTTPServer(("127.0.0.1", 0), TablePageHandler)
++    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
++    server_thread.start()
++
++    browser_process: subprocess.Popen[bytes] | None = None
++    try:
++        with tempfile.TemporaryDirectory(prefix="browser-pilot-page-table-csv-") as temp:
++            temp_dir = Path(temp)
++            profile_path = temp_dir / "chromium-profile"
++            active_port_path = profile_path / "DevToolsActivePort"
++            output_path = temp_dir / "selected-dynamic-table.csv"
++            browser_log_path = temp_dir / "chromium.log"
++            page_url = f"http://127.0.0.1:{server.server_address[1]}/tables.html"
++
++            with (
++                sync_playwright() as playwright,
++                browser_log_path.open("w", encoding="utf-8") as browser_log,
++            ):
++                browser_environment = os.environ.copy()
++                browser_environment["TMPDIR"] = "."
++                browser_process = subprocess.Popen(
++                    [
++                        playwright.chromium.executable_path,
++                        "--headless=new",
++                        "--no-sandbox",
++                        "--disable-dev-shm-usage",
++                        "--no-first-run",
++                        "--remote-debugging-port=0",
++                        "--remote-debugging-address=127.0.0.1",
++                        f"--user-data-dir={profile_path}",
++                        "about:blank",
++                    ],
++                    cwd=temp_dir,
++                    env=browser_environment,
++                    stdout=browser_log,
++                    stderr=browser_log,
++                )
++                port = _wait_for_cdp_port(browser_process, active_port_path, browser_log_path)
++                endpoint = f"http://127.0.0.1:{port}"
++                browser = playwright.chromium.connect_over_cdp(endpoint, timeout=10_000)
++                page = browser.contexts[0].pages[0]
++                page.goto(page_url, wait_until="domcontentloaded")
++
++                result = _run_cli(endpoint, output_path, table_index=2)
++                _check_cli_output(result, page_url)
++                _check_csv(output_path, page_url)
++                selector_output = temp_dir / "selected-by-selector.csv"
++                selector_result = _run_cli(
++                    endpoint,
++                    selector_output,
++                    selector="#dynamic-orders-table",
++                )
++                _check_cli_output(selector_result, page_url, discovered=False)
++                _check_csv(selector_output, page_url)
++                print(result.stdout, end="")
++                print(selector_result.stdout, end="")
++                print("表格选择与 CSV 导出烟测通过：已用真实 Chromium 和正式 CLI 验证动态表发现、选择及独立 CSV 读取。")
++                return 0
++    finally:
++        if browser_process is not None and browser_process.poll() is None:
++            browser_process.terminate()
++            try:
++                browser_process.wait(timeout=5)
++            except subprocess.TimeoutExpired:
++                browser_process.kill()
++                browser_process.wait(timeout=5)
++        server.shutdown()
++        server.server_close()
++        server_thread.join(timeout=5)
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
