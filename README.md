@@ -16,6 +16,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 - 使用真实 Chromium 检查指定网页中渲染后的链接、同页锚点和跳转目标，并生成可点击 HTML 与 CSV 修复清单。
 - 批量审计明确提供的网址，逐项显示访问状态，并将 HTTP 状态码、最终地址、页面标题和失败原因写入 CSV。
 - 使用现有 Chromium 会话检查当前网页的常见可访问性问题，按严重程度展示元素定位信息，并导出 HTML、CSV 或 JSON 报告。
+- 检查指定网页的浏览器控制台错误，并生成 Markdown 报告；报告中的查询参数和敏感请求头会脱敏。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 在浏览器会话中收藏当前页面并添加中文备注；之后可通过 `bookmark list` 查看收藏，用 `bookmark open` 在真实 Chromium 中重新打开，也可按编号删除。
 - 在真实浏览器中录制页面跳转、点击、文本输入、下拉选择、等待和截图，编辑选择器或输入值后保存为命名配方；可预览、导出独立 Playwright 脚本并逐步查看重放结果。
@@ -587,6 +588,25 @@ python scripts/smoke_accessibility_report.py
 ```
 
 烟测输出默认保存在 `$TMPDIR/browser-pilot-accessibility-report-smoke/`。此检查基于常见页面规则提供修复线索，不能替代完整的无障碍审计。
+
+## 检查浏览器控制台错误
+
+`console-errors` 使用 Chromium 打开指定网址，并将本次检查采集到的浏览器控制台错误与页面异常写入 Markdown 报告。通过 `--out` 指定报告文件（默认路径为 `results/console-errors.md`）：
+
+```sh
+uv run browser-pilot console-errors https://example.com/ \
+  --out results/console-errors.md
+```
+
+可用 `--timeout` 设置超时（毫秒），用 `--headed` 显示浏览器窗口，或用 `--profile` 复用浏览器配置：
+
+```sh
+uv run browser-pilot console-errors https://example.com/ \
+  --out results/console-errors.md --timeout 30000 \
+  --headed --profile ./browser-profile
+```
+
+报告中的网址查询参数和敏感请求头会脱敏。报告仍可能包含网页错误信息，分享前请检查内容。
 
 ## 检查网页失效链接
 

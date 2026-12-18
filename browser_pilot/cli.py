@@ -352,6 +352,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
     )
 
+    console_errors = commands.add_parser(
+        "console-errors",
+        help="检查网页控制台错误并生成 Markdown 报告",
+    )
+    console_errors.add_argument("url", metavar="网页地址", help="要检查的网页地址")
+    console_errors.add_argument(
+        "--out", type=Path, default=Path("results/console-errors.md"),
+        metavar="Markdown路径", help="Markdown 报告路径（默认：results/console-errors.md）",
+    )
+    console_errors.add_argument(
+        "--timeout", type=_positive_int, default=30_000, metavar="毫秒",
+        help="网页加载时限（默认：30000）",
+    )
+    console_errors.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
+    )
+    console_errors.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用持久化 Chromium 登录配置目录；也可设置 BROWSER_PILOT_PROFILE",
+    )
+
     page_screenshots = commands.add_parser(
         "page-screenshots", help="从网址清单逐页保存网页截图"
     )
@@ -1892,6 +1913,25 @@ def main() -> int:
             print(f"最终网址：{result['url']}")
             print(f"加载结果：{result['load_result']}")
             return 0 if result["ok"] else 1
+        elif args.command == "console-errors":
+            from .browser_console_error_report import run_browser_console_error_report
+
+            result = run_browser_console_error_report(
+                args.url,
+                args.out,
+                timeout=args.timeout,
+                headed=args.headed,
+                profile=args.profile,
+            )
+            counts = result["counts"]
+            print(
+                f"检查完成：控制台错误 {counts['console']} 条，"
+                f"页面异常 {counts['pageerror']} 条，"
+                f"HTTP 失败响应 {counts['http']} 条，"
+                f"请求失败 {counts['requestfailed']} 条。"
+            )
+            print(f"Markdown 报告：{result['output']}")
+            return 0
         elif args.command == "page-screenshots":
             from .page_screenshots.command import capture_url_file
 
