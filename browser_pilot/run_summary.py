@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 
 _MISSING = object()
@@ -127,6 +129,7 @@ class FailureSummary:
         return self.screenshot
 
     def to_dict(self) -> dict[str, Any]:
+        rerun_command = _redacted_rerun_command(self.rerun_command)
         return {
             "step": self.step,
             "action": self.action,
@@ -134,7 +137,7 @@ class FailureSummary:
             "error": self.error,
             "report": self.report,
             "screenshot": self.screenshot,
-            "rerun_command": self.rerun_command,
+            "rerun_command": rerun_command,
         }
 
     def __getitem__(self, key: str) -> Any:
@@ -200,6 +203,8 @@ class RunSummary:
         return self.failure.error if self.failure else None
 
     def to_dict(self) -> dict[str, Any]:
+        url = _redacted_url(self.url)
+        rerun_command = _redacted_rerun_command(self.rerun_command)
         return {
             "run_id": self.run_id,
             "recipe": self.recipe,
@@ -207,7 +212,7 @@ class RunSummary:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "page_title": self.page_title,
-            "url": self.url,
+            "url": url,
             "steps": [step.to_dict() for step in self.steps],
             "extractions": [item.to_dict() for item in self.extractions],
             "artifacts": list(self.artifacts),
@@ -216,7 +221,7 @@ class RunSummary:
             "failure": self.failure.to_dict() if self.failure else None,
             "run_record": self.run_record,
             "recipe_path": self.recipe_path,
-            "rerun_command": self.rerun_command,
+            "rerun_command": rerun_command,
         }
 
     def __getitem__(self, key: str) -> Any:
@@ -854,6 +859,105 @@ def _md(value: Any) -> str:
     return str(value or "").replace("`", "\\`").replace("|", "\\|").replace("\n", " ").strip()
 
 
+def _redacted_rerun_command(command: str | None) -> str | None:
+    if command is None:
+        return None
+    try:
+        arguments = shlex.split(command)
+    except ValueError:
+        return "browser-pilot recipe replay REPLACE_ME"
+
+    redact_options = {
+        "--u": _redacted_url_with_status,
+        "--ur": _redacted_url_with_status,
+        "--url": _redacted_url_with_status,
+        "--par": _redacted_param_argument,
+        "--para": _redacted_param_argument,
+        "--param": _redacted_param_argument,
+    }
+    index = 0
+    while index < len(arguments):
+        if arguments[index] == "--":
+            break
+        option, separator, value = arguments[index].partition("=")
+        redact_value = redact_options.get(option)
+        if redact_value is None:
+            index += 1
+            continue
+        if separator:
+            redacted_value, _ = redact_value(value)
+            arguments[index] = option + "=" + redacted_value
+        elif index + 1 < len(arguments):
+            index += 1
+            arguments[index], _ = redact_value(arguments[index])
+        else:
+            break
+        index += 1
+    return shlex.join(arguments)
+
+
+def _redacted_param_argument(argument: str) -> tuple[str, bool]:
+    name, separator, value = argument.partition("=")
+    if not separator:
+        return argument, False
+    if _is_sensitive_name(unquote_plus(name)):
+        return f"{name}=REPLACE_ME", True
+    redacted_value, redacted = _redacted_url_with_status(value)
+    if redacted:
+        return f"{name}={redacted_value}", True
+    return argument, False
+
+
+def _redacted_url(url: str) -> str:
+    redacted_url, _ = _redacted_url_with_status(url)
+    return redacted_url
+
+
+def _redacted_url_with_status(url: str) -> tuple[str, bool]:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "REPLACE_ME", True
+
+    redacted = False
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = "REPLACE_ME:REPLACE_ME@" + netloc.rsplit("@", 1)[1]
+        redacted = True
+
+    query, query_redacted = _redacted_url_parameters(parts.query)
+    fragment, fragment_redacted = _redacted_url_parameters(parts.fragment)
+    redacted = redacted or query_redacted or fragment_redacted
+    return urlunsplit((parts.scheme, netloc, parts.path, query, fragment)), redacted
+
+
+def _redacted_url_parameters(value: str) -> tuple[str, bool]:
+    if "=" not in value:
+        return value, False
+
+    redacted = False
+    parameters = []
+    for parameter in value.split("&"):
+        name, separator, _ = parameter.partition("=")
+        if separator and _is_sensitive_name(unquote_plus(name)):
+            parameters.append(f"{name}=REPLACE_ME")
+            redacted = True
+        else:
+            parameters.append(parameter)
+    return "&".join(parameters), redacted
+
+
+def _is_sensitive_name(name: str) -> bool:
+    return bool(
+        re.search(
+            r"password|passwd|pwd|passphrase|密码|secret|token|(?:api|access|client|private|public)?[_-]?key|"
+            r"auth|credential|cookie|session|signature|sig|jwt|bearer|oauth|code",
+            name,
+            re.IGNORECASE,
+        )
+    )
+
+
 def _render_markdown(summary: RunSummary) -> str:
     lines = [
         "# Browser Pilot Run Summary",
@@ -873,7 +977,8 @@ def _render_markdown(summary: RunSummary) -> str:
 
     lines.extend(["", "## Page", ""])
     lines.append(f"- Title: {_md(summary.page_title) or '（none）'}")
-    lines.append(f"- URL: `{_md(summary.url)}`" if summary.url else "- URL: （none）")
+    redacted_url = _redacted_url(summary.url)
+    lines.append(f"- URL: `{_md(redacted_url)}`" if redacted_url else "- URL: （none）")
 
     lines.extend(["", "## Extractions", ""])
     if summary.extractions:
@@ -924,7 +1029,8 @@ def _render_markdown(summary: RunSummary) -> str:
             lines.append(f"- Failure report: `{_md(failure.report)}`")
         if failure.screenshot:
             lines.append(f"- Failure screenshot: `{_md(failure.screenshot)}`")
-        if failure.rerun_command:
+        redacted_rerun_command = _redacted_rerun_command(failure.rerun_command)
+        if redacted_rerun_command:
             lines.extend(
                 [
                     "",
@@ -935,14 +1041,14 @@ def _render_markdown(summary: RunSummary) -> str:
                     "",
                 ]
             )
-            if "REPLACE_ME" in failure.rerun_command:
+            if "REPLACE_ME" in redacted_rerun_command:
                 lines.extend(
                     [
                         "以下命令中的敏感值已使用 `REPLACE_ME` 隐藏，请在执行前替换为实际值。",
                         "",
                     ]
                 )
-            lines.extend(["```sh", failure.rerun_command, "```"])
+            lines.extend(["```sh", redacted_rerun_command, "```"])
 
     lines.extend(["", "## Run Artifacts", ""])
     if summary.report:
