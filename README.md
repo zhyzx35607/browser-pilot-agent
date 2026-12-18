@@ -39,7 +39,7 @@ uv sync --extra dev
 uv run playwright install chromium
 ```
 
-Linux 若缺少 Chromium 系统库，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的冷机器准备方式见[安装与快速运行](#安装与快速运行)。
+Linux 若缺少 Chromium 系统库，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的全新环境准备方式见[安装与快速运行](#安装与快速运行)。
 
 ### 下载网页文件
 
@@ -151,9 +151,9 @@ uv run python scripts/smoke_recipe_run_artifacts.py
 
 ### 前置条件
 
-项目需要 Python 3.10 或更新版本。可直接用 `uv` 安装并管理 Python；Playwright Chromium 默认安装在当前用户的缓存目录，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 指定位置。Ubuntu 上运行完整 CI 烟测还需要 PDF 文本检查、虚拟显示和桌面交互工具。
+项目需要 Python 3.10 或更新版本。请先下载或克隆项目，并切换到包含 `pyproject.toml` 的仓库根目录；以下命令均在该目录执行。可直接用 `uv` 安装并管理 Python；Playwright Chromium 默认安装在当前用户的缓存目录，也可通过 `PLAYWRIGHT_BROWSERS_PATH` 指定位置。Ubuntu 上运行完整 CI 烟测还需要 PDF 文本检查、虚拟显示和桌面交互工具。
 
-### Ubuntu 冷机器准备
+### Ubuntu 全新环境准备
 
 下面的步骤准备与 CI 相同的 Python 3.12、项目依赖和 Chromium。`poppler-utils`、`xdotool` 和 `xvfb` 用于完整 Linux 烟测。
 
@@ -171,7 +171,7 @@ uv sync --python 3.12 --extra dev
 uv run playwright install --with-deps chromium
 ```
 
-macOS 冷机器可用以下命令安装 `uv` 和 Python，再同步项目并安装 Chromium：
+macOS 全新环境可用以下命令安装 `uv` 和 Python，再同步项目并安装 Chromium：
 
 ```sh
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -181,7 +181,7 @@ uv sync --python 3.12 --extra dev
 uv run playwright install chromium
 ```
 
-Windows PowerShell 冷机器先安装 `uv`：
+Windows 全新环境先在 PowerShell 中安装 `uv`：
 
 ```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -902,60 +902,66 @@ uv run python scripts/smoke_annotated_capture.py
 
 ## 保存网页视觉基线并比较改版
 
-先用 `visual-baseline` 保存网址及桌面、手机全页截图，再在页面更新后对同一基线运行 `visual-compare`。比较命令沿用基线里的视口和全页/首屏设置，生成可离线打开的 `report.html`，包含前后截图滑动对比、红色差异高亮、变化像素比例，以及图片尺寸变化提示。报告和 PNG 原图保存在输出目录中。
+`visual-baseline` 会保存网页的桌面和手机截图；页面改版后，用 `visual-compare` 生成离线报告。报告包含前后截图滑动对比、差异高亮、变化像素比例和图片尺寸变化提示，PNG 原图也保存在报告目录中。
+
+首次使用时，在仓库根目录安装项目依赖和 Playwright Chromium：
 
 ```sh
-uv run browser-pilot visual-baseline https://example.com/ --out results/home-baseline
-uv run browser-pilot visual-compare results/home-baseline --out results/home-after-redesign
+uv sync
+uv run playwright install chromium
 ```
 
-默认使用桌面 `1440x900` 和手机 `390x844`，并截取完整页面。可以调整截图尺寸或只截首屏：
+以下示例使用仓库自带的两个静态页面，不访问外部站点。在第一个终端启动本地站点，并保持运行：
 
 ```sh
-uv run browser-pilot visual-baseline https://example.com/ \
-  --desktop 1280x800 --mobile 430x932 --first-screen \
-  --out results/home-baseline
+uv run python -m http.server 8765 --bind 127.0.0.1 --directory examples/visual_compare
 ```
 
-基线目录已经存在时，命令会保留原图并拒绝覆盖。只有明确执行 `--update` 才会重新采集并更新基线。若改版部署在另一个网址，可以在比较时用 `--url` 指定当前地址；比较仍使用原基线的视口和截图方式：
+在第二个终端切换到同一仓库根目录，保存基线、比较改版并打开报告：
 
 ```sh
-uv run browser-pilot visual-baseline https://example.com/v1/ --out results/site-baseline
-uv run browser-pilot visual-compare results/site-baseline \
-  --url https://example.com/v2/ --out results/site-v2-report
+BASELINE=results/site-baseline
+REPORT=results/site-after-redesign
+
+uv run browser-pilot visual-baseline http://127.0.0.1:8765/ --out "$BASELINE"
+uv run browser-pilot visual-compare "$BASELINE" \
+  --url http://127.0.0.1:8765/v2.html --out "$REPORT" --launch
 ```
 
-需要复用登录状态时，先用 `--headed` 在目标配置中登录，然后在基线采集和比较时传入相同的 `--profile`。也可以设置 `BROWSER_PILOT_PROFILE` 使用共享配置目录：
+`--launch` 会在默认浏览器中打开 `$REPORT/report.html`。报告也可稍后手动打开：
+
+```sh
+uv run python -c \
+  'from pathlib import Path; import sys, webbrowser; webbrowser.open(Path(sys.argv[1]).resolve().as_uri())' \
+  "$REPORT/report.html"
+```
+
+默认截取整页，视口为桌面 `1440x900`、手机 `390x844`；在基线命令中使用 `--desktop 1280x800`、`--mobile 430x932` 修改尺寸，或用 `--first-screen` 只截首屏。已有基线不会被覆盖；确认要重新采集时，才在基线命令中添加 `--update`。比较沿用基线的视口和截图方式，不修改原基线。
+
+命令等待页面触发 `load` 后截图，并在截图时禁用动画；不会自动滚动触发懒加载，也不会等待指定元素或异步业务数据就绪。`--timeout`（默认 `30000` 毫秒）设置页面加载和截图时限，不是额外等待时间。时间戳、随机推荐和异步内容仍可能造成差异，采集前应尽量固定测试数据和页面状态。
+
+比较按原始像素进行，不会缩放或拉伸 PNG。尺寸不同时，两张图按左上角对齐，在足以容纳两图的画布上标出新增或缺失区域；报告预览可能按比例缩小以适应窗口，可点击“查看原图”检查原始 PNG。变化像素比例仅表示像素差异，不代表变化的语义或严重程度。
+
+比较自己的网页时，将本地网址替换为有权访问的地址。若改版前后使用同一普通 HTTP(S) 网址，且不含用户名、密码、查询参数或片段，可省略比较命令的 `--url`；否则需显式提供完整网址，因为这些部分不会保存到基线中。
+
+需要登录时，先在相同的持久化 Chromium 配置中完成登录，再在基线采集和比较时使用同一个 `--profile`；也可设置 `BROWSER_PILOT_PROFILE`。例如，可先用 `bookmark save --url https://example.com/account --profile ./browser-profile` 打开浏览器，登录后回到终端按 Enter 保存，这也会收藏当前页面。`--headed` 只显示采集窗口，不会暂停等待手动登录。
 
 ```sh
 uv run browser-pilot visual-baseline https://example.com/account \
   --profile ./browser-profile --headed --out results/account-baseline
 uv run browser-pilot visual-compare results/account-baseline \
-  --profile ./browser-profile --out results/account-report
+  --profile ./browser-profile --out results/account-report --launch
 ```
 
-运行原创双版本演示站并用真实 Chromium 完成基线与改版比较：
+截图和报告保存在本机，Browser Pilot 不会上传这些文件；采集网页时仍会正常访问目标网站及其资源。保存的网址会移除用户名、密码、查询参数和片段，非 HTTP(S) 网址会隐藏，但网址路径、页面标题和截图仍可能包含账号、个人或业务信息，分享前请检查并遮盖敏感内容。报告不依赖在线资源，可断网查看；分享时请复制整个报告目录，保留 `report.html` 和相邻的 `images/`。
+
+安装完成后，也可运行真实 Chromium 本地烟测。`--out` 需指定不存在或为空的目录；再次运行时请换一个目录：
 
 ```sh
-uv run python scripts/smoke_visual_compare.py
+uv run python scripts/smoke_page_visual_compare.py --out results/page-visual-compare-smoke
 ```
 
-烟测报告与图片保存在 `results/visual-compare-smoke/`。
-
-也可以手动启动演示站，在另一个终端分别保存 `index.html` 版本并比较 `v2.html`：
-
-```sh
-python3 -m http.server 8765 --directory examples/visual_compare
-```
-
-```sh
-uv run browser-pilot visual-baseline http://127.0.0.1:8765/ \
-  --out results/visual-baseline
-uv run browser-pilot visual-compare results/visual-baseline \
-  --url http://127.0.0.1:8765/v2.html --out results/visual-compare
-```
-
-打开 `results/visual-compare/report.html` 查看报告。演示版有三处明确变化：主按钮向右移动、按钮颜色改变、服务卡片增加一项导致页面变高。完整说明见 [`examples/visual_compare/README.md`](examples/visual_compare/README.md)。
+脚本使用当前已安装的项目环境，不安装依赖或浏览器，也不访问外部站点。它会自动启动本地页面，保存桌面和手机基线，分别验证未改动和已改动页面的报告，并检查比较过程未修改基线。输出目录保留 `baseline/`、`unchanged/report.html`、`changed/report.html` 和 `commands.log`；省略 `--out` 时，会在 `$TMPDIR` 或系统临时目录下创建并保留唯一目录，结束时打印路径。双版本静态演示的更多说明见 [`examples/visual_compare/README.md`](examples/visual_compare/README.md)。
 
 ## 保存离线阅读包
 
