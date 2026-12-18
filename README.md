@@ -1091,7 +1091,7 @@ uv run python scripts/smoke_table_export.py
 
 烟测会验证预览、CSV 表头与特殊字符、三页导出、单页上限、末页禁用控件、重复页保护、异步加载，以及不会误点表单提交按钮。
 
-也可以直接运行单页自动发现烟测，脚本会启动本地页面和真实 Chromium，验证延迟填充的动态表格、自动发现与编号选择，并读取导出的 CSV：
+也可以直接运行单页自动发现烟测，脚本会启动本地页面和真实 Chromium，验证两张表的发现、编号选择、延迟填充的动态表格导出、独立读取 CSV，以及无表页面的中文提示和不生成文件：
 
 ```sh
 uv run python scripts/smoke_page_table_csv_export.py

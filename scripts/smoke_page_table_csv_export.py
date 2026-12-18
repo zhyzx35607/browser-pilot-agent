@@ -27,36 +27,44 @@ class TablePageHandler(BaseHTTPRequestHandler):
     """提供包含静态表和延迟填充表格的本地页面。"""
 
     def do_GET(self) -> None:
-        if self.path != "/tables.html":
+        if self.path == "/empty.html":
+            body = """<!doctype html>
+              <html lang="zh-CN">
+              <meta charset="utf-8">
+              <title>无表页面</title>
+              <body><p>此页面没有 HTML 表格。</p></body>
+              </html>""".encode("utf-8")
+        elif self.path == "/tables.html":
+            body = """<!doctype html>
+              <html lang="zh-CN">
+              <meta charset="utf-8">
+              <title>表格发现烟测</title>
+              <body>
+                <table id="warehouse-table">
+                  <caption>仓库概览（固定表）</caption>
+                  <thead><tr><th>仓库</th><th>库存</th></tr></thead>
+                  <tbody><tr><td>杭州仓</td><td>128</td></tr></tbody>
+                </table>
+                <table id="dynamic-orders-table">
+                  <caption>订单明细（动态表）</caption>
+                  <thead><tr><th>订单号</th><th>商品</th><th>备注</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+                <script>
+                  window.setTimeout(() => {
+                    document.querySelector('#dynamic-orders-table tbody').innerHTML =
+                      '<tr><td>ORD-2026-001</td><td>桂花乌龙茶</td>' +
+                        '<td>礼盒含逗号, 和 "引号"。</td></tr>' +
+                      '<tr><td>ORD-2026-002</td><td>青梅蜜饯</td>' +
+                        '<td>第一行<br>第二行，包装内附手写卡片。</td></tr>';
+                  }, 350);
+                </script>
+              </body>
+              </html>""".encode("utf-8")
+        else:
             self.send_error(404)
             return
 
-        body = """<!doctype html>
-          <html lang="zh-CN">
-          <meta charset="utf-8">
-          <title>表格发现烟测</title>
-          <body>
-            <table id="warehouse-table">
-              <caption>仓库概览（固定表）</caption>
-              <thead><tr><th>仓库</th><th>库存</th></tr></thead>
-              <tbody><tr><td>杭州仓</td><td>128</td></tr></tbody>
-            </table>
-            <table id="dynamic-orders-table">
-              <caption>订单明细（动态表）</caption>
-              <thead><tr><th>订单号</th><th>商品</th><th>备注</th></tr></thead>
-              <tbody></tbody>
-            </table>
-            <script>
-              window.setTimeout(() => {
-                document.querySelector('#dynamic-orders-table tbody').innerHTML =
-                  '<tr><td>ORD-2026-001</td><td>桂花乌龙茶</td>' +
-                    '<td>礼盒含逗号, 和 "引号"。</td></tr>' +
-                  '<tr><td>ORD-2026-002</td><td>青梅蜜饯</td>' +
-                    '<td>第一行<br>第二行，包装内附手写卡片。</td></tr>';
-              }, 350);
-            </script>
-          </body>
-          </html>""".encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -106,6 +114,7 @@ def _run_cli(
     *,
     selector: str | None = None,
     table_index: int | None = None,
+    expect_failure: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     command = [
         sys.executable,
@@ -140,11 +149,13 @@ def _run_cli(
             f"标准输出：\n{_captured_text(exc.stdout)}\n"
             f"标准错误：\n{_captured_text(exc.stderr)}"
         ) from exc
-    if result.returncode:
+    if result.returncode and not expect_failure:
         raise RuntimeError(
             f"表格导出 CLI 退出码为 {result.returncode}\n"
             f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
         )
+    if not result.returncode and expect_failure:
+        raise AssertionError("无表页面上的表格导出 CLI 应失败，但实际返回 0")
     return result
 
 
@@ -254,9 +265,33 @@ def main() -> int:
                 )
                 _check_cli_output(selector_result, page_url, discovered=False)
                 _check_csv(selector_output, page_url)
+                empty_url = f"http://127.0.0.1:{server.server_address[1]}/empty.html"
+                page.goto(empty_url, wait_until="domcontentloaded")
+                no_table_output = temp_dir / "no-table.csv"
+                no_table_result = _run_cli(
+                    endpoint,
+                    no_table_output,
+                    expect_failure=True,
+                )
+                if no_table_result.returncode != 2:
+                    raise AssertionError(
+                        f"无表页面应以退出码 2 失败，实际为 {no_table_result.returncode}"
+                    )
+                no_table_message = "browser-pilot 错误：当前 Chromium 页面没有可见的 HTML 表格"
+                if no_table_message not in no_table_result.stderr:
+                    raise AssertionError(
+                        f"无表错误提示不正确：\n{no_table_result.stderr}"
+                    )
+                no_table_summary = no_table_output.with_suffix(".summary.md")
+                if no_table_output.exists() or no_table_summary.exists():
+                    raise AssertionError("无表页面不应创建 CSV 或采集说明文件")
                 print(result.stdout, end="")
                 print(selector_result.stdout, end="")
-                print("表格选择与 CSV 导出烟测通过：已用真实 Chromium 和正式 CLI 验证动态表发现、选择及独立 CSV 读取。")
+                print(no_table_result.stderr, end="")
+                print(
+                    "表格选择与 CSV 导出烟测通过：已验证两张表发现、编号选择、动态表导出、"
+                    "独立 CSV 读取，以及无表提示和不落盘。"
+                )
                 return 0
     finally:
         if browser_process is not None and browser_process.poll() is None:
