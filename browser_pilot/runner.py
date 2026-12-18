@@ -47,6 +47,7 @@ def load_recipe(path: str | Path) -> dict[str, Any]:
         if action not in {
             "navigate",
             "fill",
+            "upload",
             "select",
             "click",
             "wait-for",
@@ -85,6 +86,21 @@ def _validate_recipe_step(action: str, config: dict[str, Any], index: int) -> No
             isinstance(value, (str, int, float)) for value in config["value"]
         ):
             raise RecipeError(f"第 {index} 步 select 的 'value' 列表只能包含标量")
+    elif action == "upload":
+        _recipe_target(config, index, action)
+        files = _recipe_required(config, "files", index, action)
+        if isinstance(files, str):
+            valid_files = bool(files)
+        elif isinstance(files, list):
+            valid_files = bool(files) and all(
+                isinstance(path, str) and bool(path) for path in files
+            )
+        else:
+            valid_files = False
+        if not valid_files:
+            raise RecipeError(
+                f"第 {index} 步 upload 的 'files' 必须是非空路径字符串或非空字符串列表"
+            )
     elif action in {"click", "wait-for"}:
         _recipe_required(config, "selector", index, action)
         _nonnegative_int(config.get("timeout", 30_000), "timeout", index)
@@ -385,6 +401,29 @@ def run_recipe(
                             )
                             step_reports.append(
                                 f"{index}. Filled {_target_description(target_kind, target)}"
+                            )
+                        elif action == "upload":
+                            target_kind, target = _recipe_target(config, index, action)
+                            files = config["files"]
+                            file_names = [files] if isinstance(files, str) else files
+                            recipe_dir = recipe_file.resolve().parent
+                            file_paths = [
+                                candidate.resolve()
+                                if (candidate := Path(file_name).expanduser()).is_absolute()
+                                else (recipe_dir / candidate).resolve()
+                                for file_name in file_names
+                            ]
+                            for file_path in file_paths:
+                                if not file_path.is_file():
+                                    raise RecipeError(
+                                        f"第 {index} 步 upload 的文件不存在或不是普通文件：{file_path}"
+                                    )
+                            _input_target_locator(page, target_kind, target).set_input_files(
+                                [str(file_path) for file_path in file_paths]
+                            )
+                            step_reports.append(
+                                f"{index}. Uploaded {len(file_paths)} file(s) to "
+                                f"{_target_description(target_kind, target)}"
                             )
                         elif action == "select":
                             target_kind, target = _recipe_target(config, index, action)
@@ -1326,6 +1365,7 @@ def _failure_action_label(action: str) -> str:
     return {
         "navigate": "导航",
         "fill": "填写",
+        "upload": "上传文件",
         "select": "选择",
         "click": "点击",
         "wait-for": "等待",
@@ -1342,6 +1382,12 @@ def _failure_step_description(action: str, step: str) -> str:
         return detail.replace("Navigated to ", "已导航至 ", 1)
     if action == "fill":
         return detail.replace("Filled ", "已填写元素 ", 1)
+    if action == "upload":
+        match = re.match(r"Uploaded (\d+) file\(s\) to (.+)", detail)
+        if match:
+            count, target = match.groups()
+            return f"已向元素 {target} 上传 {count} 个文件"
+        return "已完成文件上传"
     if action == "select":
         _, separator, selector = detail.rpartition(" in ")
         return f"已在元素 {selector} 中选择选项" if separator else "已完成选项选择"
