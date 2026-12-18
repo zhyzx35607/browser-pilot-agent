@@ -5,6 +5,46 @@ from __future__ import annotations
 from html import escape
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+
+def _split_http_url(url: str):
+    try:
+        parts = urlsplit(url)
+        hostname = parts.hostname
+        port = parts.port
+    except ValueError:
+        return None
+    if (
+        parts.scheme.lower() not in {"http", "https"}
+        or not hostname
+        or any(character.isspace() or ord(character) < 32 for character in parts.netloc)
+        or "\\" in parts.netloc
+    ):
+        return None
+    return parts, hostname, port
+
+
+def sanitize_url(url: str) -> str:
+    parsed = _split_http_url(url)
+    if parsed is None:
+        return "（网址已隐藏）"
+    parts, hostname, port = parsed
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    netloc = f"{host}:{port}" if port is not None else host
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def url_requires_explicit_override(url: str) -> bool:
+    parsed = _split_http_url(url)
+    if parsed is None:
+        return True
+    parts, _, _ = parsed
+    return (
+        "@" in parts.netloc
+        or "?" in url.split("#", 1)[0]
+        or "#" in url
+    )
 
 
 def write_visual_report(
@@ -49,13 +89,14 @@ def write_visual_report(
     <figure><figcaption>修改后 <a href="{refs['after']}" target="_blank" rel="noopener">查看原图</a><span>{after_width} × {after_height}</span></figcaption><a class="image-link" href="{refs['after']}" target="_blank" rel="noopener"><img src="{refs['after']}" alt="{label}修改后截图"></a></figure>
   </div>
   <div class="slider-row"><label for="slider-{index}">前后滑动对比</label><input class="visual-slider" id="slider-{index}" type="range" min="0" max="100" value="50" aria-label="{label}前后滑动对比"><output id="value-{index}">50%</output></div>
-  <figure class="overlay-figure"><figcaption>拖动滑块查看前后变化</figcaption><div class="overlay-stage"><img class="overlay-before" src="{refs['before']}" alt="{label}修改前"><img class="overlay-after" src="{refs['after']}" alt="{label}修改后"><span class="overlay-divider" aria-hidden="true"></span></div></figure>
+  <figure class="overlay-figure"><figcaption>拖动滑块查看前后变化</figcaption><div class="overlay-stage"><img class="overlay-before" src="{refs['before']}" alt="{label}修改前"><div class="overlay-after-layer"><img class="overlay-after" src="{refs['after']}" alt="{label}修改后"></div><span class="overlay-divider" aria-hidden="true"></span></div></figure>
   <figure class="diff-figure"><figcaption>差异高亮（红色为变化像素） <a href="{refs['diff']}" target="_blank" rel="noopener">查看原图</a><span>{width} × {height}</span></figcaption><a class="image-link" href="{refs['diff']}" target="_blank" rel="noopener"><img src="{refs['diff']}" alt="{label}差异高亮图"></a></figure>
 </section>
 <script>
 (() => {{
   const section = document.querySelectorAll('.comparison')[{index}];
   const slider = section.querySelector('.visual-slider');
+  const afterLayer = section.querySelector('.overlay-after-layer');
   const after = section.querySelector('.overlay-after');
   const divider = section.querySelector('.overlay-divider');
   const stage = section.querySelector('.overlay-stage');
@@ -77,6 +118,7 @@ def write_visual_report(
     const revealWidth = stage.clientWidth * amount / 100;
     const clippedWidth = Math.max(0, after.clientWidth - revealWidth);
     after.style.clipPath = 'inset(0 ' + clippedWidth + 'px 0 0)';
+    afterLayer.style.clipPath = 'inset(0 ' + (100 - amount) + '% 0 0)';
     divider.style.left = amount + '%';
     value.value = amount + '%';
     value.textContent = amount + '%';
@@ -90,7 +132,7 @@ def write_visual_report(
 </script>"""
         sections.append(section)
 
-    safe_url = escape(url, quote=True) if url else "未提供"
+    safe_url = escape(sanitize_url(url), quote=True) if url else "未提供"
     document = f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -118,6 +160,7 @@ def write_visual_report(
     .slider-row input {{ flex: 1; min-width: 80px; }}
     .slider-row output {{ min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }}
     .overlay-stage {{ position: relative; max-width: 100%; overflow: hidden; background: #e9edf0; }}
+    .overlay-after-layer {{ position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; background: #e9edf0; }}
     .overlay-stage img {{ position: absolute; top: 0; left: 0; display: block; max-width: none; height: auto; }}
     .overlay-divider {{ position: absolute; top: 0; bottom: 0; left: 50%; z-index: 2; width: 2px; background: #fff; box-shadow: 0 0 3px #0008; pointer-events: none; }}
     .diff-figure {{ margin-top: 26px; }}
@@ -126,7 +169,7 @@ def write_visual_report(
 </head>
 <body>
   <h1>网页视觉变化报告</h1>
-  <p class="intro">页面：{safe_url}<br>前后截图和差异图保存在本目录，可断网查看。红色像素表示截图中的可见变化，比例不代表变化的语义或严重程度。</p>
+  <p class="intro">页面：{safe_url}<br>前后截图和差异图保存在本目录，可断网查看。红色像素表示截图中的可见变化，比例不代表变化的语义或严重程度。<br>页面地址已去除凭据、查询参数和片段；截图仍可能包含页面中的私人信息，请妥善保管，分享前先检查图片。</p>
   {''.join(sections)}
 </body>
 </html>

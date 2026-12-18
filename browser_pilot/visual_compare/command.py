@@ -15,8 +15,8 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
-from ..browser_session import open_browser_session, save_browser_session
-from .report import write_visual_report
+from ..browser_session import open_browser_session
+from .report import sanitize_url, url_requires_explicit_override, write_visual_report
 
 Viewport = tuple[int, int]
 DEFAULT_VIEWPORTS: dict[str, Viewport] = {
@@ -46,6 +46,8 @@ def save_visual_baseline(
         )
     if not url.strip():
         raise ValueError("网址不能为空")
+    safe_url = sanitize_url(url)
+    requires_explicit_url = url_requires_explicit_override(url)
     if timeout < 1:
         raise ValueError("超时毫秒数须为正整数")
     viewports = {"desktop": _validate_viewport(desktop), "mobile": _validate_viewport(mobile)}
@@ -70,7 +72,7 @@ def save_visual_baseline(
                     page = context.new_page()
                     response = page.goto(url, wait_until="load", timeout=timeout)
                     if response is not None and response.status >= 400:
-                        raise RuntimeError(f"网页返回 HTTP {response.status}：{url}")
+                        raise RuntimeError(f"网页返回 HTTP {response.status}：{safe_url}")
                     screenshot = staged_dir / f"{name}.png"
                     page.screenshot(
                         path=str(screenshot),
@@ -87,20 +89,23 @@ def save_visual_baseline(
                         "title": page.title().strip(),
                     }
                     page.close()
-                except PlaywrightTimeoutError as exc:
-                    raise RuntimeError(f"页面加载或截图超过 {timeout / 1000:g} 秒：{url}") from exc
-                except (PlaywrightError, OSError) as exc:
-                    raise RuntimeError(f"浏览器无法打开或截取页面：{url}（{exc}）") from exc
+                except PlaywrightTimeoutError:
+                    raise RuntimeError(
+                        f"页面加载或截图超过 {timeout / 1000:g} 秒：{safe_url}"
+                    ) from None
+                except (PlaywrightError, OSError):
+                    raise RuntimeError(f"浏览器无法打开或截取页面：{safe_url}") from None
                 finally:
                     try:
-                        save_browser_session(context, profile=profile)
-                    finally:
                         context.close()
+                    except PlaywrightError:
+                        pass
 
         for name in viewports:
             os.replace(staged_dir / f"{name}.png", images_dir / f"{name}.png")
         manifest = {
-            "url": url,
+            "url": safe_url,
+            "requires_explicit_url": requires_explicit_url,
             "capture_mode": "full-page" if full_page else "first-screen",
             "timeout_ms": timeout,
             "captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -129,7 +134,14 @@ def run_visual_compare(
     if not manifest_path.is_file():
         raise FileNotFoundError(f"找不到视觉基线清单：{manifest_path}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_url = manifest["url"]
+    requires_explicit_url = manifest.get(
+        "requires_explicit_url", url_requires_explicit_override(manifest_url)
+    )
+    if not url and requires_explicit_url:
+        raise ValueError("基线网址包含未保存的凭据、查询参数或片段；请使用 --url 重新提供完整网址")
     capture_url = url or manifest["url"]
+    safe_url = sanitize_url(capture_url)
     timeout_ms = timeout if timeout is not None else int(manifest.get("timeout_ms", 30_000))
     full_page = manifest.get("capture_mode", "full-page") == "full-page"
     output = Path(out).expanduser().resolve()
@@ -163,7 +175,7 @@ def run_visual_compare(
                 page = context.new_page()
                 response = page.goto(capture_url, wait_until="load", timeout=timeout_ms)
                 if response is not None and response.status >= 400:
-                    raise RuntimeError(f"网页返回 HTTP {response.status}：{capture_url}")
+                    raise RuntimeError(f"网页返回 HTTP {response.status}：{safe_url}")
                 page.screenshot(
                     path=str(after_path),
                     full_page=full_page,
@@ -171,18 +183,18 @@ def run_visual_compare(
                     animations="disabled",
                 )
                 page.close()
-            except PlaywrightTimeoutError as exc:
+            except PlaywrightTimeoutError:
                 raise RuntimeError(
-                    f"页面加载或截图超过 {timeout_ms / 1000:g} 秒：{capture_url}"
-                ) from exc
-            except (PlaywrightError, OSError) as exc:
+                    f"页面加载或截图超过 {timeout_ms / 1000:g} 秒：{safe_url}"
+                ) from None
+            except (PlaywrightError, OSError):
                 after_path.unlink(missing_ok=True)
-                raise RuntimeError(f"浏览器无法打开或截取页面：{capture_url}（{exc}）") from exc
+                raise RuntimeError(f"浏览器无法打开或截取页面：{safe_url}") from None
             finally:
                 try:
-                    save_browser_session(context, profile=profile)
-                finally:
                     context.close()
+                except PlaywrightError:
+                    pass
 
             before_size = _image_size(before_path)
             after_size = _image_size(after_path)
@@ -202,10 +214,10 @@ def run_visual_compare(
                 }
             )
 
-    report = write_visual_report(comparisons, output / "report.html", url=capture_url)
+    report = write_visual_report(comparisons, output / "report.html", url=safe_url)
     result_manifest = {
         "baseline": str(manifest_path),
-        "url": capture_url,
+        "url": safe_url,
         "capture_mode": manifest.get("capture_mode", "full-page"),
         "comparisons": [
             {
@@ -251,19 +263,29 @@ def compare_images(
     after_canvas.paste(after, (0, 0))
     difference = ImageChops.difference(before_canvas, after_canvas)
     channels = difference.split()
-    changed_mask = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
+    changed_mask = ImageChops.lighter(
+        ImageChops.lighter(channels[0], channels[1]), channels[2]
+    ).point(lambda value: 255 if value else 0)
     if before.size != after.size:
         # Treat newly added or removed image area as changed even if its pixels
         # happen to match the white canvas used to align the two screenshots.
         from PIL import ImageDraw
 
         draw = ImageDraw.Draw(changed_mask)
-        overlap_width = min(before.width, after.width)
-        overlap_height = min(before.height, after.height)
-        if width > overlap_width:
-            draw.rectangle((overlap_width, 0, width - 1, height - 1), fill=255)
-        if height > overlap_height:
-            draw.rectangle((0, overlap_height, width - 1, height - 1), fill=255)
+        row_boundaries = sorted({0, before.height, after.height})
+        for row_start, row_end in zip(row_boundaries, row_boundaries[1:]):
+            before_row_width = before.width if row_start < before.height else 0
+            after_row_width = after.width if row_start < after.height else 0
+            if before_row_width != after_row_width:
+                draw.rectangle(
+                    (
+                        min(before_row_width, after_row_width),
+                        row_start,
+                        max(before_row_width, after_row_width) - 1,
+                        row_end - 1,
+                    ),
+                    fill=255,
+                )
     histogram = changed_mask.histogram()
     changed = sum(histogram[1:])
 
