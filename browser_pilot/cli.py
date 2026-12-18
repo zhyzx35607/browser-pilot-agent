@@ -263,6 +263,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="CSS选择器", help="目标 HTML 表格的 CSS 选择器",
     )
     table_export.add_argument(
+        "--table-index", "--index", dest="table_index", type=_positive_int,
+        metavar="编号",
+        help="按可见表格编号选择目标表格（从 1 开始，省略时交互选择）",
+    )
+    table_export.add_argument(
         "--cdp-url", metavar="调试地址",
         help="连接已打开的 Chromium 并选择当前页面中的可见表格",
     )
@@ -397,7 +402,11 @@ def build_parser() -> argparse.ArgumentParser:
     tables.add_argument("url", metavar="网页地址", help="包含表格的网页地址")
     tables.add_argument(
         "--table-selector", "--selector", "--table", dest="table_selector",
-        metavar="CSS选择器", required=True, help="表格的 CSS 选择器"
+        metavar="CSS选择器", help="目标 HTML 表格的 CSS 选择器"
+    )
+    tables.add_argument(
+        "--table-index", "--index", dest="table_index", type=_positive_int,
+        metavar="编号", help="按可见表格编号选择目标表格（从 1 开始，省略时交互选择）"
     )
     tables.add_argument(
         "--next-selector", "--next", dest="next_selector",
@@ -1814,6 +1823,8 @@ def main() -> int:
             print(f"行级结果报告：{result['report']}")
             return 1 if any(row["status"] == "failed" for row in result["rows"]) else 0
         elif args.command == "table-export":
+            if args.table_selector and args.table_index is not None:
+                raise ValueError("--table-selector 与 --table-index 不能同时使用")
             if args.cdp_url:
                 if args.url:
                     raise ValueError("使用 --cdp-url 时不能再指定网页地址")
@@ -1825,18 +1836,18 @@ def main() -> int:
                     args.cdp_url,
                     args.out,
                     selector=args.table_selector,
+                    table_index=args.table_index,
                 )
             else:
                 if not args.url:
                     raise ValueError("请指定网页地址，或使用 --cdp-url 连接当前页面")
-                if not args.table_selector:
-                    raise ValueError("使用网页地址时必须指定 --table-selector")
                 from .table_export.command import run_table_export
 
                 result = run_table_export(
                     args.url,
                     args.out,
                     selector=args.table_selector,
+                    table_index=args.table_index,
                     next_selector=args.next_selector,
                     max_pages=args.max_pages,
                     headed=args.headed,
@@ -1919,12 +1930,15 @@ def main() -> int:
                     print(f"失败: {page['url']} — {page['error']}")
             return 1 if any(not page["ok"] for page in pages) else 0
         elif args.command == "tables":
+            if args.table_selector and args.table_index is not None:
+                raise ValueError("--table-selector 与 --table-index 不能同时使用")
             from .table_export.command import run_table_export
 
             result = run_table_export(
                 args.url,
                 args.out,
                 selector=args.table_selector,
+                table_index=args.table_index,
                 next_selector=args.next_selector,
                 max_pages=args.pages,
                 headed=args.headed,

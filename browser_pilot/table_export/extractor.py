@@ -9,11 +9,85 @@ from typing import Any
 from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from .discovery import DEFAULT_DISCOVERY_TIMEOUT_MS, DEFAULT_SETTLE_MS
 
-def preview_table(page: Page, selector: str) -> dict[str, Any]:
-    """Return a selected table's headers and up to five sample rows."""
+
+_TABLE_STABLE_SCRIPT = """async ({selector, settleMs}) => {
+  const table = document.querySelector(selector);
+  if (!table) return false;
+  const style = getComputedStyle(table);
+  if (table.hidden || table.getClientRects().length === 0 ||
+      style.display === 'none' || style.visibility === 'hidden') {
+    return false;
+  }
+  const snapshot = () => table.outerHTML;
+  const before = snapshot();
+  await new Promise(resolve => setTimeout(resolve, settleMs));
+  const current = document.querySelector(selector);
+  if (!current) return false;
+  const currentStyle = getComputedStyle(current);
+  return !current.hidden && current.getClientRects().length > 0 &&
+    currentStyle.display !== 'none' && currentStyle.visibility !== 'hidden' &&
+    current.outerHTML === before;
+}"""
+
+
+def wait_for_table_ready(
+    page: Page,
+    selector: str,
+    *,
+    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
+    settle_ms: int = DEFAULT_SETTLE_MS,
+) -> None:
+    """Wait for a visible table to be attached and briefly DOM-stable.
+
+    Frameworks frequently append table rows after ``DOMContentLoaded``.  A
+    short stability window lets preview and extraction observe those rows while
+    retaining a bounded wait for a selector that never appears.  If a visible
+    table keeps changing, extraction proceeds with its latest snapshot once the
+    timeout elapses.
+    """
+    if not selector.strip():
+        raise ValueError("表格选择器不能为空")
+    if timeout_ms < 1:
+        raise ValueError("表格发现超时必须为正数")
+    if settle_ms < 0:
+        raise ValueError("表格稳定等待时间不能为负数")
+
     table = page.locator(selector).first
-    table.wait_for(state="attached")
+    try:
+        table.wait_for(state="visible", timeout=timeout_ms)
+    except PlaywrightTimeoutError as exc:
+        raise ValueError(f"网页中没有找到可见的表格：{selector}") from exc
+
+    try:
+        page.wait_for_function(
+            _TABLE_STABLE_SCRIPT,
+            arg={"selector": selector, "settleMs": settle_ms},
+            timeout=timeout_ms,
+        )
+    except PlaywrightTimeoutError:
+        # The first wait confirmed a visible table.  A live dashboard can keep
+        # changing markup indefinitely, so use the current table rather than
+        # failing an otherwise valid export.
+        return
+
+
+def preview_table(
+    page: Page,
+    selector: str,
+    *,
+    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
+    settle_ms: int = DEFAULT_SETTLE_MS,
+) -> dict[str, Any]:
+    """Return a selected table's headers and up to five sample rows."""
+    wait_for_table_ready(
+        page,
+        selector,
+        timeout_ms=timeout_ms,
+        settle_ms=settle_ms,
+    )
+    table = page.locator(selector).first
     data = table.evaluate(_read_table_script())
     return {
         "selector": selector,
@@ -31,6 +105,8 @@ def extract_table(
     max_pages: int = 1,
     progress_callback: Callable[[int, int, str, int], None] | None = None,
     include_source: bool = False,
+    timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
+    settle_ms: int = DEFAULT_SETTLE_MS,
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
     """Extract table rows and optionally follow a Next control.
 
@@ -48,13 +124,19 @@ def extract_table(
     stop_reason = ""
 
     for page_number in range(1, max_pages + 1):
+        wait_for_table_ready(
+            page,
+            selector,
+            timeout_ms=timeout_ms,
+            settle_ms=settle_ms,
+        )
         tables = page.locator(selector)
-        if tables.count() == 0:
+        table_count = tables.count()
+        if table_count == 0:
             raise ValueError(f"网页中没有找到匹配的表格：{selector}")
-        if tables.count() > 1:
+        if table_count > 1:
             raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
         table = tables.first
-        table.wait_for(state="attached")
         page_headers, page_rows, signature = _read_table(table)
         if headers is None:
             headers = page_headers

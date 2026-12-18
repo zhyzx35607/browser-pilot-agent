@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 
 from ..browser_session import open_browser_session, save_browser_session
 from ..table_export_reports import write_table_export
+from .discovery import list_visible_tables
 from .extractor import extract_table
 from .preview import preview_selected_table
 
@@ -17,7 +18,8 @@ def run_table_export(
     url: str,
     output: str | Path,
     *,
-    selector: str,
+    selector: str | None = None,
+    table_index: int | None = None,
     next_selector: str | None = None,
     max_pages: int = 1,
     headed: bool = False,
@@ -31,6 +33,8 @@ def run_table_export(
         raise ValueError("--max-pages 必须至少为 1")
     if max_pages > 1 and not next_selector:
         raise ValueError("采集多页时必须提供 --next-selector")
+    if selector is not None and table_index is not None:
+        raise ValueError("--table-selector 与 --table-index 不能同时使用")
 
     visited_pages: list[tuple[str, int]] = []
     with sync_playwright() as playwright:
@@ -38,6 +42,8 @@ def run_table_export(
         page = context.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded")
+            if selector is None:
+                selector = _choose_visible_table(page, table_index=table_index)
             preview_selected_table(page, selector)
             try:
                 answer = input("按 Enter 确认导出，输入 n 取消：").strip().casefold()
@@ -98,17 +104,20 @@ def run_table_export_from_cdp(
     output: str | Path,
     *,
     selector: str | None = None,
+    table_index: int | None = None,
 ) -> dict[str, Any]:
     """Export the current page's loaded table without taking over its session."""
     output_path = Path(output).expanduser().resolve()
     if output_path.suffix.lower() != ".csv":
         raise ValueError("输出路径必须使用 .csv 扩展名")
+    if selector is not None and table_index is not None:
+        raise ValueError("--table-selector 与 --table-index 不能同时使用")
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.connect_over_cdp(cdp_url, timeout=10_000)
         page = _current_page_with_tables(browser.contexts)
         if selector is None:
-            selector = _choose_visible_table(page)
+            selector = _choose_visible_table(page, table_index=table_index)
 
         preview_selected_table(page, selector)
         try:
@@ -155,7 +164,8 @@ def _current_page_with_tables(contexts: list[Any]) -> Any:
                   focused: document.hasFocus(),
                   hasVisibleTable: [...document.querySelectorAll('table')].some(table => {
                     const style = getComputedStyle(table);
-                    return table.getClientRects().length > 0 &&
+                    return !table.hidden &&
+                      table.getClientRects().length > 0 &&
                       style.display !== 'none' && style.visibility !== 'hidden';
                   })
                 })"""
@@ -168,50 +178,10 @@ def _current_page_with_tables(contexts: list[Any]) -> Any:
     return focused_pages[-1] if focused_pages else candidates[-1][0]
 
 
-def _choose_visible_table(page: Any) -> str:
-    tables = page.evaluate(
-        """() => {
-          const visible = [...document.querySelectorAll('table')].filter(table => {
-            const style = getComputedStyle(table);
-            return table.getClientRects().length > 0 &&
-              style.display !== 'none' && style.visibility !== 'hidden';
-          });
-          const selectorFor = table => {
-            if (table.id) {
-              const idSelector = `#${CSS.escape(table.id)}`;
-              if (document.querySelectorAll(idSelector).length === 1) return idSelector;
-            }
-            const parts = [];
-            let element = table;
-            while (element && element.nodeType === Node.ELEMENT_NODE) {
-              let part = element.localName;
-              if (element.id) {
-                const idSelector = `#${CSS.escape(element.id)}`;
-                if (document.querySelectorAll(idSelector).length === 1) {
-                  parts.unshift(idSelector);
-                  break;
-                }
-              }
-              const sameTag = [...element.parentElement?.children || []]
-                .filter(sibling => sibling.localName === element.localName);
-              if (sameTag.length > 1) part += `:nth-of-type(${sameTag.indexOf(element) + 1})`;
-              parts.unshift(part);
-              element = element.parentElement;
-            }
-            return parts.join(' > ');
-          };
-          return visible.map(table => ({
-            selector: selectorFor(table),
-            caption: table.caption?.innerText.trim() || '',
-            headers: [...table.querySelectorAll('thead tr:last-child th')]
-              .map(cell => cell.innerText.trim()).filter(Boolean),
-            rows: [...table.querySelectorAll('tbody tr')].filter(row =>
-              row.getClientRects().length > 0).length
-          }));
-        }"""
-    )
+def _choose_visible_table(page: Any, *, table_index: int | None = None) -> str:
+    tables = list_visible_tables(page)
     if not tables:
-        raise ValueError("当前 Chromium 页面没有可见的 HTML 表格")
+        raise ValueError("当前页面没有可见的 HTML 表格")
     print(f"当前页面：{page.url}")
     print("可见表格：")
     for index, table in enumerate(tables, start=1):
@@ -221,16 +191,19 @@ def _choose_visible_table(page: Any) -> str:
             f"  {index}. {caption}；{table['rows']} 行；"
             f"表头：{headers}"
         )
-    try:
-        answer = input("输入表格序号选择，输入 q 取消：").strip().casefold()
-    except EOFError as exc:
-        raise ValueError("未收到表格序号，已取消") from exc
-    if answer in {"q", "n", "no", "否", "不"}:
-        raise ValueError("已取消导出")
-    try:
-        index = int(answer)
-    except ValueError as exc:
-        raise ValueError("表格序号必须为数字") from exc
+    if table_index is None:
+        try:
+            answer = input("输入表格序号选择，输入 q 取消：").strip().casefold()
+        except EOFError as exc:
+            raise ValueError("未收到表格序号，已取消") from exc
+        if answer in {"q", "n", "no", "否", "不"}:
+            raise ValueError("已取消导出")
+        try:
+            index = int(answer)
+        except ValueError as exc:
+            raise ValueError("表格序号必须为数字") from exc
+    else:
+        index = table_index
     if not 1 <= index <= len(tables):
         raise ValueError(f"表格序号必须在 1 到 {len(tables)} 之间")
     return tables[index - 1]["selector"]

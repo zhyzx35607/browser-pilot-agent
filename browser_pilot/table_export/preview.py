@@ -8,11 +8,16 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
 from .extractor import preview_table as inspect_table
+from .extractor import wait_for_table_ready
 
 
 def preview_selected_table(page: Page, selector: str) -> dict[str, Any]:
     """Show a selected table's headers and sample rows before export."""
     try:
+        # A page can finish navigation before a client-side framework inserts
+        # the table.  Wait before checking the locator so delayed tables are
+        # handled through the same bounded readiness path as extraction.
+        wait_for_table_ready(page, selector)
         locator = page.locator(selector)
         if locator.count() == 0:
             raise ValueError(f"没有找到匹配的表格：{selector}")
