@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
+import platform
+import shlex
 import socket
 import subprocess
 import sys
@@ -13,6 +16,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+
+from playwright.sync_api import sync_playwright
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -122,17 +127,9 @@ def run_recipe(recipe_path: Path, output_dir: Path) -> subprocess.CompletedProce
         project_paths.append(environment["PYTHONPATH"])
     environment["PYTHONPATH"] = os.pathsep.join(project_paths)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    command = recipe_command(recipe_path, output_dir)
     return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "browser_pilot.cli",
-            "recipe",
-            "replay",
-            str(recipe_path),
-            "--out",
-            str(output_dir),
-        ],
+        command,
         cwd=PROJECT_ROOT,
         env=environment,
         capture_output=True,
@@ -141,6 +138,39 @@ def run_recipe(recipe_path: Path, output_dir: Path) -> subprocess.CompletedProce
         check=False,
         timeout=120,
     )
+
+
+def recipe_command(recipe_path: Path, output_dir: Path) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "browser_pilot.cli",
+        "recipe",
+        "replay",
+        str(recipe_path),
+        "--out",
+        str(output_dir),
+    ]
+
+
+def browser_environment() -> dict[str, str]:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            chromium_version = browser.version
+        finally:
+            browser.close()
+        executable_path = playwright.chromium.executable_path
+    return {
+        "python": sys.version.split()[0],
+        "python_executable": sys.executable,
+        "playwright": importlib.metadata.version("playwright"),
+        "browser_engine": "Chromium",
+        "browser_version": chromium_version,
+        "browser_executable": executable_path,
+        "headless": "true",
+        "platform": platform.platform(),
+    }
 
 
 def write_recipe(path: Path, name: str, steps: list[dict[str, object]]) -> None:
@@ -170,6 +200,25 @@ def read_run_record(output_dir: Path) -> tuple[dict[str, object], Path]:
     return json.loads(record_path.read_text(encoding="utf-8")), record_path
 
 
+def scenario_evidence(
+    recipe_path: Path,
+    output_dir: Path,
+    result: subprocess.CompletedProcess[str],
+    record: dict[str, object],
+    record_path: Path,
+    disk_files: list[dict[str, object]],
+) -> dict[str, object]:
+    return {
+        "official_entry_command": shlex.join(recipe_command(recipe_path, output_dir)),
+        "exit_code": result.returncode,
+        "stdout": result.stdout.rstrip(),
+        "stderr": result.stderr.rstrip(),
+        "run_record_path": str(record_path.resolve()),
+        "run_record": record,
+        "disk_files": disk_files,
+    }
+
+
 def assert_no_sensitive_output(
     result: subprocess.CompletedProcess[str],
     output_dir: Path,
@@ -196,6 +245,7 @@ def assert_no_sensitive_output(
 
 
 def main() -> int:
+    environment = browser_environment()
     server = ThreadingHTTPServer(("127.0.0.1", 0), DownloadFixtureHandler)
     server.fixture_state = {
         "authorization_seen": False,
@@ -242,6 +292,7 @@ def main() -> int:
                 "report_2.csv": SECOND_CONTENT,
             }
             saved_names: set[str] = set()
+            multiple_disk_files: list[dict[str, object]] = []
             for download in downloads:
                 require(isinstance(download, dict), f"附件记录格式无效：{download!r}")
                 saved_path = download.get("path")
@@ -258,6 +309,20 @@ def main() -> int:
                 root_file = multi_output / saved_name
                 require(root_file.is_file(), f"下载目录中没有附件：{root_file}")
                 require(root_file.read_bytes() == expected_content, f"下载目录中的附件内容不匹配：{root_file}")
+                output_line = (
+                    f"下载文件：{saved_name}（{len(expected_content)} 字节），"
+                    f"保存至 {root_file.resolve()}"
+                )
+                require(output_line in multiple.stdout, f"CLI 摘要没有列出实际文件：{output_line}", multiple)
+                multiple_disk_files.append(
+                    {
+                        "filename": saved_name,
+                        "bytes": archived_file.stat().st_size,
+                        "output_path": str(root_file.resolve()),
+                        "archive_path": str(archived_file.resolve()),
+                        "content_matches_fixture": archived_file.read_bytes() == expected_content,
+                    }
+                )
                 saved_names.add(saved_name)
             require(saved_names == set(expected_files), f"同名附件未分别保存：{saved_names!r}")
             require(server.fixture_state["cookie_seen"], "下载请求没有携带本地页面设置的 Cookie")
@@ -272,11 +337,13 @@ def main() -> int:
             )
             no_download = run_recipe(empty_recipe, empty_output)
             require(no_download.returncode == 0, "无下载配方执行失败", no_download)
-            empty_record, _ = read_run_record(empty_output)
+            empty_record, empty_record_path = read_run_record(empty_output)
             require(empty_record.get("status") == "success", "无下载运行状态不成功")
             require(empty_record.get("downloads") == [], "无下载运行记录了附件")
             require(empty_record.get("download_failures") == [], "无下载运行记录了失败项")
             require(empty_record.get("download_status") == "none", "无下载状态应为 none")
+            require("下载状态：无下载" in no_download.stdout, "CLI 摘要没有报告无下载状态", no_download)
+            require("下载文件：无" in no_download.stdout, "CLI 摘要没有报告无下载文件", no_download)
             assert_no_sensitive_output(no_download, empty_output, [])
 
             failure_recipe = workspace / "failure.yaml"
@@ -302,16 +369,59 @@ def main() -> int:
             require(not failure.get("path"), f"失败项不应包含成功保存路径：{failure!r}")
             require(failure_record.get("downloads") == [], "失败附件被错误记录为成功")
             require(failure_record.get("download_status") == "failed", "失败下载状态应为 failed")
+            require("下载状态：失败" in failed_download.stdout, "CLI 摘要没有报告下载失败", failed_download)
+            require("下载文件：无" in failed_download.stdout, "失败下载被 CLI 摘要列为成功文件", failed_download)
+            require("下载失败数：1" in failed_download.stdout, "CLI 摘要没有报告失败数", failed_download)
             require(
                 {path.name for path in failure_output.iterdir() if path.is_file()} == {"report.md"},
                 f"失败附件留下了不完整文件：{list(failure_output.iterdir())!r}",
             )
             assert_no_sensitive_output(failed_download, failure_output, failure_urls)
 
-            print(
-                "配方下载烟测通过：recipe replay 使用真实 Chromium 打开本地页面，"
-                "两个同名附件分别保存并核对内容及运行记录，且覆盖无下载、截断响应失败和敏感信息脱敏。"
+            multiple_record_path = multi_output / "runs" / multiple_record["run_id"] / "run.json"
+            failure_record_path = failure_output / "runs" / failure_record["run_id"] / "run.json"
+            evidence = {
+                "smoke": "scripts/smoke_download_results.py",
+                "browser_environment": environment,
+                "scenarios": {
+                    "multiple_same_name_downloads": scenario_evidence(
+                        multi_recipe,
+                        multi_output,
+                        multiple,
+                        multiple_record,
+                        multiple_record_path,
+                        multiple_disk_files,
+                    ),
+                    "no_download": scenario_evidence(
+                        empty_recipe,
+                        empty_output,
+                        no_download,
+                        empty_record,
+                        empty_record_path,
+                        [],
+                    ),
+                    "failed_download_not_success": scenario_evidence(
+                        failure_recipe,
+                        failure_output,
+                        failed_download,
+                        failure_record,
+                        failure_record_path,
+                        [],
+                    ),
+                },
+                "sensitive_information_redaction": "passed",
+                "disk_content_verification": "passed",
+                "smoke_exit_code": 0,
+            }
+            evidence_json = json.dumps(evidence, ensure_ascii=False, indent=2)
+            forbidden_values = [COOKIE_VALUE, AUTHORIZATION_VALUE, URL_TOKEN]
+            require(
+                all(value not in evidence_json for value in forbidden_values),
+                "证据摘要泄露了敏感测试值",
             )
+            print("=== 浏览器下载结果烟测完整证据 ===")
+            print(evidence_json)
+            print("=== 浏览器下载结果烟测退出码：0 ===")
             return 0
     finally:
         server.shutdown()
