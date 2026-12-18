@@ -216,17 +216,31 @@ uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 
 ### 恢复烟测：复制即跑
 
-在仓库根目录执行以下命令，准备开发依赖、安装 Playwright Chromium，并验证真实 CLI 配方回放与本地文章提取。需要 Python 3.10 或更新版本、`uv` 和可写的 `$TMPDIR`；烟测只访问本地示例网页，不访问外部站点：
+在仓库根目录准备 Python 环境和 Playwright Chromium。需要 Python 3.10 或更新版本、`uv` 和可写的临时目录（可通过 `$TMPDIR` 指定）；`uv sync --extra dev` 会安装项目及开发依赖（包括 Playwright Python 包），下一条命令安装 Chromium 浏览器：
 
 ```sh
 uv sync --extra dev
 uv run playwright install chromium
-uv run python scripts/smoke_recipe_extract_recovery.py
 ```
 
-已有依赖和 Chromium 时，可直接运行最后一条命令。烟测会启动本地文章页面，通过真实 Chromium 和正式 CLI 分别运行 `recipe replay` 与 `extract`，并核对提取结果、截图及报告；它复用当前 Playwright 浏览器缓存，不访问外部站点。若找不到浏览器，可先运行安装命令，并确认 `PLAYWRIGHT_BROWSERS_PATH` 指向其缓存目录。Linux 因系统库缺失无法启动时，将浏览器安装命令替换为 `uv run playwright install --with-deps chromium`。
+使用仓库虚拟环境运行脚本，确保 `python` 和已安装依赖属于同一环境。macOS/Linux 可先激活环境：
 
-烟测输出默认写入临时目录，并在结束后清理。需要保留结果时，可运行 CI 使用的提取恢复脚本，并用 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定目录；其中 `extracted.json` 与 `extracted.report.md` 会保留，避免并发运行互相覆盖：
+```sh
+source .venv/bin/activate
+python scripts/smoke_recipe_extract_recovery.py
+```
+
+Windows PowerShell 激活命令为 `.\.venv\Scripts\Activate.ps1`，激活后同样运行 `python scripts/smoke_recipe_extract_recovery.py`。不想激活环境时，可直接使用等效命令 `uv run python scripts/smoke_recipe_extract_recovery.py`。
+
+烟测会启动本地文章页面，通过真实 Chromium 和正式 CLI 依次运行 `recipe create`、`recipe run` 与 `extract`，并核对提取结果、截图及报告；只访问本地示例网页，不访问外部站点。烟测产物默认写入临时目录，并在结束后清理。
+
+**排查失败**
+- 若提示缺少 `playwright` 或 `browser_pilot`，请先运行 `uv sync --extra dev`，并确认已激活仓库的 `.venv`；也可用 `uv run python scripts/smoke_recipe_extract_recovery.py`，避免误用系统 Python。
+- 若提示找不到 Chromium 或浏览器无法启动，重新运行 `uv run playwright install chromium`。如果设置了 `PLAYWRIGHT_BROWSERS_PATH`，安装浏览器和运行烟测时必须使用同一个路径。
+- Linux 若提示缺少共享库/系统依赖，可改用 `uv run playwright install --with-deps chromium` 安装 Chromium 及其系统依赖；该操作可能需要系统包管理权限。
+- 失败时先保留终端中的退出码和 stderr；烟测会在失败信息中附上正式 CLI 子进程的 stdout/stderr。修复环境问题后再重跑。若需保留烟测生成的提取结果，请使用下方 CI 恢复脚本并设置 `SMOKE_EXTRACT_RECOVERY_OUT_DIR`。
+
+需要保留 CI 恢复脚本的结果时，可用 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定目录；其中 `extracted.json` 与 `extracted.report.md` 会保留，避免并发运行互相覆盖：
 
 ```sh
 SMOKE_EXTRACT_RECOVERY_OUT_DIR="$PWD/results/extract-recovery" \
@@ -1362,9 +1376,9 @@ uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 
 本地审计基线为提交 `651898120cd5adf8066d1df92f0d97cc5038a278`（2026-12-16）。此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
 
-历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，本次日志 API 请求因速率限制耗尽返回 HTTP 403。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
+历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）、Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）以及本次 Run `50259362877`（#199，提交 `f53fb0df47f1c0e069219555506a307f7e686370`，job `155013886836`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，本次日志 API 请求因速率限制耗尽返回 HTTP 403。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
 
-失败运行使用的原始命令块由 `.github/workflows/ci.yml` 中同名步骤定义，其中包含 `uv sync --extra dev`、浏览器准备、各配方与浏览器烟测、`uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"` 及 CSV/PNG 非空断言。该步骤单独执行的恢复验收命令为 `uv run python scripts/smoke_extract_ci_recovery.py`。此脚本启动本地 HTTP 样例站，通过真实 Chromium 和正式 CLI 分别运行配方回放与 `extract`，逐项比较标题、正文、来源网址及两种导出结果；懒加载等待值使用产品默认值 200 毫秒，避免测试以零等待覆盖正常配置。
+失败运行使用的原始命令块由 `.github/workflows/ci.yml` 中同名步骤定义，其中包含 `uv sync --extra dev`、浏览器准备、各配方与浏览器烟测、`uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"` 及 CSV/PNG 非空断言。该步骤单独执行的恢复验收命令为 `uv run python scripts/smoke_extract_ci_recovery.py`；本次新增的用户路径烟测为 `python scripts/smoke_recipe_extract_recovery.py`。前者启动本地 HTTP 样例站，通过真实 Chromium 和正式 CLI 分别运行配方回放与 `extract`，逐项比较标题、正文、来源网址及两种导出结果；后者额外通过正式 `recipe create` 保存命名配方，再用 `recipe run` 与 `extract` 各执行一次并比较产物。两者均使用产品默认等待值，避免测试以零等待覆盖正常配置。
 
 本地审计运行记录和可复跑命令见 [`docs/validation/extract-ci-recovery-2026-12-16.md`](docs/validation/extract-ci-recovery-2026-12-16.md)。本地成功只证明该次复现通过，不代替最终提交 SHA 的远端 CI 检查。
 

@@ -15,11 +15,10 @@ from pathlib import Path
 from typing import Iterator
 from urllib.parse import urlsplit
 
-from playwright.sync_api import sync_playwright
-
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPE = ROOT / "recipes" / "extract-article.yaml"
+RECIPE_NAME = "smoke-extract-article"
 TITLE = "配方恢复烟测：本地文章标题"
 BODY = "真实 Chromium 必须完整读取并提取这段本地中文正文。"
 ARTICLE_PATH = "/article?recovery=1"
@@ -79,35 +78,7 @@ def require(condition: bool, message: str) -> None:
         raise RuntimeError(message)
 
 
-def inspect_page_with_playwright(page_url: str) -> None:
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        try:
-            page = browser.new_page()
-            response = page.goto(page_url, wait_until="load", timeout=15_000)
-            require(
-                response is not None and response.status == 200,
-                f"本地页面未返回 HTTP 200：{page_url}",
-            )
-            require(page.title() == TITLE, f"页面标题不符：{page.title()!r}")
-            browser_row = page.locator("#article-record tbody tr").evaluate(
-                "row => ({"
-                "title: row.querySelector('.title').innerText.trim(),"
-                "body: row.querySelector('.body').innerText.trim(),"
-                "source_url: row.querySelector('.source a').href"
-                "})"
-            )
-            expected_row = {**EXPECTED_ROW, "source_url": page_url}
-            require(
-                browser_row == expected_row,
-                f"Playwright 读取的文章行不符：{browser_row!r}",
-            )
-        finally:
-            browser.close()
-    print("Playwright Chromium 已核对页面标题、正文和来源链接。")
-
-
-def run_cli(*arguments: str) -> None:
+def run_cli(*arguments: str) -> str:
     command = [sys.executable, "-m", "browser_pilot.cli", *arguments]
     result = subprocess.run(
         command,
@@ -124,6 +95,15 @@ def run_cli(*arguments: str) -> None:
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
     print(f"通过正式 CLI：{' '.join(command[3:])}")
+    return result.stdout
+
+
+def require_cli_output(output: str, phase: str, *expected: str) -> None:
+    missing = [text for text in expected if text not in output]
+    require(
+        not missing,
+        f"{phase} CLI 输出缺少 {missing!r}：\n{output}",
+    )
 
 
 def validate_output(
@@ -160,36 +140,60 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="browser-pilot-recipe-extract-") as temp:
         output_dir = Path(temp)
         profile_dir = output_dir / "profile"
-        replay_dir = output_dir / "recipe-replay"
+        recipe_run_dir = output_dir / "recipe-run"
         profile_dir.mkdir()
-        replay_dir.mkdir()
+        recipe_run_dir.mkdir()
 
         with serve_article() as page_url:
-            inspect_page_with_playwright(page_url)
-
-            replay_export = output_dir / "recipe-replay.json"
-            run_cli(
+            create_output = run_cli(
                 "recipe",
-                "replay",
+                "create",
+                RECIPE_NAME,
+                "--file",
                 str(RECIPE),
-                "--url",
-                page_url,
-                "--out",
-                str(replay_dir),
-                "--export",
-                str(replay_export),
                 "--profile",
                 str(profile_dir),
             )
-            replay_rows = validate_output(
-                replay_export,
-                replay_dir / "article-final.png",
-                replay_dir / "report.md",
+            require_cli_output(
+                create_output,
+                "recipe create",
+                f"已创建任务配方：{RECIPE_NAME}",
+            )
+            recipe_file = profile_dir / "recipes" / f"{RECIPE_NAME}.yaml"
+            require(recipe_file.is_file(), f"CLI 未保存命名配方：{recipe_file}")
+
+            recipe_run_export = output_dir / "recipe-run.json"
+            recipe_run_output = run_cli(
+                "recipe",
+                "run",
+                RECIPE_NAME,
+                "--url",
+                page_url,
+                "--out",
+                str(recipe_run_dir),
+                "--export",
+                str(recipe_run_export),
+                "--profile",
+                str(profile_dir),
+            )
+            require_cli_output(
+                recipe_run_output,
+                "recipe run",
+                "状态：成功",
+                "提取数量：1 行",
+                "提取结果：",
+                TITLE,
+                BODY,
+            )
+            recipe_run_rows = validate_output(
+                recipe_run_export,
+                recipe_run_dir / "article-final.png",
+                recipe_run_dir / "report.md",
                 page_url,
             )
 
             extract_export = output_dir / "extract.json"
-            run_cli(
+            extract_output = run_cli(
                 "extract",
                 str(RECIPE),
                 "--url",
@@ -199,6 +203,14 @@ def main() -> int:
                 "--profile",
                 str(profile_dir),
             )
+            require_cli_output(
+                extract_output,
+                "extract",
+                "状态：成功",
+                "提取数量：1 行",
+                "已完成配方 article",
+                "从 article 提取 1 行",
+            )
             extract_rows = validate_output(
                 extract_export,
                 output_dir / "extract.png",
@@ -207,10 +219,10 @@ def main() -> int:
             )
 
         require(
-            replay_rows == extract_rows,
-            "recipe replay 与 extract 的导出结果不一致",
+            recipe_run_rows == extract_rows,
+            "recipe run 与 extract 的导出结果不一致",
         )
-    print("配方回放与 extract 均已核对内容、截图和 Markdown 报告。")
+    print("recipe run 与 extract 均已核对内容、截图和 Markdown 报告。")
     return 0
 
 

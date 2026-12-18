@@ -1,0 +1,80 @@
+{
+  "url": "http://127.0.0.1:36383",
+  "csv": "/data/factory-workspaces/auto-20261218-browser-recipe-extract-ci-repair/examples/form_fill/sample.csv",
+  "mapping": {
+    "姓名": "full_name",
+    "邮箱": "email",
+    "项目类型": "project_type",
+    "优先级": "priority",
+    "进度通知": "updates",
+    "需求": "details"
+  },
+  "rows": [
+    {
+      "row": 1,
+      "status": "submitted",
+      "values": {
+        "姓名": "林晓雨",
+        "邮箱": "xiaoyu@example.test",
+        "项目类型": "调研",
+        "优先级": "高",
+        "进度通知": "yes",
+        "需求": "整理现有调研资料并生成摘要"
+      },
+      "matched": {
+        "姓名": "姓名",
+        "邮箱": "邮箱",
+        "项目类型": "项目类型",
+        "优先级": "优先级",
+        "进度通知": "接收进度通知",
+        "需求": "需求说明"
+      },
+      "feedback": "提交成功：林晓雨，需求已记录"
+    },
+    {
+      "row": 2,
+      "status": "submitted",
+      "values": {
+        "姓名": "周明",
+        "邮箱": "ming@example.test",
+        "项目类型": "运营",
+        "优先级": "普通",
+        "进度通知": "no",
+        "需求": "梳理每周运营数据和交接流程"
+      },
+      "matched": {
+        "姓名": "姓名",
+        "邮箱": "邮箱",
+        "项目类型": "项目类型",
+        "优先级": "优先级",
+        "进度通知": "接收进度通知",
+        "需求": "需求说明"
+      },
+      "feedback": "提交成功：周明，需求已记录"
+    },
+    {
+      "row": 3,
+      "status": "submitted",
+      "values": {
+        "姓名": "陈安",
+        "邮箱": "an@example.test",
+        "项目类型": "其他",
+        "优先级": "紧急",
+        "进度通知": "yes",
+        "需求": "制作供团队评审的交互原型"
+      },
+      "matched": {
+        "姓名": "姓名",
+        "邮箱": "邮箱",
+        "项目类型": "项目类型",
+        "优先级": "优先级",
+        "进度通知": "接收进度通知",
+        "需求": "需求说明"
+      },
+      "feedback": "提交成功：陈安，需求已记录"
+    }
+  ],
+  "report": "/data/factory-workspaces/auto-20261218-browser-recipe-extract-ci-repair/browser-pilot-form-fill-jwvg4cq1/batch-artifacts/form-fill-report.json",
+  "submitted_count": 3,
+  "failed_count": 0
+}
