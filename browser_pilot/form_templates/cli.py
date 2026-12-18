@@ -15,12 +15,12 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     actions = manager.add_subparsers(dest="action", required=True)
     create = actions.add_parser("create", help="扫描网页字段并保存新模板")
     listing = actions.add_parser("list", help="列出已保存的模板")
-    show = actions.add_parser("show", help="查看模板的网页地址、字段和值")
+    show = actions.add_parser("show", help="查看模板的网页地址、字段、启用状态和值")
     edit = actions.add_parser("edit", help="修改字段值并保存模板")
     copy = actions.add_parser("copy", help="将模板复制为独立副本")
     delete = actions.add_parser("delete", help="删除指定模板")
     preview = actions.add_parser("preview", help="对照网页预览待填内容，不写入字段")
-    fill = actions.add_parser("fill", help="填入全部匹配字段，支持 CSV 批量执行，不提交表单")
+    fill = actions.add_parser("fill", help="填入已启用且匹配的字段，支持 CSV 批量执行，不提交表单")
     studio = actions.add_parser("open", help="打开网页和填表模板编辑器")
 
     for parser in (create, show, edit, copy, delete, preview, fill):
@@ -46,11 +46,15 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         "--out", type=Path, default=Path("results/form-templates"), metavar="目录",
         help="结果输出目录（默认：results/form-templates）",
     )
-    for parser in (create, edit, preview, fill):
-        operation = "临时覆盖，不修改模板" if parser in (preview, fill) else "设置并保存字段值"
+    for parser, operation in (
+        (create, "仅选择显式指定的字段并设置值，省略 --set 时保存全部可扫描字段"),
+        (edit, "覆盖字段值并启用该字段，保存到模板"),
+        (preview, "为本次预览覆盖字段值并启用该字段"),
+        (fill, "为本次填入覆盖字段值并启用该字段"),
+    ):
         parser.add_argument(
             "--set", action="append", default=[], required=parser is edit, metavar="键=值",
-            help=f"{operation}；键可用标签、name 属性或 CSS 选择器，可重复指定",
+            help=f"{operation}。键可用标签、name 属性或 CSS 选择器，可重复指定",
         )
     for parser in (create, preview, fill):
         parser.add_argument("--headed", action="store_true", help="显示 Chromium 窗口")
@@ -74,9 +78,10 @@ def run(args: argparse.Namespace) -> int:
         for field in template["fields"]:
             label = field.get("label") or field.get("name") or field.get("selector")
             value = json.dumps(field["value"], ensure_ascii=False)
+            selection = "跳过" if field.get("skip") else "启用"
             print(
                 f"  {label}（{field.get('type', '未知')}，"
-                f"{field.get('selector', '')}）：{value}"
+                f"{field.get('selector', '')}，{selection}）：{value}"
             )
     elif args.action == "edit":
         from .command import with_values
