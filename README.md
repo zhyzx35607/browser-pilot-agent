@@ -214,19 +214,24 @@ test -s "${TMPDIR:-/tmp}/products.png"
 uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 ```
 
-### 最小冒烟
+### 恢复烟测：复制即跑
+
+在仓库根目录执行以下命令，准备开发依赖、安装 Playwright Chromium，并验证真实 CLI 配方回放与本地文章提取。需要 Python 3.10 或更新版本、`uv` 和可写的 `$TMPDIR`；烟测只访问本地示例网页，不访问外部站点：
 
 ```sh
-bash scripts/smoke_extract_recovery.sh
+uv sync --extra dev
+uv run playwright install chromium
+uv run python scripts/smoke_recipe_extract_recovery.py
 ```
 
-也可用一条命令验证配方回放与提取失败恢复。该脚本复用现有烟测，通过正式 CLI 和真实 Playwright Chromium 操作本地示例网页；依赖、缓存和临时文件放在 `$TMPDIR`，不会下载浏览器：
+已有依赖和 Chromium 时，可直接运行最后一条命令。烟测会启动本地文章页面，通过真实 Chromium 和正式 CLI 分别运行 `recipe replay` 与 `extract`，并核对提取结果、截图及报告；它复用当前 Playwright 浏览器缓存，不访问外部站点。若找不到浏览器，可先运行安装命令，并确认 `PLAYWRIGHT_BROWSERS_PATH` 指向其缓存目录。Linux 因系统库缺失无法启动时，将浏览器安装命令替换为 `uv run playwright install --with-deps chromium`。
+
+烟测输出默认写入临时目录，并在结束后清理。需要保留结果时，可运行 CI 使用的提取恢复脚本，并用 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定目录；其中 `extracted.json` 与 `extracted.report.md` 会保留，避免并发运行互相覆盖：
 
 ```sh
-uv run python scripts/smoke_ci_recipe_recovery.py
+SMOKE_EXTRACT_RECOVERY_OUT_DIR="$PWD/results/extract-recovery" \
+  bash scripts/smoke_extract_recovery.sh
 ```
-
-若烟测报告找不到浏览器，可运行 `uv run playwright install chromium` 并确认 `PLAYWRIGHT_BROWSERS_PATH` 指向安装目录；Linux 因系统库缺失无法启动时，运行 `uv run playwright install --with-deps chromium`。`smoke_ci_recipe_recovery.py` 的配方回放临时报告会随烟测结束清理；`smoke_extract_recovery.sh` 每次默认创建唯一的 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 目录，提取结果和报告分别写入其中的 `extracted.json` 与 `extracted.report.md`，避免并发烟测互相覆盖。可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录以便保留产物。
 
 ### 失败恢复
 
