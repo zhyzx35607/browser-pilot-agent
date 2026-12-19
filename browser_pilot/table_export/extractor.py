@@ -53,7 +53,7 @@ def wait_for_table_ready(
                 "!table.hidden && table.getClientRects().length > 0 && "
                 "getComputedStyle(table).display !== 'none' && "
                 "getComputedStyle(table).visibility !== 'hidden'})",
-                timeout=min(remaining_ms, 100),
+                timeout=min(remaining_ms, 1_000),
             )
         except PlaywrightError:
             snapshot = None
@@ -252,6 +252,32 @@ def _validate_next_page_control(control: Any, selector: str) -> None:
             f"下一页选择器必须匹配明确的翻页链接或按钮：{selector}"
         )
 
+    tag = details["tag"]
+    control_type = details["type"]
+    if (tag == "button" and control_type != "button") or (
+        tag == "input" and control_type != "button"
+    ):
+        raise ValueError(
+            f"下一页选择器匹配了表单提交控件，已拒绝点击；"
+            f"请改用非提交的翻页按钮：{selector}"
+        )
+
+    is_next_link = tag == "a" and "next" in details["rel"]
+    labels = [
+        re.sub(r"\s+", " ", label).strip().casefold()
+        for label in details["labels"]
+    ]
+    is_next_label = any(
+        re.fullmatch(r"(?:下一页|后一页|后页)(?:\s*[›»>→])?", label)
+        or re.fullmatch(r"next(?: page)?(?:\s*[›»>→])?", label)
+        for label in labels
+    )
+    if not is_next_link and not is_next_label:
+        raise ValueError(
+            f"下一页选择器必须指向明确标注为“下一页”的链接或按钮，"
+            f"或 rel=next 的链接：{selector}"
+        )
+
 
 def _wait_for_table_update(
     page: Page,
@@ -272,7 +298,7 @@ def _wait_for_table_update(
                 "!table.hidden && table.getClientRects().length > 0 && "
                 "getComputedStyle(table).display !== 'none' && "
                 "getComputedStyle(table).visibility !== 'hidden'})",
-                timeout=min(remaining_ms, 100),
+                timeout=min(remaining_ms, 1_000),
             )
         except PlaywrightError:
             snapshot = None
@@ -293,29 +319,6 @@ def _wait_for_table_update(
             return True
         page.wait_for_timeout(min(100, remaining_ms))
     return False
-
-    tag = details["tag"]
-    control_type = details["type"]
-    if (tag == "button" and control_type != "button") or (
-        tag == "input" and control_type != "button"
-    ):
-        raise ValueError(
-            f"下一页选择器匹配了表单提交控件，已拒绝点击；"
-            f"请改用非提交的翻页按钮：{selector}"
-        )
-
-    is_next_link = tag == "a" and "next" in details["rel"]
-    labels = [re.sub(r"\s+", " ", label).strip().casefold() for label in details["labels"]]
-    is_next_label = any(
-        re.fullmatch(r"(?:下一页|后一页|后页)(?:\s*[›»>→])?", label)
-        or re.fullmatch(r"next(?: page)?(?:\s*[›»>→])?", label)
-        for label in labels
-    )
-    if not is_next_link and not is_next_label:
-        raise ValueError(
-            f"下一页选择器必须指向明确标注为“下一页”的链接或按钮，"
-            f"或 rel=next 的链接：{selector}"
-        )
 
 
 def _source_field_name(headers: list[str]) -> str:
