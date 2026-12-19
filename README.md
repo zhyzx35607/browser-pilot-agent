@@ -7,6 +7,7 @@ Browser Pilot 使用 Playwright 和明确的选择器执行可重复的浏览器
 ## 功能亮点
 
 - 生成网页表单字段地图，查看标签、类型、必填状态和页面坐标；在交互侧栏点击字段即可滚动定位并高亮对应控件。
+- 使用 `form-json` 将网页表单字段导出为 JSON；字段记录包含 `label`、`name`、`type` 和 `value`，默认遮蔽 `password` 类型字段的值。
 - 将常用填表内容保存为[本地模板](#保存并复用网页填表模板)，在真实网页上预览、修改单个字段或按 CSV 批量填入，不自动提交。
 - 将一组网址批量拍成手机、平板和桌面截图，生成可按页面切换的中文离线预览册。
 - 使用现有 Chromium 登录会话将网页完整打印为 PDF 阅读稿，附带页面标题和来源网址，便于阅读与分享。
@@ -314,6 +315,20 @@ uv run browser-pilot form-map http://localhost:8765/form.html \
 要扫描已经打开的 Chromium 当前页面，可启动带远程调试端口的浏览器，再运行 `uv run browser-pilot form-map --cdp-url http://127.0.0.1:9222 --interactive`。
 
 运行 `uv run browser-pilot form-map --help` 可查看中文参数说明。`uv run --extra dev pytest -q tests/test_form_map_smoke.py` 覆盖字段扫描、JSON 输出与交互点击定位；`uv run python scripts/smoke_form_map_cdp.py` 使用独立临时 Chromium 验证 CDP 交互、关闭页面后退出和外部会话保留。[第二轮验收记录](docs/validation/form-map-round2.md)包含实际输出。
+
+## 将网页表单字段导出为 JSON
+
+`form-json` 使用真实浏览器读取指定本地页面或网页中的可见表单字段，并导出包含 `label`、`name`、`type`、`value` 的 JSON。隐藏字段和提交按钮不会导出；`password` 类型字段，以及字段名、ID、标签、占位提示或自动填充属性标记为密码、令牌、密钥等敏感信息的字段，其值默认会被遮蔽。可通过 `--out` 指定 JSON 文件路径；本地 HTML 文件请使用 `file://` 地址：
+
+```sh
+uv run browser-pilot form-json <本地或网页地址> --out results/form.json
+```
+
+运行真实浏览器烟测：
+
+```sh
+python scripts/smoke_form_json_export.py
+```
 
 ## 将网页保存为 PDF 阅读稿
 
