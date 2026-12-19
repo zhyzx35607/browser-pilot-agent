@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -57,16 +58,21 @@ def run_responsive_previews(
     profile: str | Path | None = None,
     headed: bool = False,
 ) -> dict[str, Any]:
-    """逐个视口复用持久会话，为网址清单输出截图与预览册。"""
-    urls = [
-        line.strip()
-        for line in Path(url_file).expanduser().read_text(encoding="utf-8-sig").splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
+    """逐个视口复用持久会话，为单个网址或网址清单输出截图与预览册。"""
+    source = str(url_file)
+    if source.lower().startswith(("http://", "https://")):
+        urls = [source]
+    else:
+        urls = [
+            line.strip()
+            for line in Path(url_file).expanduser().read_text(encoding="utf-8-sig").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
     if not urls:
         raise ValueError("网址清单中没有可采集的网址")
     viewports = resolve_viewports(presets, custom_viewports)
     output = Path(out).expanduser().resolve()
+    profile = profile or os.environ.get("BROWSER_PILOT_PROFILE") or output / ".browser-profile"
     image_dir = output / "images"
     image_dir.mkdir(parents=True, exist_ok=True)
     for previous_capture in image_dir.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].png"):
@@ -104,8 +110,9 @@ def run_responsive_previews(
                     if result["ok"]:
                         page_result["title"] = result["title"]
                     else:
+                        width, height = viewport["viewport"]
                         print(
-                            f"采集失败（{viewport['label']}）：{page_result['url']} "
+                            f"采集失败（{viewport['label']} {width}x{height}）：{page_result['url']} "
                             f"— {result['error']}"
                         )
             finally:

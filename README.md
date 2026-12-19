@@ -199,6 +199,23 @@ uv run playwright install chromium
 
 在已有可启动 Chromium 的环境中可跳过浏览器安装步骤。本地验证会读取已配置的 `PLAYWRIGHT_BROWSERS_PATH`；未配置时使用 Playwright 当前用户的默认缓存目录。
 
+### 使用 pip 的全新虚拟环境
+
+也可使用 Python 自带的 `venv` 和 `pip`。在仓库根目录执行以下命令，会在系统临时目录新建并激活虚拟环境、安装项目及 Chromium，然后运行本地响应式烟测和单网址采集。下列激活命令适用于 Ubuntu 和 macOS。
+
+```sh
+venv_dir="${TMPDIR:-/tmp}/browser-pilot-responsive-venv"
+python3 -m venv "$venv_dir"
+. "$venv_dir/bin/activate"
+python -m pip install -e .
+python -m playwright install chromium
+python scripts/smoke_responsive_screenshots.py
+preview_dir="${TMPDIR:-/tmp}/browser-pilot-responsive-previews"
+browser-pilot responsive-previews https://example.com/ --out "$preview_dir"
+```
+
+烟测默认将产物写入系统临时目录，也会遵循已设置的 `TMPDIR`。Ubuntu 若缺少 `venv` 模块，先运行 `sudo apt-get install python3-venv`；若缺少 Chromium 系统库，将浏览器安装命令改为 `python -m playwright install --with-deps chromium`。Windows 可在 PowerShell 中用 `$venvDir = Join-Path $env:TEMP 'browser-pilot-responsive-venv'` 创建临时目录下的环境，执行 `py -3 -m venv $venvDir` 和 `& "$venvDir\Scripts\Activate.ps1"`，随后运行上面的 `python -m pip` 及后续命令。
+
 安装完成后，可运行仓库中的真实 `extract` 配方。它会读取本地表格示例，并在 `$TMPDIR` 下生成 CSV、PNG 截图和 Markdown 报告。
 
 ```sh
@@ -744,7 +761,23 @@ uv run python scripts/smoke_responsive_previews.py
 
 2026-12-08 实测命令 `uv run python scripts/smoke_responsive_previews.py --out /tmp/browser-pilot-responsive-smoke-round2` 退出码为 `0`。两个原创页面通过手机、平板和桌面预设生成 6 张整页 PNG，另一个 404 页面显示明确失败；脚本还生成 `360x640` 自定义首屏截图，并在断网 Chromium 中切换页面、加载本地原图和打开 PNG 链接。
 
-将自己的网址逐行写入 UTF-8 文件 `urls.txt`，支持空行和以 `#` 开头的注释：
+以下命令会运行响应式截图与离线预览的完整烟测。
+
+```sh
+python scripts/smoke_responsive_screenshots.py
+```
+
+脚本使用当前 Python 调用正式 `responsive-previews` CLI，启动原创双页站并检查手机、平板和桌面的导航与布局，验证 PNG 尺寸、页面标题、网址和采集时间，再以 `file://` 在断网 Chromium 中切换预览并打开原图。它还验证 `360x640` 自定义首屏，以及 HTTP 404 对应的中文失败信息和 CLI 退出码 `1`。默认产物保存在临时目录并打印路径；可用 `--out "results/响应式截图 烟测"` 指定保留网址文件、PNG、预览册和 CLI 退出码记录的目录。
+
+可直接采集一个 HTTP 或 HTTPS 网页并生成预览册。
+
+```sh
+uv run browser-pilot responsive-previews https://example.com/ --out results/previews
+```
+
+离线查看时，用浏览器打开 `results/previews/index.html`。分享时只需复制 `index.html`、`images/` 和 `manifest.json`，不要复制可能保存登录状态的 `.browser-profile/`。
+
+批量采集支持 UTF-8 网址文件。将网址逐行写入 `urls.txt`，文件可包含空行和以 `#` 开头的注释。
 
 ```text
 https://example.com/
@@ -768,7 +801,7 @@ uv run browser-pilot responsive-previews urls.txt \
   --full-page --out results/custom
 ```
 
-单独使用 `--viewport` 时采集指定的自定义尺寸，和 `--preset` 一起使用时合并采集。`--timeout` 设置单次加载或截图的毫秒时限，`--headed` 显示浏览器，`--launch` 在采集结束后打开预览册。需要复用登录状态时，传入与其他浏览器命令相同的 `--profile`，也可通过 `BROWSER_PILOT_PROFILE` 指定共享配置目录。
+单独使用 `--viewport` 时采集指定的自定义尺寸，和 `--preset` 一起使用时合并采集。`--timeout` 设置单次加载或截图的毫秒时限，`--headed` 显示浏览器，`--launch` 在采集结束后打开预览册。未传入 `--profile` 且未设置 `BROWSER_PILOT_PROFILE` 时，浏览器配置保存在本次输出目录内。需要复用登录状态时，传入与其他浏览器命令相同的 `--profile`，也可通过 `BROWSER_PILOT_PROFILE` 指定共享配置目录。
 
 无法访问、HTTP 错误或超时会在对应视口显示中文失败提示，并保留其他页面的成功截图。全部成功时退出码为 `0`，包含采集失败时为 `1`，参数、文件或浏览器启动出错时为 `2`。
 
@@ -1694,6 +1727,7 @@ export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync --extra dev
 uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
+uv run python scripts/smoke_responsive_screenshots.py
 uv run python scripts/smoke_table_export.py
 uv run python scripts/smoke_recipe_replay.py
 uv run python scripts/smoke_page_change_report.py
@@ -1718,6 +1752,7 @@ uv run python scripts/smoke_recipe_form_fill.py
 uv run python scripts/smoke_recipe_failure_scene.py
 xvfb-run -a uv run python scripts/smoke_saved_sessions.py
 uv run python scripts/smoke_responsive_previews.py
+uv run python scripts/smoke_responsive_screenshots.py
 uv run python scripts/smoke_screenshot_gallery.py
 uv run python scripts/smoke_page_capture_gallery.py
 uv run python scripts/smoke_visual_compare.py

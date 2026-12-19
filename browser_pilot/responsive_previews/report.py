@@ -82,6 +82,7 @@ def _viewport(result: dict[str, Any]) -> str:
     name = escape(result["name"], quote=True)
     label = escape(result["label"])
     width, height = result["viewport"]
+    dimensions = f"{escape(str(width))} × {escape(str(height))}"
     timestamp = escape(result["captured_at"], quote=True)
     if result["ok"]:
         image = escape(quote(f"images/{result['screenshot']}"), quote=True)
@@ -96,9 +97,9 @@ def _viewport(result: dict[str, Any]) -> str:
             if result["detail"]
             else ""
         )
-        content = f'<div class="failure"><p class="error">无法采集 · {escape(result["error"])}</p>{detail}</div>'
+        content = f'<div class="failure"><p class="error">无法采集（{dimensions}） · {escape(result["error"])}</p>{detail}</div>'
     return f"""<figure class="viewport" data-viewport="{name}">
-      <figcaption><strong>{label}</strong><span>{width} × {height}</span></figcaption>
+      <figcaption><strong>{label}</strong><span>{dimensions}</span></figcaption>
       <time datetime="{timestamp}">{timestamp}</time>
       {content}
     </figure>"""
