@@ -96,6 +96,7 @@ def run_table_export(
         "pages": summary["pages_visited"],
         "source_urls": summary["source_urls"],
         "stop_reason": stop_reason,
+        "complete": summary["complete"],
     }
 
 
@@ -150,6 +151,7 @@ def run_table_export_from_cdp(
         "pages": 1,
         "source_urls": [source_url],
         "stop_reason": stop_reason,
+        "complete": summary["complete"],
     }
 
 

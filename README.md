@@ -1112,6 +1112,20 @@ uv sync --python 3.12
 uv run playwright install chromium
 ```
 
+也可以在 `$TMPDIR` 中准备独立环境和缓存，再运行下面的完整真实浏览器烟测。烟测会启动本地三页动态表格站点，通过已安装的 `browser-pilot table-export` 命令实际点击翻页，并保存命令、标准输出、CSV、摘要和 Chromium 截图；已有 Chromium 可复用，无需重复安装：
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+uv sync --extra dev
+source "$UV_PROJECT_ENVIRONMENT/bin/activate"
+python3 scripts/smoke_paginated_table_csv.py
+```
+
+若 Chromium 尚未准备，可在环境同步后运行 `uv run playwright install chromium`。烟测结束时会打印独立复核产物目录，包含完整三页导出、限定两页、末页禁用、翻页未更新和原有单页导出的实际结果。
+
 `table-export` 只读取页面中已加载、可见且呈现为 HTML `<table>` 的内容；不会导出普通文本表格或尚未渲染到页面中的数据。无需登录时，可直接提供网页地址。省略 `--table-selector` 后，命令会列出页面中可见的 HTML 表格及其编号；输入编号后查看预览，再按 Enter 确认导出，输入 `n` 可取消。以下命令会显示表格列表，供你查看并选择：
 
 ```sh
@@ -1204,7 +1218,7 @@ uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
 
 默认最多采集一页。`--headed` 只显示本次导出启动的 Chromium 窗口，不会在导航后暂停等待手工登录。需要登录时，优先按上文通过 `--cdp-url` 连接已登录的 Chromium；也可以先在可手动操作的命令中完成登录并保存 Browser Pilot 的持久化配置，再为 `table-export` 指定相同的 `--profile`，或设置 `BROWSER_PILOT_PROFILE` 环境变量。
 
-运行自动烟测可通过已安装的 `browser-pilot table-export` 命令入口，以真实 Chromium 检查三页导出和停止条件：
+较轻量的原有自动烟测仍可通过已安装的 `browser-pilot table-export` 命令入口，以真实 Chromium 检查三页导出和停止条件：
 
 ```sh
 uv run python scripts/smoke_table_export.py
