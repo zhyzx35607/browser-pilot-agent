@@ -1,6 +1,10 @@
 from pathlib import Path
 
+import pytest
+import yaml
+
 from browser_pilot import load_recipe
+from browser_pilot.runner import RecipeError
 
 RECIPES = Path(__file__).resolve().parents[1] / "recipes"
 
@@ -52,3 +56,29 @@ def test_extract_article_recipe_maps_page_content_and_source_url() -> None:
         "body": ".body",
         "source_url": {"selector": ".source a", "attribute": "href"},
     }
+
+
+@pytest.mark.parametrize("scroll_selector", ["", "   ", 1, None])
+def test_extract_table_rejects_invalid_lazy_scroll_selector(
+    tmp_path: Path, scroll_selector: object
+) -> None:
+    recipe_path = tmp_path / "invalid-scroll-selector.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "steps": [
+                    {
+                        "extract-table": {
+                            "selector": "#items",
+                            "columns": {"name": ".name"},
+                            "lazy_load": {"scroll_selector": scroll_selector},
+                        }
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RecipeError, match="lazy_load.scroll_selector"):
+        load_recipe(recipe_path)
