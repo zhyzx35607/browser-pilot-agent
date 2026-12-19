@@ -1923,14 +1923,14 @@ def main() -> int:
                     headed=args.headed,
                     profile=args.profile,
                 )
-            print(
-                f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
-            )
+            complete = result["complete"]
+            status = "采集完成" if complete else "采集未完成"
+            print(f"{status}：共 {result['pages']} 页、{result['rows']} 行。")
             print("来源网址：" + "、".join(result["source_urls"]))
             print(f"CSV 文件：{result['output']}")
             print(f"采集说明：{result['summary']}")
             print(f"停止原因：{result['stop_reason']}")
-            return 0
+            return 0 if complete else 1
         elif args.command == "page-export":
             from .page_export.command import run_page_export
 
@@ -2035,14 +2035,14 @@ def main() -> int:
                 headed=args.headed,
                 profile=args.profile,
             )
-            print(
-                f"采集完成：共 {result['pages']} 页、{result['rows']} 行。"
-            )
+            complete = result["complete"]
+            status = "采集完成" if complete else "采集未完成"
+            print(f"{status}：共 {result['pages']} 页、{result['rows']} 行。")
             print("来源网址：" + "、".join(result["source_urls"]))
             print(f"CSV 文件：{result['output']}")
             print(f"采集说明：{result['summary']}")
             print(f"停止原因：{result['stop_reason']}")
-            return 0
+            return 0 if complete else 1
         elif args.command == "record":
             from .recorder.session import capture_session
 

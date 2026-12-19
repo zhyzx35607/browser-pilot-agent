@@ -3,33 +3,15 @@
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
 from playwright.sync_api import Page
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from .discovery import DEFAULT_DISCOVERY_TIMEOUT_MS, DEFAULT_SETTLE_MS
-
-
-_TABLE_STABLE_SCRIPT = """async ({selector, settleMs}) => {
-  const table = document.querySelector(selector);
-  if (!table) return false;
-  const style = getComputedStyle(table);
-  if (table.hidden || table.getClientRects().length === 0 ||
-      style.display === 'none' || style.visibility === 'hidden') {
-    return false;
-  }
-  const snapshot = () => table.outerHTML;
-  const before = snapshot();
-  await new Promise(resolve => setTimeout(resolve, settleMs));
-  const current = document.querySelector(selector);
-  if (!current) return false;
-  const currentStyle = getComputedStyle(current);
-  return !current.hidden && current.getClientRects().length > 0 &&
-    currentStyle.display !== 'none' && currentStyle.visibility !== 'hidden' &&
-    current.outerHTML === before;
-}"""
 
 
 def wait_for_table_ready(
@@ -60,17 +42,36 @@ def wait_for_table_ready(
     except PlaywrightTimeoutError as exc:
         raise ValueError(f"网页中没有找到可见的表格：{selector}") from exc
 
-    try:
-        page.wait_for_function(
-            _TABLE_STABLE_SCRIPT,
-            arg={"selector": selector, "settleMs": settle_ms},
-            timeout=timeout_ms,
-        )
-    except PlaywrightTimeoutError:
-        # The first wait confirmed a visible table.  A live dashboard can keep
-        # changing markup indefinitely, so use the current table rather than
-        # failing an otherwise valid export.
-        return
+    deadline = time.monotonic() + timeout_ms / 1_000
+    previous_markup: str | None = None
+    stable_since = time.monotonic()
+    while time.monotonic() < deadline:
+        remaining_ms = max(1, int((deadline - time.monotonic()) * 1_000))
+        try:
+            snapshot = page.locator(selector).first.evaluate(
+                "table => ({markup: table.outerHTML, visible: "
+                "!table.hidden && table.getClientRects().length > 0 && "
+                "getComputedStyle(table).display !== 'none' && "
+                "getComputedStyle(table).visibility !== 'hidden'})",
+                timeout=min(remaining_ms, 1_000),
+            )
+        except PlaywrightError:
+            snapshot = None
+
+        now = time.monotonic()
+        markup = snapshot["markup"] if snapshot and snapshot["visible"] else None
+        if markup is None:
+            previous_markup = None
+            stable_since = now
+        elif markup != previous_markup:
+            previous_markup = markup
+            stable_since = now
+        elif (now - stable_since) * 1_000 >= settle_ms:
+            return
+        page.wait_for_timeout(min(100, remaining_ms))
+
+    # A live dashboard can keep changing markup indefinitely.  Use its latest
+    # visible table rather than failing an otherwise valid export.
 
 
 def preview_table(
@@ -122,6 +123,7 @@ def extract_table(
     source_field: str | None = None
     visited_pages: set[str] = set()
     stop_reason = ""
+    complete = True
 
     for page_number in range(1, max_pages + 1):
         wait_for_table_ready(
@@ -156,6 +158,7 @@ def extract_table(
         page_signature = repr((page_headers, page_rows))
         if page_signature in visited_pages:
             stop_reason = "下一页内容与已采集页面相同，已停止以避免重复采集"
+            complete = False
             break
         visited_pages.add(page_signature)
         source_urls.append(source_url)
@@ -197,26 +200,15 @@ def extract_table(
 
         _validate_next_page_control(next_button, next_selector)
         next_button.click()
-        try:
-            page.wait_for_function(
-                """async ({selector, previousText, stabilityMs}) => {
-                  const table = document.querySelector(selector);
-                  if (!table || !table.innerText.trim()) return false;
-                  const currentText = table.innerText;
-                  if (currentText === previousText) return false;
-                  await new Promise(resolve => setTimeout(resolve, stabilityMs));
-                  const stableTable = document.querySelector(selector);
-                  return !!stableTable && stableTable.innerText === currentText;
-                }""",
-                arg={
-                    "selector": selector,
-                    "previousText": signature,
-                    "stabilityMs": 1_000,
-                },
-                timeout=5_000,
-            )
-        except PlaywrightTimeoutError:
+        if not _wait_for_table_update(
+            page,
+            selector,
+            previous_text=signature,
+            timeout_ms=5_000,
+            stability_ms=1_000,
+        ):
             stop_reason = "点击下一页后表格内容未变化，已停止以避免重复采集"
+            complete = False
             break
 
     if not stop_reason:
@@ -229,6 +221,7 @@ def extract_table(
         "source_urls": source_urls,
         "headers": [*headers, source_field] if source_field is not None else headers,
         "stop_reason": stop_reason,
+        "complete": complete,
     }
 
 
@@ -270,7 +263,10 @@ def _validate_next_page_control(control: Any, selector: str) -> None:
         )
 
     is_next_link = tag == "a" and "next" in details["rel"]
-    labels = [re.sub(r"\s+", " ", label).strip().casefold() for label in details["labels"]]
+    labels = [
+        re.sub(r"\s+", " ", label).strip().casefold()
+        for label in details["labels"]
+    ]
     is_next_label = any(
         re.fullmatch(r"(?:下一页|后一页|后页)(?:\s*[›»>→])?", label)
         or re.fullmatch(r"next(?: page)?(?:\s*[›»>→])?", label)
@@ -281,6 +277,48 @@ def _validate_next_page_control(control: Any, selector: str) -> None:
             f"下一页选择器必须指向明确标注为“下一页”的链接或按钮，"
             f"或 rel=next 的链接：{selector}"
         )
+
+
+def _wait_for_table_update(
+    page: Page,
+    selector: str,
+    *,
+    previous_text: str,
+    timeout_ms: int,
+    stability_ms: int,
+) -> bool:
+    deadline = time.monotonic() + timeout_ms / 1_000
+    candidate_text: str | None = None
+    stable_since = 0.0
+    while time.monotonic() < deadline:
+        remaining_ms = max(1, int((deadline - time.monotonic()) * 1_000))
+        try:
+            snapshot = page.locator(selector).first.evaluate(
+                "table => ({text: table.innerText, visible: "
+                "!table.hidden && table.getClientRects().length > 0 && "
+                "getComputedStyle(table).display !== 'none' && "
+                "getComputedStyle(table).visibility !== 'hidden'})",
+                timeout=min(remaining_ms, 1_000),
+            )
+        except PlaywrightError:
+            snapshot = None
+
+        now = time.monotonic()
+        current_text = (
+            snapshot["text"]
+            if snapshot and snapshot["visible"] and snapshot["text"].strip()
+            else None
+        )
+        if current_text is None or current_text == previous_text:
+            candidate_text = None
+            stable_since = now
+        elif current_text != candidate_text:
+            candidate_text = current_text
+            stable_since = now
+        elif (now - stable_since) * 1_000 >= stability_ms:
+            return True
+        page.wait_for_timeout(min(100, remaining_ms))
+    return False
 
 
 def _source_field_name(headers: list[str]) -> str:

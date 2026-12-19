@@ -58,6 +58,7 @@ jobs:
           bash scripts/smoke_extract_recovery.sh
           uv run python scripts/smoke_extract_ci_recovery.py
           uv run python scripts/smoke_table_export.py
+          uv run python scripts/smoke_paginated_table_csv.py
           uv run python scripts/smoke_page_table_csv_export.py
           uv run python scripts/smoke_table_csv_export.py
           uv run python scripts/smoke-form-fill.py
