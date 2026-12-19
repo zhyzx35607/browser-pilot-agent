@@ -176,6 +176,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="连接已打开的 Chromium，例如 http://127.0.0.1:9222",
     )
 
+    form_json = commands.add_parser(
+        "form-json", help="扫描网页表单并导出 JSON 字段清单"
+    )
+    form_json.add_argument(
+        "url", metavar="网页地址", help="包含表单的 HTTP(S) 或 file:// 网页地址"
+    )
+    form_json.add_argument(
+        "--out", type=Path, default=Path("results/forms.json"), metavar="JSON路径",
+        help="字段清单输出文件（默认：results/forms.json）",
+    )
+    form_json.add_argument(
+        "--headed", action="store_true", help="显示 Chromium 窗口"
+    )
+    form_json.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="复用指定的 Chromium 登录会话",
+    )
+
     fill_form = commands.add_parser(
         "fill-form", help="填写带标签的表单控件并保留页面供检查"
     )
@@ -1711,6 +1729,18 @@ def main() -> int:
                 )
                 print(f"已定位：{field['id']} {field['label']}")
             print(f"字段清单：{result['output']}")
+            return 0
+        elif args.command == "form-json":
+            from .form_json_export.command import run_form_json_export
+
+            result = run_form_json_export(
+                args.url,
+                out=args.out,
+                headed=args.headed,
+                profile=args.profile,
+            )
+            print(f"表单 JSON 已写入：{args.out.expanduser().resolve()}")
+            print(f"字段数量：{len(result['fields'])}")
             return 0
         elif args.command == "fill-form":
             from .form_fill.command import run_reviewable_form_fill

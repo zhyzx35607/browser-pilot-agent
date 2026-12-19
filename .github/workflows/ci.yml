@@ -46,6 +46,7 @@ jobs:
           uv run python scripts/smoke_page_snapshot.py
           uv run python scripts/smoke_accessibility_report.py
           uv run python scripts/smoke_annotated_capture.py
+          uv run python scripts/smoke_form_json_export.py
           uv run pytest -q
           uv run python scripts/smoke_session_bookmarks.py
           uv run python scripts/smoke_page_compare.py --launch
