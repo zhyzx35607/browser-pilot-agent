@@ -1330,13 +1330,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     previews = commands.add_parser(
         "responsive-previews",
-        help="从网址文件采集多种视口截图并生成离线预览册",
-        description="从网址清单批量采集预设或自定义视口的整页、首屏截图，并生成可离线切换页面的预览册。",
-        epilog="示例：browser-pilot responsive-previews urls.txt --viewport 小屏=360x640",
+        help="从网址或网址文件采集多种视口截图并生成离线预览册",
+        description=(
+            "输入单个网页地址或网址清单，采集预设或自定义视口的整页、首屏截图，"
+            "并生成可离线切换页面的预览册。"
+        ),
+        epilog=(
+            "直接采集示例 browser-pilot responsive-previews https://example.com --launch\n"
+            "文件清单示例 browser-pilot responsive-previews urls.txt --viewport 小屏=360x640"
+        ),
     )
     previews.add_argument(
-        "urls", type=Path, metavar="网址文件",
-        help="逐行列出网页地址的 UTF-8 文本文件，支持空行和 # 注释",
+        "urls", metavar="网址或文件",
+        help="单个 http:// 或 https:// 网页地址，或逐行列出网址的 UTF-8 文件（支持空行和 # 注释）",
     )
     previews.add_argument(
         "--out", type=Path, default=Path("results/responsive-previews"), metavar="目录",
