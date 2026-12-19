@@ -2123,7 +2123,7 @@ def main() -> int:
                 ),
             )
             print(f"检查完成：来源页面 {result['source_pages']} 个，链接 {result['links_checked']} 条。")
-            print(f"需处理链接：{result['issues']} 条")
+            print(f"需处理项目：{result['issues']} 条")
             if result["counts"]:
                 print(
                     "状态统计："
