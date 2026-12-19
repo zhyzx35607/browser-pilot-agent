@@ -7,7 +7,6 @@ import csv
 import hashlib
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,8 +30,9 @@ class SmokePageHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/tables.html":
             body = """<!doctype html>
-              <html lang="zh-CN"><meta charset="utf-8">
-              <title>表格 CSV 烟测</title><body>
+              <html lang="zh-CN"><head><meta charset="utf-8">
+              <link rel="icon" href="data:,">
+              <title>表格 CSV 烟测</title></head><body>
                 <table id="inventory">
                   <caption>仓库概览（禁止导出）</caption>
                   <thead><tr><th>仓库</th><th>库存</th></tr></thead>
@@ -44,18 +44,24 @@ class SmokePageHandler(BaseHTTPRequestHandler):
                     <tr><th rowspan="2">订单号</th><th colspan="2">商品信息</th></tr>
                     <tr><th>商品</th><th>备注</th></tr>
                   </thead>
-                  <tbody>
+                  <tbody></tbody>
+                </table>
+                <script>
+                  setTimeout(() => {
+                    document.querySelector('#orders tbody').innerHTML = `
                     <tr><td rowspan="2">ORD-2026-001</td><td>桂花乌龙茶</td>
                       <td>礼盒含逗号, 并有 "引号"。</td></tr>
                     <tr><td>青梅蜜饯</td>
                       <td>第一行<br>第二行，包装内附手写卡片。</td></tr>
-                  </tbody>
-                </table>
+                    `;
+                  }, 350);
+                </script>
               </body></html>""".encode("utf-8")
         elif self.path == "/empty.html":
             body = """<!doctype html>
-              <html lang="zh-CN"><meta charset="utf-8">
-              <title>无表页面</title><body><p>此页面没有表格。</p></body></html>""".encode(
+              <html lang="zh-CN"><head><meta charset="utf-8">
+              <link rel="icon" href="data:,">
+              <title>无表页面</title></head><body><p>此页面没有表格。</p></body></html>""".encode(
                 "utf-8"
             )
         else:
@@ -83,25 +89,22 @@ def _wait_for_cdp_port(browser_process: subprocess.Popen[bytes], port_file: Path
     return port_file.read_text(encoding="utf-8").splitlines()[0]
 
 
-def _cli_prefix() -> list[str]:
-    executable = shutil.which("browser-pilot")
-    return [executable] if executable else [sys.executable, "-m", "browser_pilot.cli"]
-
-
 def _run_cli(
-    endpoint: str,
+    source: str,
     output_path: Path,
     *,
     input_text: str = "",
     table_index: int | None = None,
+    launch: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    command = _cli_prefix() + [
-        "table-export",
-        "--cdp-url",
-        endpoint,
-        "--out",
-        str(output_path),
-    ]
+    command = [sys.executable, "-m", "browser_pilot.cli", "table-export"]
+    if launch:
+        command.extend([
+            source, "--headless", "--profile", str(output_path.parent / "url-profile"),
+        ])
+    else:
+        command.extend(["--cdp-url", source])
+    command.extend(["--out", str(output_path)])
     if table_index is not None:
         command.extend(["--table-index", str(table_index)])
 
@@ -175,8 +178,8 @@ def _assert_failure(
     output_path: Path,
     expected_error: str,
 ) -> None:
-    if result.returncode == 0:
-        raise AssertionError("预期失败的 table-export 命令却以 0 退出")
+    if result.returncode != 2:
+        raise AssertionError(f"失败命令应以 2 退出，实际为 {result.returncode}")
     if expected_error not in result.stderr:
         raise AssertionError(f"CLI 错误提示缺少 {expected_error!r}：\n{result.stderr}")
     _assert_not_generated(output_path)
@@ -223,6 +226,16 @@ def main() -> int:
                 endpoint = f"http://127.0.0.1:{port}"
                 browser = playwright.chromium.connect_over_cdp(endpoint, timeout=10_000)
                 page = browser.contexts[0].pages[0]
+                browser_errors: list[str] = []
+                page.on("pageerror", lambda error: browser_errors.append(str(error)))
+                page.on("console", lambda message: (
+                    browser_errors.append(f"控制台错误：{message.text}")
+                    if message.type == "error" else None
+                ))
+                page.on("response", lambda response: (
+                    browser_errors.append(f"HTTP {response.status}：{response.url}")
+                    if response.status >= 500 else None
+                ))
                 page.goto(page_url, wait_until="domcontentloaded")
 
                 selected_output = temp_dir / "selected-second-table.csv"
@@ -243,6 +256,16 @@ def main() -> int:
                     if expected not in selected.stdout:
                         raise AssertionError(f"CLI 输出缺少 {expected!r}：\n{selected.stdout}")
                 _check_csv(selected_output, page_url)
+
+                indexed_output = temp_dir / "indexed-second-table.csv"
+                indexed = _run_cli(
+                    page_url, indexed_output, input_text="\n", table_index=2, launch=True,
+                )
+                if indexed.returncode != 0:
+                    raise AssertionError(f"按编号导出动态表格应成功，退出码为 {indexed.returncode}")
+                if "表格预览：订单明细（含合并单元格）（#orders）" not in indexed.stdout:
+                    raise AssertionError("按编号选择第二张表后未显示正确预览")
+                _check_csv(indexed_output, page_url)
 
                 page.goto(
                     f"http://127.0.0.1:{server.server_address[1]}/empty.html",
@@ -266,8 +289,10 @@ def main() -> int:
                     out_of_range_output,
                     "browser-pilot 错误：表格序号无效：请输入上方可见表格列表中的有效编号（1 到 2）",
                 )
+                if browser_errors:
+                    raise AssertionError("浏览器页面异常：\n" + "\n".join(browser_errors))
 
-        print("表格 CSV 烟测通过：交互选择第二张表、逐单元格 CSV 核对、无表与编号越界失败均符合预期。")
+        print("表格 CSV 烟测通过：交互选表、按编号访问动态表格、逐单元格 CSV 核对、无表与编号越界失败均符合预期；浏览器无页面错误、控制台错误或 HTTP 5xx。")
         return 0
     finally:
         if browser_process is not None and browser_process.poll() is None:

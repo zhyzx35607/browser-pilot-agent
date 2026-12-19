@@ -1178,7 +1178,21 @@ uv run browser-pilot table-export --help
 python3 examples/table_export/server.py
 ```
 
-再在另一个终端运行真实浏览器采集：
+同一站点的本地双表示例为 `http://127.0.0.1:8765/page-choice.html`：第一张是仓库概览，第二张是订单明细，包含多行合并表头、中文、逗号和单元格内换行。在另一个终端运行下面的正式 CLI 命令即可列出两张表；输入 `2` 后按 Enter 查看第二张表预览，再按 Enter 导出：
+
+```sh
+uv run browser-pilot table-export http://127.0.0.1:8765/page-choice.html \
+  --out results/table-export/selected-orders.csv
+```
+
+也可以直接按编号选择第二张表，查看预览并按 Enter 确认；此命令仅导出当前页的两条订单，不会自动点击“下一页”：
+
+```sh
+uv run browser-pilot table-export http://127.0.0.1:8765/page-choice.html \
+  --table-index 2 --out results/table-export/second-table.csv
+```
+
+如需演练三页采集，在另一个终端运行：
 
 ```sh
 uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
