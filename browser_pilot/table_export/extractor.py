@@ -249,7 +249,7 @@ def _validate_next_page_control(control: Any, selector: str) -> None:
               control.getAttribute('aria-label'),
               control.getAttribute('title'),
               control.innerText,
-              control.value
+              control.matches('input[type="button"]') ? control.value : ''
             ].filter(value => typeof value === 'string' && value.trim())
           };
         }"""

@@ -1,7 +1,12 @@
 from playwright.sync_api import sync_playwright
 
 from browser_pilot.cli import build_parser
-from browser_pilot.table_export.extractor import extract_table
+from browser_pilot.table_export import command as table_export_command
+from browser_pilot.table_export.discovery import list_visible_tables
+from browser_pilot.table_export.extractor import (
+    _validate_next_page_control,
+    extract_table,
+)
 
 
 def test_table_export_arguments_cover_url_selectors_and_page_limit() -> None:
@@ -130,3 +135,121 @@ def test_table_export_makes_colliding_duplicate_headers_unique() -> None:
     assert headers == ["名称", "名称 (2)", "名称 (2) (2)"]
     assert len(headers) == len(set(headers))
     assert rows == [{headers[0]: "甲", headers[1]: "乙", headers[2]: "丙"}]
+
+
+def test_table_export_expands_rowspan_and_colspan_and_reports_column_count() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                """<!doctype html><meta charset="utf-8">
+                <table id="inventory">
+                  <thead>
+                    <tr><th rowspan="2">仓库</th><th colspan="2">商品库存</th>
+                      <th rowspan="2">备注</th></tr>
+                    <tr><th>商品</th><th>数量</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td rowspan="2">北仓</td><td>青瓷茶杯</td><td>12</td>
+                      <td>完整</td></tr>
+                    <tr><td colspan="2">亚麻毛巾（缺货）</td><td>待补货</td></tr>
+                  </tbody>
+                </table>"""
+            )
+
+            tables = list_visible_tables(page)
+            rows, summary = extract_table(page, "#inventory")
+        finally:
+            browser.close()
+
+    assert summary["headers"] == [
+        "仓库",
+        "商品库存 / 商品",
+        "商品库存 / 数量",
+        "备注",
+    ]
+    assert rows == [
+        {
+            "仓库": "北仓",
+            "商品库存 / 商品": "青瓷茶杯",
+            "商品库存 / 数量": "12",
+            "备注": "完整",
+        },
+        {
+            "仓库": "北仓",
+            "商品库存 / 商品": "亚麻毛巾（缺货）",
+            "商品库存 / 数量": "亚麻毛巾（缺货）",
+            "备注": "待补货",
+        },
+    ]
+    assert tables[0]["column_count"] == 4
+
+
+def test_table_export_table_menu_shows_dimensions_and_rejects_out_of_range_index(
+    monkeypatch, capsys
+) -> None:
+    class Page:
+        url = "https://example.test/orders"
+
+    monkeypatch.setattr(
+        table_export_command,
+        "list_visible_tables",
+        lambda page: [
+            {
+                "caption": "订单",
+                "headers": ["编号", "金额"],
+                "rows": 3,
+                "column_count": 2,
+                "selector": "#orders",
+            }
+        ],
+    )
+
+    for index in (0, 2):
+        try:
+            table_export_command._choose_visible_table(Page(), table_index=index)
+        except ValueError as exc:
+            assert str(exc) == (
+                "表格序号无效：请输入上方可见表格列表中的有效编号（1 到 1）"
+            )
+        else:
+            raise AssertionError("invalid table index should be rejected")
+
+    output = capsys.readouterr().out
+    assert "3 行、2 列" in output
+    assert "表头：编号 | 金额" in output
+
+
+def test_table_export_does_not_read_password_value_when_rejecting_form_control() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                '<input id="password" type="password" value="不可读取的凭据">'
+            )
+            page.evaluate(
+                """() => {
+                  const input = document.querySelector('#password');
+                  Object.defineProperty(input, 'value', {
+                    get() {
+                      window.passwordValueReads = (window.passwordValueReads || 0) + 1;
+                      return '不可读取的凭据';
+                    }
+                  });
+                }"""
+            )
+
+            try:
+                _validate_next_page_control(page.locator("#password"), "#password")
+            except ValueError as exc:
+                assert "表单提交控件，已拒绝点击" in str(exc)
+            else:
+                raise AssertionError("password inputs should not be accepted as pagination")
+
+            value_reads = page.evaluate("window.passwordValueReads || 0")
+        finally:
+            browser.close()
+
+    assert value_reads == 0

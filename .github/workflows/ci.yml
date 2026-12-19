@@ -58,6 +58,7 @@ jobs:
           uv run python scripts/smoke_extract_ci_recovery.py
           uv run python scripts/smoke_table_export.py
           uv run python scripts/smoke_page_table_csv_export.py
+          uv run python scripts/smoke_table_csv_export.py
           uv run python scripts/smoke-form-fill.py
           uv run python scripts/smoke-page-watch.py
           uv run python scripts/smoke-linked-downloads.py
