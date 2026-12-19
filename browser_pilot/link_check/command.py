@@ -49,9 +49,16 @@ def run_link_check(
                         timeout=timeout_ms,
                     )
                 except PlaywrightError as exc:
+                    visited_sources.append(source_url)
                     rows.append(source_failure_row(source_url, None, exc))
                     continue
                 visited_sources.append(page.url)
+                try:
+                    page.wait_for_load_state(
+                        "networkidle", timeout=min(timeout_ms, 2_000)
+                    )
+                except PlaywrightError:
+                    pass
                 if response is not None and response.status >= 400:
                     rows.append(source_failure_row(page.url, response.status))
                 rows.extend(

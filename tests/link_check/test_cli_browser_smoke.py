@@ -30,9 +30,11 @@ class LinkCheckHandler(BaseHTTPRequestHandler):
 <a href="#home">同页有效锚点</a><a href="#missing">同页错误锚点</a>
 <a href="/redirect#new">跳转锚点</a><main id="home">首页</main>
 <div id="rendered-links"></div><script>
-const link = document.createElement('a');
-link.href = '/requires-session'; link.textContent = '脚本渲染的登录后页面';
-document.querySelector('#rendered-links').append(link);
+setTimeout(() => {{
+  const link = document.createElement('a');
+  link.href = '/requires-session'; link.textContent = '脚本渲染的登录后页面';
+  document.querySelector('#rendered-links').append(link);
+}}, 100);
 </script>""".encode()
             status, headers = 200, {"Content-Type": "text/html; charset=utf-8"}
         elif path == "/ok":
@@ -87,6 +89,7 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     origin = f"http://127.0.0.1:{server.server_port}/"
+    failed_source = f"http://127.0.0.1:{dead_port}/source"
     output = tmp_path / "report"
     profile = tmp_path / "profile"
     try:
@@ -105,6 +108,7 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
                 "browser_pilot.cli",
                 "check-links",
                 origin,
+                failed_source,
                 "--out",
                 str(output),
                 "--profile",
@@ -123,11 +127,15 @@ def test_check_links_cli_uses_browser_and_writes_clickable_reports(tmp_path: Pat
         thread.join()
 
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "检查完成：来源页面 2 个，链接 13 条。" in result.stdout
     html_path = output / "report.html"
     csv_path = output / "report.csv"
     assert html_path.is_file() and csv_path.is_file()
     assert (profile / "storage-state.json").is_file()
     html = html_path.read_text(encoding="utf-8")
+    assert f"检查了 2 个指定来源页面" in html
+    assert "共发现 13 条链接" in html
+    assert f'<li><a href="{failed_source}">{failed_source}</a></li>' in html
     with csv_path.open(encoding="utf-8-sig", newline="") as file:
         rows = {row["raw_href"]: row for row in csv.DictReader(file)}
 

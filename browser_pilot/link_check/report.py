@@ -43,13 +43,14 @@ def write_link_check_report(
         writer.writeheader()
         writer.writerows(rows)
     counts = Counter(row["status"] for row in rows)
+    links_checked = sum(row["kind"] != "来源页面" for row in rows)
     html_path.write_text(
         _render_html(rows, source_urls, counts, csv_path.name), encoding="utf-8"
     )
     return {
         "html": html_path,
         "csv": csv_path,
-        "links_checked": len(rows),
+        "links_checked": links_checked,
         "issues": sum(count for status, count in counts.items() if status not in {"正常", "未检查"}),
         "counts": dict(counts),
         "source_urls": source_urls,
@@ -97,7 +98,7 @@ def _render_html(
 </style>
 <body>
   <h1>网页链接检查报告</h1>
-  <p>检查了 {len(source_urls)} 个指定来源页面，共发现 {len(rows)} 条链接记录；问题项 {total_issue} 条。扫描范围仅限输入页面，不会递归扩展。</p>
+  <p>检查了 {len(source_urls)} 个指定来源页面，共发现 {sum(row["kind"] != "来源页面" for row in rows)} 条链接；问题项 {total_issue} 条。扫描范围仅限输入页面，不会递归扩展。</p>
   <p>“确认失效”表示非身份验证或访问限制类 HTTP 4xx/5xx 响应，或目标锚点不存在；“需要登录”对应 HTTP 401/407；“请求受限”对应 HTTP 403/429；“网络不可达”表示请求失败或超时；“未检查”表示非网页地址或无法解析的地址。网络错误可能是暂时状况，修复前请复核目标。</p>
   <section class="summary"><strong>结果统计</strong><p>{summary}</p><a href="{escape(csv_name, quote=True)}">下载 CSV 清单</a></section>
   <section class="sources"><strong>来源页面</strong><ul>{visited}</ul></section>
