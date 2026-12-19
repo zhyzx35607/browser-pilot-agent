@@ -188,7 +188,7 @@ def _choose_visible_table(page: Any, *, table_index: int | None = None) -> str:
         caption = table["caption"] or "（无标题）"
         headers = " | ".join(table["headers"]) or "（未识别到表头）"
         print(
-            f"  {index}. {caption}；{table['rows']} 行；"
+            f"  {index}. {caption}；{table['rows']} 行、{table['column_count']} 列；"
             f"表头：{headers}"
         )
     if table_index is None:
@@ -201,9 +201,14 @@ def _choose_visible_table(page: Any, *, table_index: int | None = None) -> str:
         try:
             index = int(answer)
         except ValueError as exc:
-            raise ValueError("表格序号必须为数字") from exc
+            raise ValueError(
+                "表格序号必须为数字：请输入上方可见表格列表中的有效编号"
+                f"（1 到 {len(tables)}）"
+            ) from exc
     else:
         index = table_index
     if not 1 <= index <= len(tables):
-        raise ValueError(f"表格序号必须在 1 到 {len(tables)} 之间")
+        raise ValueError(
+            f"表格序号无效：请输入上方可见表格列表中的有效编号（1 到 {len(tables)}）"
+        )
     return tables[index - 1]["selector"]

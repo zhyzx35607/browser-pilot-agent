@@ -97,9 +97,10 @@ def list_visible_tables(
     """Return visible table metadata in document order.
 
     Each dictionary contains a unique CSS ``selector``, optional ``caption``,
-    visible body ``rows`` count, and the table's extracted ``headers``.  The
-    generated selector is suitable for ``page.locator`` and remains scoped to
-    the same table if sibling tables share a tag name.
+    visible body ``rows`` count, grid-based ``column_count``, and the table's
+    extracted ``headers``.  The generated selector is suitable for
+    ``page.locator`` and remains scoped to the same table if sibling tables
+    share a tag name.
     """
     wait_for_visible_tables(page, timeout_ms=timeout_ms, settle_ms=settle_ms)
     tables = page.evaluate(
@@ -156,6 +157,50 @@ def list_visible_tables(
               .flatMap(row => [...row.cells].map(cell => cell.innerText.trim()))
               .filter(Boolean);
           };
+          const columnCount = table => {
+            const rows = [...table.rows];
+            const occupiedUntil = [];
+            const rowGroupEnds = new Array(rows.length);
+            let nextRowGroupEnd = rows.length;
+            for (let rowIndex = rows.length - 1; rowIndex >= 0; rowIndex--) {
+              if (rowIndex === rows.length - 1 ||
+                  rows[rowIndex].parentElement !== rows[rowIndex + 1].parentElement) {
+                nextRowGroupEnd = rowIndex + 1;
+              }
+              rowGroupEnds[rowIndex] = nextRowGroupEnd;
+            }
+            let width = 0;
+            rows.forEach((row, rowIndex) => {
+              let columnIndex = 0;
+              const rowGroupEnd = rowGroupEnds[rowIndex];
+              for (const cell of row.cells) {
+                const columnSpan = Math.max(1, cell.colSpan);
+                while (true) {
+                  while ((occupiedUntil[columnIndex] || 0) > rowIndex) {
+                    columnIndex++;
+                  }
+                  let collision = -1;
+                  for (let offset = 1; offset < columnSpan; offset++) {
+                    if ((occupiedUntil[columnIndex + offset] || 0) > rowIndex) {
+                      collision = offset;
+                      break;
+                    }
+                  }
+                  if (collision < 0) break;
+                  columnIndex += collision + 1;
+                }
+                const spanEnd = cell.rowSpan === 0
+                  ? rowGroupEnd
+                  : Math.min(rowGroupEnd, rowIndex + cell.rowSpan);
+                for (let offset = 0; offset < columnSpan; offset++) {
+                  occupiedUntil[columnIndex + offset] = spanEnd;
+                }
+                columnIndex += columnSpan;
+                width = Math.max(width, columnIndex);
+              }
+            });
+            return width;
+          };
           return [...document.querySelectorAll('table')]
             .filter(visible)
             .map((table, index) => ({
@@ -163,6 +208,7 @@ def list_visible_tables(
               selector: selectorFor(table),
               caption: table.caption?.innerText.trim() || '',
               headers: headerText(table),
+              column_count: columnCount(table),
               rows: [...table.querySelectorAll('tbody tr, tr')]
                 .filter(row => row.getClientRects().length > 0 &&
                   !row.closest('thead') && !row.closest('tfoot') &&
@@ -186,8 +232,11 @@ def choose_visible_table(
 ) -> str:
     """Resolve a one-based visible table index to its unique CSS selector."""
     if index < 1:
-        raise ValueError("表格序号必须至少为 1")
+        raise ValueError("表格序号无效：有效编号从 1 开始，请使用可见表格列表中的编号")
     tables = list_visible_tables(page, timeout_ms=timeout_ms, settle_ms=settle_ms)
     if index > len(tables):
-        raise ValueError(f"表格序号必须在 1 到 {len(tables)} 之间")
+        raise ValueError(
+            f"表格序号无效：有效编号为 1 到 {len(tables)}，"
+            "请使用可见表格列表中的编号"
+        )
     return str(tables[index - 1]["selector"])

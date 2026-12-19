@@ -1081,21 +1081,42 @@ uv run browser-pilot read-pack https://example.com/article \
 
 ## 导出网页表格为 CSV
 
-`table-export` 可打开指定网页，也可通过 `--cdp-url` 连接已启动并开放 CDP 调试端口的 Chromium，处理其中当前页面的表格。省略网页地址并使用 `--cdp-url` 时，可直接从当前 Chromium 页面开始；省略 `--table-selector` 后，命令会列出页面中的 HTML 表格供交互选择。也可以继续用 `--table-selector`（兼容别名 `--selector`）传 CSS 选择器指定唯一表格。
+首次使用前，请按[安装与快速运行](#安装与快速运行)准备 Python 环境；若尚未安装 Playwright Chromium，在仓库根目录运行：
 
-未提供 `--table-selector` 时，命令会自动发现当前页面中可见的 HTML 表格，等待页面脚本完成短暂的延迟渲染，然后按页面顺序列出表格编号、标题、行数和表头。可以输入编号交互选择，也可以用 `--table-index`（从 1 开始）直接选择指定表格；`--table-index` 与 `--table-selector` 不能同时使用。自动发现适用于页面内已渲染为 HTML `<table>` 的动态表格，例如脚本异步填充行的表格。
+```sh
+uv sync --python 3.12
+uv run playwright install chromium
+```
 
-选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出，输入 `n` 取消。适用范围是当前页面已加载、可见且呈现为 HTML `<table>` 的数据，包括页面脚本已经填充到 DOM 中的动态表格。默认只导出当前页面已加载并呈现的表格数据，不会滚动页面寻找更多行、调用网站接口或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
+`table-export` 只读取页面中已加载、可见且呈现为 HTML `<table>` 的内容；不会导出普通文本表格或尚未渲染到页面中的数据。无需登录时，可直接提供网页地址。省略 `--table-selector` 后，命令会列出页面中可见的 HTML 表格及其编号；输入编号后查看预览，再按 Enter 确认导出，输入 `n` 可取消。以下命令会显示表格列表，供你查看并选择：
 
-CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
+```sh
+uv run browser-pilot table-export https://example.com/orders \
+  --out results/orders.csv
+```
 
-连接当前 Chromium 时，传入浏览器的 CDP 地址，例如：
+已知要导出的表格编号时，可用 `--table-index`（编号从 1 开始）直接选择；仍会先显示预览，按 Enter 后才写入文件：
+
+```sh
+uv run browser-pilot table-export https://example.com/orders \
+  --table-index 2 --out results/orders.csv
+```
+
+如果网页需要登录，请先在已登录且开放 CDP 远程调试端口（例如 `9222`）的 Chromium 中打开目标页面，再连接该浏览器；省略网页地址时会从当前页面开始，并列出可选表格：
 
 ```sh
 uv run browser-pilot table-export \
   --cdp-url http://127.0.0.1:9222 \
-  --out orders.csv
+  --out results/orders.csv
 ```
+
+也可以用 `--table-selector`（兼容别名 `--selector`）传 CSS 选择器指定唯一表格。没有提供选择器时，命令会自动发现当前页面中的可见 HTML 表格，等待页面脚本完成短暂的延迟渲染，然后按页面顺序列出表格编号、标题、行数和表头。自动发现适用于已渲染为 HTML `<table>` 的动态表格，例如脚本异步填充行的表格。
+
+`--table-index` 与 `--table-selector` 不能同时使用。默认只导出当前页面已加载并呈现的表格数据，不会滚动页面寻找更多行或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
+
+选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出。对于 `rowspan` 和 `colspan` 合并单元格，导出时会按 HTML 网格展开，并将单元格内容填入其覆盖的每个行列位置，因此 CSV 中相应内容会重复，不会保留视觉上的合并样式。
+
+CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。文件使用 UTF-8 编码且不含 BOM；多数电子表格可读取 UTF-8，若直接打开时中文乱码，可通过 Excel/WPS 的文本或 CSV 导入功能并指定 UTF-8。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
 
 如需直接从网页打开并按选择器选表：
 
@@ -1104,7 +1125,7 @@ uv run browser-pilot table-export https://example.com/orders \
   --table-selector "table.orders" --out orders.csv
 ```
 
-页面包含多个可见表格时，也可以按自动发现列表中的编号选择，例如选择第二个表格：
+页面包含多个可见表格时，也可以按自动发现列表中的编号选择，例如选择第二个表格（该命令会在预览后等待确认）：
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
@@ -1143,13 +1164,7 @@ uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
 
 确认表格预览后按 Enter 开始采集。正常结果为 7 条记录；`orders.csv` 保存表头、表格内容和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
 
-默认最多采集一页。如需登录后访问页面，可先用 `--headed` 打开浏览器完成登录，并使用相同的持久化配置目录；用 `--profile` 指定目录，或设置 `BROWSER_PILOT_PROFILE` 环境变量：
-
-```sh
-uv run browser-pilot table-export https://example.com/orders \
-  --table-selector "#orders" --next-selector "#next" \
-  --max-pages 2 --out orders.csv --headed --profile ./browser-profile
-```
+默认最多采集一页。`--headed` 只显示本次导出启动的 Chromium 窗口，不会在导航后暂停等待手工登录。需要登录时，优先按上文通过 `--cdp-url` 连接已登录的 Chromium；也可以先在可手动操作的命令中完成登录并保存 Browser Pilot 的持久化配置，再为 `table-export` 指定相同的 `--profile`，或设置 `BROWSER_PILOT_PROFILE` 环境变量。
 
 运行自动烟测可通过已安装的 `browser-pilot table-export` 命令入口，以真实 Chromium 检查三页导出和停止条件：
 
