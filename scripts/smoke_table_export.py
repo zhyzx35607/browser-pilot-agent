@@ -501,6 +501,7 @@ def main() -> int:
                 output_path=repeated_path,
                 profile_path=output_dir / "profile-repeat",
                 max_pages=3,
+                expect_success=False,
             )
             repeated_headers, repeated_rows = read_csv_rows(repeated_path)
             expected_repeat_rows = [
@@ -524,6 +525,10 @@ def main() -> int:
             )
             if STOP_DUPLICATE not in repeated_result.stdout:
                 raise AssertionError(f"终端未说明重复页停止原因：\n{repeated_result.stdout}")
+            if "采集未完成：共 2 页、4 行。" not in repeated_result.stdout:
+                raise AssertionError(
+                    f"终端未准确报告重复页保护前已完成的范围：\n{repeated_result.stdout}"
+                )
 
             # SPA 先显示加载行再异步补齐，不能把加载提示当成记录写入。
             async_path = output_dir / "延迟加载.csv"
