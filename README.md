@@ -351,8 +351,28 @@ python scripts/smoke_form_json_export.py
 
 `page-export` 使用 Browser Pilot 现有的 Playwright 持久化 Chromium 会话打开网页，并打印完整页面。PDF 会附上页面标题和来源网址，适合阅读与分享；命令会在终端显示生成文件的完整路径。
 
+在全新环境中，可从项目根目录复制以下命令安装依赖、准备 Chromium 并导出网页。页面默认使用 A4 纵向，并打印背景图形；`--landscape` 切换为 A4 横向，`--no-background` 可关闭背景图形。
+
+```sh
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/browser-pilot-page-export-venv"
+export UV_CACHE_DIR="${TMPDIR:-/tmp}/browser-pilot-page-export-uv-cache"
+uv sync
+uv run playwright install chromium
+uv run browser-pilot page-export "https://example.com/article" \
+  --out "网页归档/article.pdf"
+```
+
+也可省略 `--out`，默认保存为当前目录下的 `网页阅读稿.pdf`。网址限定为单个网页；需要登录时，可复用已登录的配置目录。
+
 ```sh
 uv run browser-pilot page-export https://example.com/ --out results/article.pdf
+```
+
+横向打印或关闭背景图形的示例：
+
+```sh
+uv run browser-pilot page-export "https://example.com/article" \
+  --out "网页归档/横向文章.pdf" --landscape --no-background
 ```
 
 需要登录的网页可先用同一浏览器配置完成登录，再导出。通过 `--profile` 指定配置目录，或设置 `BROWSER_PILOT_PROFILE` 复用共享配置；`--headed` 可显示 Chromium 窗口：
@@ -362,7 +382,7 @@ uv run browser-pilot page-export https://example.com/account \
   --profile ./browser-profile --headed --out results/account.pdf
 ```
 
-不指定 `--out` 时，文件保存为当前目录下的 `网页阅读稿.pdf`。运行 `uv run browser-pilot page-export --help` 可查看简体中文参数说明。
+不指定 `--out` 时，文件保存为当前目录下的 `网页阅读稿.pdf`。运行 `uv run browser-pilot page-export --help` 可查看简体中文参数、默认值和示例。
 
 这项烟测会启动本地示例文章站点，通过真实 CLI 打开网页并生成 PDF，再检查文件可读取、页面标题、来源网址、页面末尾正文和终端显示的输出位置：
 
@@ -370,7 +390,11 @@ uv run browser-pilot page-export https://example.com/account \
 uv run --extra dev pytest -q tests/test_page_export_cli.py
 ```
 
-烟测会在临时目录生成 PDF 并在结束后清理；运行前需安装项目 Chromium 浏览器和 Poppler 的 `pdftotext` 命令。
+以下真实浏览器烟测会从源码目录外调用已安装的 CLI，在中文和空格路径下生成 PDF，并核对多页正文、打印样式、背景图形、可点击链接、横向页面和失败清理。运行前需准备项目 Chromium 及 Poppler 的 `pdfinfo`、`pdftotext`、`pdftoppm` 命令；烟测产物会在临时目录中清理。
+
+```sh
+uv run python scripts/smoke_page_pdf_export.py
+```
 
 ## 截取单个网页并生成报告
 

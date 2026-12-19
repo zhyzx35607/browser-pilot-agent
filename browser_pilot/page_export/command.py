@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,8 @@ def run_page_export(
     timeout: int = 30_000,
     headed: bool = False,
     profile: str | Path | None = None,
+    landscape: bool = False,
+    print_background: bool = True,
 ) -> dict[str, Any]:
     """Open ``url`` in the shared browser profile and print the whole page."""
     output_path = Path(output).expanduser().resolve()
@@ -26,37 +30,44 @@ def run_page_export(
         raise ValueError("--timeout 必须大于 0")
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with sync_playwright() as playwright:
-        context = open_browser_session(playwright, headed=headed, profile=profile)
-        page = context.new_page()
-        try:
-            response = page.goto(url, wait_until="load", timeout=timeout)
-            if response is not None and response.status >= 400:
-                raise ValueError(f"网页返回 HTTP {response.status}")
-
-            _load_lazy_content(page)
-            title = page.title().strip()
-            if not title:
-                heading = (
-                    page.locator("h1").first.text_content()
-                    if page.locator("h1").count()
-                    else None
-                )
-                title = heading or "（无标题网页）"
-            title = title.strip()
-            source_url = page.url
-            _add_print_metadata(page, title=title, source_url=source_url)
-            page.emulate_media(media="print")
-            page.pdf(
-                path=str(output_path),
-                format="A4",
-                print_background=True,
-            )
-        finally:
+    with tempfile.TemporaryDirectory(
+        prefix=f".{output_path.stem}-", dir=output_path.parent
+    ) as temporary_directory:
+        temporary_path = Path(temporary_directory) / output_path.name
+        with sync_playwright() as playwright:
+            context = open_browser_session(playwright, headed=headed, profile=profile)
+            page = context.new_page()
             try:
-                save_browser_session(context, profile=profile)
+                response = page.goto(url, wait_until="load", timeout=timeout)
+                if response is not None and response.status >= 400:
+                    raise ValueError(f"网页返回 HTTP {response.status}")
+
+                _load_lazy_content(page)
+                title = page.title().strip()
+                if not title:
+                    heading = (
+                        page.locator("h1").first.text_content()
+                        if page.locator("h1").count()
+                        else None
+                    )
+                    title = heading or "（无标题网页）"
+                title = title.strip()
+                source_url = page.url
+                _add_print_metadata(page, title=title, source_url=source_url)
+                page.emulate_media(media="print")
+                page.pdf(
+                    path=str(temporary_path),
+                    format="A4",
+                    landscape=landscape,
+                    print_background=print_background,
+                )
             finally:
-                context.close()
+                try:
+                    save_browser_session(context, profile=profile)
+                finally:
+                    context.close()
+
+        os.replace(temporary_path, output_path)
 
     return {"output": output_path, "title": title, "url": source_url}
 

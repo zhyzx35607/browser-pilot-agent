@@ -337,6 +337,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="网页加载时限（默认：30000）",
     )
     page_export.add_argument(
+        "--landscape", action="store_true", help="使用 A4 横向页面（默认：纵向）"
+    )
+    page_export_background = page_export.add_mutually_exclusive_group()
+    page_export_background.add_argument(
+        "--background", dest="print_background", action="store_true",
+        help="打印网页背景图形（默认：开启）",
+    )
+    page_export_background.add_argument(
+        "--no-background", dest="print_background", action="store_false",
+        help="不打印网页背景图形",
+    )
+    page_export.set_defaults(print_background=True)
+    page_export.add_argument(
         "--headed", action="store_true", help="显示 Chromium 窗口，沿用已保存的登录状态"
     )
 
@@ -1927,6 +1940,8 @@ def main() -> int:
                 timeout=args.timeout,
                 profile=args.profile,
                 headed=args.headed,
+                landscape=args.landscape,
+                print_background=args.print_background,
             )
             print(f"页面标题：{result['title']}")
             print(f"来源网址：{result['url']}")
