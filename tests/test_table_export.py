@@ -102,7 +102,8 @@ def test_table_export_follows_next_page_until_disabled_without_repeating_rows() 
             assert [row["名称"] for row in first_page_rows] == ["第 1 页"]
             assert first_page_summary["pages_visited"] == 1
             assert "最大页数限制" in first_page_summary["stop_reason"]
-            assert first_page_summary["complete"] is True
+            assert first_page_summary["complete"] is False
+            assert first_page_summary["truncated"] is True
 
             rows, summary = extract_table(
                 page, "#orders", next_selector="#next", max_pages=5

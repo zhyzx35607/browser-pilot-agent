@@ -8,11 +8,32 @@ import pytest
 from browser_pilot.cli import main
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+SOURCE_URL = (EXAMPLES / "table_fixture.html").resolve().as_uri()
 EXPECTED_ROWS = [
-    {"Product": "Amber mug", "Price": "12.50", "SKU": "MUG-001"},
-    {"Product": "Linen towel", "Price": "18.00", "SKU": "TOWEL-002"},
-    {"Product": "Birch tray", "Price": "24.00", "SKU": "TRAY-003"},
-    {"Product": "Ceramic bowl", "Price": "16.75", "SKU": "BOWL-004"},
+    {
+        "Product": "Amber mug",
+        "Price": "12.50",
+        "SKU": "MUG-001",
+        "来源页": SOURCE_URL,
+    },
+    {
+        "Product": "Linen towel",
+        "Price": "18.00",
+        "SKU": "TOWEL-002",
+        "来源页": SOURCE_URL,
+    },
+    {
+        "Product": "Birch tray",
+        "Price": "24.00",
+        "SKU": "TRAY-003",
+        "来源页": SOURCE_URL,
+    },
+    {
+        "Product": "Ceramic bowl",
+        "Price": "16.75",
+        "SKU": "BOWL-004",
+        "来源页": SOURCE_URL,
+    },
 ]
 
 

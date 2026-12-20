@@ -7,6 +7,7 @@ import argparse
 import csv
 import functools
 import http.server
+import json
 import os
 import shlex
 import subprocess
@@ -109,12 +110,22 @@ def _create_artifact_tree(output_dir: str | Path | None = None) -> Path:
         artifact_root.mkdir(parents=True, exist_ok=True)
         if any(artifact_root.iterdir()):
             raise ValueError(f"审查产物目录必须为空：{artifact_root}")
-    for name in ("commands", "stdout", "stderr", "csv", "screenshots", "profiles"):
+    for name in (
+        "commands",
+        "stdout",
+        "stderr",
+        "csv",
+        "screenshots",
+        "profiles",
+        "recipes",
+        "recipe-runs",
+    ):
         (artifact_root / name).mkdir()
     (artifact_root / "README.txt").write_text(
         "本目录由 scripts/smoke_paginated_table_csv.py 生成，供独立审查。\n"
         "commands/ 保存正式 CLI 的命令行和 stdin；stdout/ 与 stderr/ 保存逐次输出；\n"
         "csv/ 保存 CLI 原样生成的 CSV 与采集摘要；screenshots/ 保存真实 Chromium 翻页截图；\n"
+        "recipes/ 保存 recipe replay 实际使用的 YAML；recipe-runs/ 保存 recipe replay 的 --out 产物；\n"
         "profiles/ 是 CLI 使用的临时持久化 Chromium 用户目录。\n",
         encoding="utf-8",
     )
@@ -193,6 +204,95 @@ def run_export(
     return result
 
 
+def create_pagination_recipe(
+    *, artifact_root: Path, name: str, base_url: str, path: str, max_pages: int
+) -> Path:
+    recipe_path = artifact_root / "recipes" / f"{name}.yaml"
+    url = json.dumps(f"{base_url}{path}", ensure_ascii=False)
+    recipe = (
+        f"name: {name}\n"
+        "format: csv\n"
+        "steps:\n"
+        "  - navigate:\n"
+        f"      url: {url}\n"
+        "  - extract-table:\n"
+        "      name: orders\n"
+        '      selector: "#orders"\n'
+        '      row_selector: "tbody tr"\n'
+        "      columns:\n"
+        '        商品: "td:nth-child(1)"\n'
+        '        分类: "td:nth-child(2)"\n'
+        '        说明: "td:nth-child(3)"\n'
+        '        编号: "td:nth-child(4)"\n'
+        "      pagination:\n"
+        '        next: "#next-page"\n'
+        f"        max_pages: {max_pages}\n"
+        "        wait_ms: 0\n"
+    )
+    recipe_path.write_text(recipe, encoding="utf-8")
+    return recipe_path
+
+
+def run_recipe_replay(
+    *,
+    artifact_root: Path,
+    name: str,
+    recipe_path: Path,
+    expected_returncode: int = 0,
+) -> subprocess.CompletedProcess[str]:
+    output_path = artifact_root / "csv" / f"{name}.csv"
+    run_output_dir = artifact_root / "recipe-runs" / name
+    command = [
+        "browser-pilot",
+        "recipe",
+        "replay",
+        str(recipe_path),
+        "--export",
+        str(output_path),
+        "--out",
+        str(run_output_dir),
+        "--profile",
+        str(artifact_root / "profiles" / "recipe-replay"),
+    ]
+    (artifact_root / "commands" / f"{name}.txt").write_text(
+        f"cwd: {PROJECT_ROOT}\n"
+        f"PATH: {os.environ.get('PATH', '')}\n"
+        f"command: {shlex.join(command)}\n"
+        "stdin: 无\n",
+        encoding="utf-8",
+    )
+
+    try:
+        result = subprocess.run(
+            command,
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=90,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = _captured_text(exc.stdout)
+        stderr = _captured_text(exc.stderr)
+        (artifact_root / "stdout" / f"{name}.txt").write_text(stdout, encoding="utf-8")
+        (artifact_root / "stderr" / f"{name}.txt").write_text(stderr, encoding="utf-8")
+        raise RuntimeError(f"Recipe replay 超时：{name}\n标准输出：\n{stdout}\n标准错误：\n{stderr}") from exc
+
+    (artifact_root / "stdout" / f"{name}.txt").write_text(
+        result.stdout, encoding="utf-8"
+    )
+    (artifact_root / "stderr" / f"{name}.txt").write_text(
+        result.stderr, encoding="utf-8"
+    )
+    if result.returncode != expected_returncode:
+        raise AssertionError(
+            f"{name} recipe replay 退出码应为 {expected_returncode}，实际为 {result.returncode}\n"
+            f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
+        )
+    return result
+
+
 def _captured_text(value: str | bytes | None) -> str:
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="replace")
@@ -227,6 +327,203 @@ def check_summary(
         if expected not in summary:
             raise AssertionError(f"摘要缺少 {expected!r}：\n{summary}")
     return summary
+
+
+def check_recipe_run_artifacts(
+    *,
+    artifact_root: Path,
+    name: str,
+    pages: int,
+    rows: int,
+    source_urls: list[str],
+    stop_reason: str,
+    complete: bool,
+    truncated: bool,
+) -> None:
+    run_output_dir = artifact_root / "recipe-runs" / name
+    report_path = run_output_dir / "report.md"
+    screenshot_path = run_output_dir / "orders-final.png"
+    run_records = list((run_output_dir / "runs").glob("*/run.json"))
+    if not report_path.is_file():
+        raise AssertionError(f"recipe replay 未生成报告：{report_path}")
+    if not screenshot_path.is_file() or not screenshot_path.read_bytes().startswith(
+        b"\x89PNG\r\n\x1a\n"
+    ):
+        raise AssertionError(f"recipe replay 未生成真实 PNG 截图：{screenshot_path}")
+    if len(run_records) != 1:
+        raise AssertionError(
+            f"recipe replay 应恰有一条运行记录，实际为 {len(run_records)} 条"
+        )
+
+    report = report_path.read_text(encoding="utf-8")
+    expected_report_parts = (
+        f"orders: {rows} rows extracted, 0 skipped, {pages} page(s) visited",
+        f"采集状态：{'完整' if complete else '部分结果（未完成）'}",
+        f"是否因页数上限截断：{'是' if truncated else '否'}",
+        f"停止原因：{stop_reason}",
+        *(f"- {source_url}" for source_url in source_urls),
+    )
+    for expected in expected_report_parts:
+        if expected not in report:
+            raise AssertionError(f"recipe replay 报告缺少 {expected!r}：\n{report}")
+
+    record_path = run_records[0]
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    stats = record.get("extraction_stats", {}).get("orders", {})
+    if (
+        record.get("status") != "success"
+        or record.get("complete") is not complete
+        or record.get("truncated") is not truncated
+        or stats.get("pages_visited") != pages
+        or stats.get("rows_extracted") != rows
+        or stats.get("source_urls") != source_urls
+        or stats.get("stop_reason") != stop_reason
+        or stats.get("complete") is not complete
+        or stats.get("truncated") is not truncated
+    ):
+        raise AssertionError(f"recipe replay 运行记录中的分页统计不正确：{record!r}")
+    if record.get("report") != "report.md" or not record.get("screenshot"):
+        raise AssertionError(f"recipe replay 运行记录缺少报告或截图引用：{record!r}")
+    archived_screenshot = record_path.parent / str(record["screenshot"])
+    if not archived_screenshot.is_file() or not archived_screenshot.read_bytes().startswith(
+        b"\x89PNG\r\n\x1a\n"
+    ):
+        raise AssertionError("recipe replay 运行记录归档中缺少截图")
+    archived_report = record_path.parent / str(record["report"])
+    if not archived_report.is_file():
+        raise AssertionError("recipe replay 运行记录归档中缺少报告")
+
+
+def check_recipe_complete_export(artifact_root: Path, base_url: str) -> None:
+    name = "recipe-complete-three-pages"
+    recipe_path = create_pagination_recipe(
+        artifact_root=artifact_root,
+        name=name,
+        base_url=base_url,
+        path="/page-1.html",
+        max_pages=10,
+    )
+    result = run_recipe_replay(
+        artifact_root=artifact_root,
+        name=name,
+        recipe_path=recipe_path,
+    )
+    output_path = artifact_root / "csv" / f"{name}.csv"
+    headers, rows, records = read_csv(output_path)
+    if headers != [*EXPECTED_HEADERS, "来源页"] or len(rows) != 7:
+        raise AssertionError(f"完整 recipe 导出表头或行数不正确：{headers!r}、{len(rows)} 行")
+    actual_rows = [[row[column] for column in EXPECTED_HEADERS] for row in rows]
+    if actual_rows != EXPECTED_ROWS:
+        raise AssertionError(f"完整 recipe 导出数据或顺序不正确：{actual_rows!r}")
+    expected_sources = [
+        f"{base_url}/page-{page_number}.html"
+        for page_number, row_count in ((1, 2), (2, 2), (3, 3))
+        for _ in range(row_count)
+    ]
+    actual_sources = [row["来源页"] for row in rows]
+    if actual_sources != expected_sources:
+        raise AssertionError(f"完整 recipe 导出的来源页不正确：{actual_sources!r}")
+    if len(records) != 8 or records.count(headers) != 1:
+        raise AssertionError("完整 recipe CSV 必须恰有一条表头记录和七条数据记录")
+    if STOP_AT_LAST_PAGE not in result.stdout:
+        raise AssertionError(f"完整 recipe 未正常说明末页停止：\n{result.stdout}")
+    check_recipe_run_artifacts(
+        artifact_root=artifact_root,
+        name=name,
+        pages=3,
+        rows=7,
+        source_urls=[f"{base_url}/page-{number}.html" for number in (1, 2, 3)],
+        stop_reason=STOP_AT_LAST_PAGE,
+        complete=True,
+        truncated=False,
+    )
+
+
+def check_recipe_page_limit(artifact_root: Path, base_url: str) -> None:
+    name = "recipe-two-page-limit"
+    recipe_path = create_pagination_recipe(
+        artifact_root=artifact_root,
+        name=name,
+        base_url=base_url,
+        path="/page-1.html",
+        max_pages=2,
+    )
+    result = run_recipe_replay(
+        artifact_root=artifact_root,
+        name=name,
+        recipe_path=recipe_path,
+        expected_returncode=1,
+    )
+    output_path = artifact_root / "csv" / f"{name}.csv"
+    headers, rows, records = read_csv(output_path)
+    if headers != [*EXPECTED_HEADERS, "来源页"] or len(rows) != 4:
+        raise AssertionError(f"两页 recipe 限制应输出四条数据：{headers!r}、{len(rows)} 行")
+    if [row[column] for row in rows for column in EXPECTED_HEADERS] != [
+        value for row in EXPECTED_ROWS[:4] for value in row
+    ]:
+        raise AssertionError("两页 recipe 限制输出了错误的数据或顺序")
+    expected_sources = [f"{base_url}/page-{number}.html" for number in (1, 1, 2, 2)]
+    if [row["来源页"] for row in rows] != expected_sources:
+        raise AssertionError(f"两页 recipe 限制的来源页不正确：{rows!r}")
+    if any("CN-005" in record for record in records):
+        raise AssertionError("两页 recipe 限制不应包含第三页数据")
+    if "状态：未完成（部分结果）" not in result.stdout:
+        raise AssertionError(f"recipe replay 未报告页数上限导致的部分结果：\n{result.stdout}")
+    check_recipe_run_artifacts(
+        artifact_root=artifact_root,
+        name=name,
+        pages=2,
+        rows=4,
+        source_urls=[f"{base_url}/page-{number}.html" for number in (1, 2)],
+        stop_reason=STOP_AT_LIMIT_2,
+        complete=False,
+        truncated=True,
+    )
+
+
+def check_recipe_duplicate_rows(artifact_root: Path, base_url: str) -> None:
+    name = "recipe-duplicate-rows"
+    recipe_path = create_pagination_recipe(
+        artifact_root=artifact_root,
+        name=name,
+        base_url=base_url,
+        path="/duplicate-1.html",
+        max_pages=3,
+    )
+    run_recipe_replay(
+        artifact_root=artifact_root,
+        name=name,
+        recipe_path=recipe_path,
+    )
+    output_path = artifact_root / "csv" / f"{name}.csv"
+    headers, rows, _ = read_csv(output_path)
+    expected_row = {
+        "商品": "重复合法商品",
+        "分类": "日用品",
+        "说明": "两页均出现的有效记录。",
+        "编号": "DUP-001",
+    }
+    if headers != [*EXPECTED_HEADERS, "来源页"] or len(rows) != 2:
+        raise AssertionError(f"重复行 recipe 必须保留两条记录：{headers!r}、{rows!r}")
+    actual_rows = [{column: row[column] for column in EXPECTED_HEADERS} for row in rows]
+    if actual_rows != [expected_row, expected_row]:
+        raise AssertionError(f"重复行 recipe 的值不正确：{actual_rows!r}")
+    expected_sources = [
+        f"{base_url}/duplicate-1.html",
+        f"{base_url}/duplicate-2.html",
+    ]
+    if [row["来源页"] for row in rows] != expected_sources:
+        raise AssertionError(f"重复行 recipe 的来源页未分别保留：{rows!r}")
+    check_recipe_run_artifacts(
+        artifact_root=artifact_root,
+        name=name,
+        pages=2,
+        rows=2,
+        source_urls=expected_sources,
+        stop_reason=STOP_AT_LAST_PAGE,
+        complete=True,
+        truncated=False,
+    )
 
 
 def capture_pagination_screenshots(base_url: str, artifact_root: Path) -> None:
@@ -447,6 +744,8 @@ def write_manifest(artifact_root: Path) -> None:
         "每个场景在 commands/ 中记录正式 CLI 命令和 stdin；stdout/ 与 stderr/ 保存完整输出。",
         "csv/ 中的文件由 CLI 直接生成；未更新场景保留了非零退出时的一行部分结果。",
         "screenshots/ 中的 PNG 来自真实 Chromium 加载并翻页后的页面。",
+        "recipes/ 保存完整导出、页数上限和合法重复记录场景使用的 recipe YAML。",
+        "recipe-runs/ 保存 recipe replay 生成的报告、截图及归档运行记录。",
         "profiles/ 为 smoke CLI 使用的隔离 Chromium 持久化配置目录。",
         "",
         "## 文件",
@@ -478,11 +777,17 @@ def main() -> int:
         check_full_export(artifact_root, base_url)
         check_two_page_limit(artifact_root, base_url)
         check_duplicate_rows(artifact_root, base_url)
+        check_recipe_complete_export(artifact_root, base_url)
+        check_recipe_page_limit(artifact_root, base_url)
+        check_recipe_duplicate_rows(artifact_root, base_url)
         check_last_page(artifact_root, base_url)
         check_unchanged_page(artifact_root, base_url)
         check_legacy_single_page(artifact_root, base_url)
         write_manifest(artifact_root)
-        print("分页表格 CSV 烟测通过：完整三页、合法重复行、页数限制、末页停止、未更新部分结果及旧式单页导出。")
+        print(
+            "分页表格 CSV 烟测通过：table-export 和 recipe replay 均验证完整三页、"
+            "合法重复行与页数限制，另验证末页停止、未更新部分结果及旧式单页导出。"
+        )
         print(f"审查产物目录：{artifact_root}")
         print("目录结构：")
         for path in sorted(artifact_root.rglob("*")):

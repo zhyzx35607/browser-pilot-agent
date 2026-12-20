@@ -1204,6 +1204,8 @@ uv run browser-pilot table-export \
 
 `--profile` 也可由 `BROWSER_PILOT_PROFILE` 环境变量提供。`--cdp-url` 只导出当前页面已经加载的数据，不支持分页选项；需要分页时使用普通网页地址加 `--profile`。
 
+`table-export` 只读取当前账号通过网站正常授权后可见的表格，不会自动登录、识别或绕过验证码、绕过权限或访问限制，也不会规避网站的请求限制。需要登录时，应先通过网站允许的流程登录并保存可复用的浏览器会话，再用相同的 `--profile` 导出；可参考[保存并复用已登录会话](#保存并复用已登录会话)。如果页面要求验证码或拒绝访问，需先通过网站允许的验证流程处理；`--headed` 只显示 Chromium 窗口，不会暂停等待验证。验证后页面仍没有可见 HTML 表格时，导出无法继续。
+
 `table-export` 的 CSV 只写一次表头，保留列顺序，并按页面访问顺序、每页原始行顺序追加数据，不会按值去重；不同页中合法重复的记录仍会保留，整页内容重复则由上述防循环机制停止。中文、空值、逗号、双引号和单元格内换行均会保留，文件使用 UTF-8 且不含 BOM。末尾追加的“来源页”列记录采集该行时的实际页面 URL，而不是页码；若原表已有同名列，则自动使用不冲突的名称。单页应用翻页时可能保持同一个 URL，因此多页的“来源页”也可能相同。
 
 `rowspan` 和 `colspan` 会按 HTML 网格展开，覆盖的单元格内容会重复。输出路径必须使用 `.csv` 扩展名；旁边会生成同名 `.summary.md`，记录实际页数、行数、来源网址和停止原因。
@@ -1255,11 +1257,12 @@ steps:
         wait_ms: 250
         wait_for: "#orders"
 YAML
-uv run browser-pilot extract results/table-export/orders.yaml \
-  --out results/table-export/recipe-orders.csv
+uv run browser-pilot recipe replay results/table-export/orders.yaml \
+  --export results/table-export/recipe-orders.csv \
+  --out results/table-export/recipe-orders-run
 ```
 
-正常结果是按三页顺序得到 7 条记录；配方输出列由 `columns` 映射决定，不会自动添加 `table-export` 的“来源页”列，旁边会生成同名 `.png` 截图和 `.report.md` 提取报告。
+正常结果是按三页顺序得到 7 条记录。由于配方配置了 `pagination.next`，CSV 会在 `columns` 映射的列后自动追加“来源页”列，记录每行采集时的实际页面 URL；如果映射中已有同名列，则会使用不冲突的列名。第三页的“下一页”按钮已禁用，因此本例会正常在末页结束并标记为完整采集。`max_pages: 10` 包含起始页；如果达到页数上限时下一页仍可用，配方会保留已采集的部分 CSV，并将运行标记为采集不完整、以非零状态退出。此时应查看 `--out` 目录中的运行报告及页数、停止原因；CSV 和配方报告、截图仍会保留供检查。
 
 `pagination` 字段说明如下：
 
@@ -1279,7 +1282,15 @@ uv run browser-pilot extract examples/table_recipe.yaml \
 
 ### 一键真实浏览器 smoke
 
-正式入口为 `scripts/smoke_paginated_table_export.py`。无需手动启动示例站；脚本会自动启动本地测试站点，并通过正式 `table-export` CLI 和真实 Chromium 验证分页导出、CSV 内容、合法重复行、来源页、页数上限、末页停止和异常时的部分结果。依赖和 Chromium 已安装后，从仓库根目录复制执行；脚本不需要重新安装浏览器：
+正式入口为 `scripts/smoke_paginated_table_export.py`。无需手动启动示例站；脚本会自动启动本地三页表格站点，通过正式 `table-export` CLI 和 `recipe replay --export` 命令分别运行真实 Chromium，检查 CSV 顺序、中文与特殊字符、合法重复行、来源页、末页正常结束和页数上限截断。它还核验配方运行报告、运行记录与实际浏览器截图。依赖和 Chromium 已安装后，从仓库根目录复制执行；脚本会复用已安装的浏览器：
+
+```sh
+export TMPDIR="${TMPDIR:-$(mktemp -d)}"
+uv run python scripts/smoke_paginated_table_export.py \
+  --out "$TMPDIR/paginated-table-export-smoke"
+```
+
+结果目录保存完整 CLI 命令、标准输出和错误、配方 YAML、CSV、报告、运行记录及 Chromium 截图，便于复核。也可以直接执行共享验证脚本 `python scripts/smoke_paginated_table_csv.py`。
 
 ```sh
 uv run python scripts/smoke_paginated_table_export.py
