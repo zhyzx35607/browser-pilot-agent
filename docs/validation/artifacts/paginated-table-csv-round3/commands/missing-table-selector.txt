@@ -1,0 +1,3 @@
+cwd: <PROJECT_ROOT>
+command: browser-pilot table-export http://127.0.0.1:<PORT_REDACTED>/page-1.html --table-selector '#missing-table' --out <ARTIFACT_ROOT>/csv/missing-table-selector.csv --profile <ARTIFACT_ROOT>/profiles/missing-table-selector --headless
+stdin: 回车确认（一个换行符）

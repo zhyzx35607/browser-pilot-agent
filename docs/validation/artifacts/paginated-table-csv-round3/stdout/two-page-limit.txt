@@ -1,0 +1,12 @@
+
+表格预览：商品清单（#orders）
+表头：商品 | 分类 | 说明 | 编号
+示例行 1：青瓷茶杯 | 厨房用品 | 釉面细腻，适合日常使用。 | CN-001
+示例行 2：手工织巾 | 家纺 | 清洗前请先 "单独" 浸泡。 | CN-002
+按 Enter 确认导出，输入 n 取消：正在采集第 1/2 页：http://127.0.0.1:<PORT_REDACTED>/page-1.html（2 行）
+正在采集第 2/2 页：http://127.0.0.1:<PORT_REDACTED>/page-2.html（2 行）
+采集完成：共 2 页、4 行。
+来源网址：http://127.0.0.1:<PORT_REDACTED>/page-1.html、http://127.0.0.1:<PORT_REDACTED>/page-2.html
+CSV 文件：<ARTIFACT_ROOT>/csv/two-page-limit.csv
+采集说明：<ARTIFACT_ROOT>/csv/two-page-limit.summary.md
+停止原因：已达到最大页数限制（2 页），仍可能有后续页面

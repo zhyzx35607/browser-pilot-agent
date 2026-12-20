@@ -1,0 +1,12 @@
+
+表格预览：#orders
+表头：商品 | 分类 | 说明 | 编号
+示例行 1：重复商品 | 测试 | 此行会出现在两个不同页面。 | REP-001
+示例行 2：甲页商品 | 测试 | 第一页独有。 | REP-002
+按 Enter 确认导出，输入 n 取消：正在采集第 1/5 页：http://127.0.0.1:<PORT_REDACTED>/duplicate-1.html（2 行）
+正在采集第 2/5 页：http://127.0.0.1:<PORT_REDACTED>/duplicate-2.html（2 行）
+采集完成：共 2 页、4 行。
+来源网址：http://127.0.0.1:<PORT_REDACTED>/duplicate-1.html、http://127.0.0.1:<PORT_REDACTED>/duplicate-2.html
+CSV 文件：<ARTIFACT_ROOT>/csv/repeated-row-across-pages.csv
+采集说明：<ARTIFACT_ROOT>/csv/repeated-row-across-pages.summary.md
+停止原因：下一页按钮不可用，已到末页

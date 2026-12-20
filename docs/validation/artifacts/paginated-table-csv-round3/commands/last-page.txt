@@ -1,0 +1,3 @@
+cwd: <PROJECT_ROOT>
+command: browser-pilot table-export http://127.0.0.1:<PORT_REDACTED>/page-3.html --table-selector '#orders' --next-selector '#next-page' --max-pages 5 --out <ARTIFACT_ROOT>/csv/last-page.csv --profile <ARTIFACT_ROOT>/profiles/last-page --headless
+stdin: 回车确认（一个换行符）
