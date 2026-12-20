@@ -217,6 +217,10 @@ def build_parser() -> argparse.ArgumentParser:
             "启动 Chromium 打开网页并按 YAML 配方提取表格。配方须包含且仅包含一个 "
             "extract-table 步骤，并配置 selector 和非空 columns 映射，例如 "
             "extract-table: {selector: '#items', columns: {name: 'td:nth-child(1)'}}。"
+            "extract-table.pagination 可配置分页：pagination.next 是下一页链接或按钮的 CSS "
+            "选择器，pagination.max_pages 是最多采集的页数且包含起始页（默认：1），"
+            "pagination.wait_ms 是点击后的额外等待毫秒数（默认：250），"
+            "pagination.wait_for 是点击后等待可见的 CSS 选择器。"
             "--out 导出 CSV 或 JSON；同时在同一目录生成同名 .png 截图和 .report.md 报告。"
         ),
     )
@@ -261,7 +265,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="预览并导出网页中的分页 HTML 表格",
         description=(
             "复用持久化 Chromium 登录会话，先显示表头和最多五条示例记录；"
-            "确认后只点击指定的下一页按钮并保存 CSV 与采集说明。"
+            "确认后只点击指定的下一页按钮并保存 CSV 与采集说明。多页采集必须提供 "
+            "--next-selector；--max-pages 包含当前/起始页，默认是 1。"
         ),
         epilog=(
             "示例：browser-pilot table-export https://example.com/orders "
@@ -295,11 +300,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     table_export.add_argument(
         "--next-selector", "--next", dest="next_selector",
-        metavar="CSS选择器", help="明确标注为“下一页”的链接或按钮 CSS 选择器",
+        metavar="CSS选择器",
+        help="多页采集时必须提供的下一页链接或按钮 CSS 选择器；省略时只采集当前页",
     )
     table_export.add_argument(
         "--max-pages", "--pages", dest="max_pages", type=_positive_int, default=1,
-        metavar="页数", help="最多采集的页数，包含当前页（默认：1）",
+        metavar="页数", help="最多采集的页数，包含当前/起始页（默认：1）",
     )
     table_export.add_argument(
         "--profile", type=Path,
@@ -449,7 +455,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     tables = commands.add_parser(
-        "tables", help="table-export 的兼容别名"
+        "tables",
+        help="table-export 的兼容别名",
+        description=(
+            "table-export 的兼容别名。默认只采集当前页；多页采集必须提供 "
+            "--next-selector；--pages 包含当前/起始页，默认是 1。"
+        ),
     )
     tables.add_argument("url", metavar="网页地址", help="包含表格的网页地址")
     tables.add_argument(
@@ -462,11 +473,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     tables.add_argument(
         "--next-selector", "--next", dest="next_selector",
-        metavar="CSS选择器", help="下一页按钮的 CSS 选择器"
+        metavar="CSS选择器",
+        help="多页采集时必须提供的下一页链接或按钮 CSS 选择器；省略时只采集当前页",
     )
     tables.add_argument(
         "--pages", "--max-pages", dest="pages", type=_positive_int, default=1,
-        metavar="页数", help="最多采集页数，包含当前页（默认：1）"
+        metavar="页数", help="最多采集的页数，包含当前/起始页（默认：1）"
     )
     tables.add_argument(
         "--out", type=Path, default=Path("tables.csv"),
@@ -667,7 +679,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--profile", type=Path, metavar="配置目录", help="配方所在的浏览器配置目录"
     )
 
-    recipe_run = recipe_commands.add_parser("run", help="执行命名配方")
+    recipe_run = recipe_commands.add_parser(
+        "run",
+        help="执行命名配方",
+        description=(
+            "执行命名配方。extract-table.pagination 可配置 pagination.next 下一页选择器、"
+            "pagination.max_pages 页数上限（包含起始页，默认：1）、pagination.wait_ms "
+            "翻页后的额外等待毫秒数（默认：250）和 pagination.wait_for 翻页后等待可见的 CSS 选择器。"
+            "运行摘要会报告每个提取实际访问的页数和停止信息；统计未提供停止原因时"
+            "显示“停止原因：未提供”。"
+        ),
+    )
     recipe_run.add_argument("name", metavar="名称", help="配方名称")
     recipe_run.add_argument("--url", metavar="网页地址", help="覆盖配方首次导航地址")
     recipe_session_source = recipe_run.add_mutually_exclusive_group()
@@ -706,7 +728,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_replay = recipe_commands.add_parser(
-        "replay", help="重放命名配方或 YAML 配方文件"
+        "replay",
+        help="重放命名配方或 YAML 配方文件",
+        description=(
+            "重放命名配方或 YAML 配方文件。extract-table.pagination 可配置 "
+            "pagination.next 下一页选择器、pagination.max_pages 页数上限（包含起始页，"
+            "默认：1）、pagination.wait_ms 翻页后的额外等待毫秒数（默认：250）和 pagination.wait_for "
+            "翻页后等待可见的 CSS 选择器。运行摘要会报告每个提取实际访问的页数和停止信息；"
+            "统计未提供停止原因时显示“停止原因：未提供”。"
+        ),
     )
     recipe_replay.add_argument(
         "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
@@ -1924,7 +1954,7 @@ def main() -> int:
                     profile=args.profile,
                 )
             complete = result["complete"]
-            status = "采集完成" if complete else "采集未完成"
+            status = "采集完成" if complete else "采集未完成（部分结果）"
             print(f"{status}：共 {result['pages']} 页、{result['rows']} 行。")
             print("来源网址：" + "、".join(result["source_urls"]))
             print(f"CSV 文件：{result['output']}")
@@ -2036,7 +2066,7 @@ def main() -> int:
                 profile=args.profile,
             )
             complete = result["complete"]
-            status = "采集完成" if complete else "采集未完成"
+            status = "采集完成" if complete else "采集未完成（部分结果）"
             print(f"{status}：共 {result['pages']} 页、{result['rows']} 行。")
             print("来源网址：" + "、".join(result["source_urls"]))
             print(f"CSV 文件：{result['output']}")
@@ -2229,7 +2259,10 @@ def main() -> int:
             result = run_demo(headed=args.headed, out=args.out)
         if args.command in {"run", "extract"}:
             _print_recipe_run_summary(result)
-        print(f"已完成配方 {result['recipe']}。执行报告：{result['report']}")
+        complete = _recipe_run_complete(result)
+        status = "已完成" if complete else "未完成"
+        partial_text = "" if complete else "（部分结果）"
+        print(f"{status}配方 {result['recipe']}{partial_text}。执行报告：{result['report']}")
         for name, counts in result.get("extraction_counts", {}).items():
             print(
                 f"从 {name} 提取 {counts['extracted']} 行，"
@@ -2239,7 +2272,7 @@ def main() -> int:
             print(f"已保存：{artifact}")
         if args.command == "run" and args.page_change_report_dir is not None:
             _print_page_change_report_locations(args.page_change_report_dir)
-        return 0
+        return 0 if complete else 1
     except (
         RecipeError,
         FileNotFoundError,
@@ -2484,7 +2517,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
         _print_named_recipe_result(result)
         if args.page_change_report_dir is not None:
             _print_page_change_report_locations(args.page_change_report_dir)
-        return 0
+        return 0 if _recipe_run_complete(result) else 1
 
     if args.recipe_command == "replay":
         recipe_path = _resolve_recipe_target(args.target, store)
@@ -2507,7 +2540,7 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
         _print_named_recipe_result(result)
         if args.page_change_report_dir is not None:
             _print_page_change_report_locations(args.page_change_report_dir)
-        return 0
+        return 0 if _recipe_run_complete(result) else 1
 
     raise ValueError(f"未知配方命令：{args.recipe_command}")
 
@@ -2577,7 +2610,7 @@ def _resolve_recipe_target(target: str, store: object) -> Path:
 
 def _print_recipe_run_summary(result: dict[str, object]) -> None:
     print("运行摘要：")
-    print("状态：成功")
+    print("状态：成功" if _recipe_run_complete(result) else "状态：未完成（部分结果）")
     print(f"任务配方：{result.get('recipe', '')}")
 
     step_results = result.get("step_results")
@@ -2589,9 +2622,17 @@ def _print_recipe_run_summary(result: dict[str, object]) -> None:
     extraction_details = _recipe_run_extraction_details(result)
     total_extracted = sum(item[1] for item in extraction_details)
     print(f"提取数量：{total_extracted} 行")
-    for name, extracted, skipped in extraction_details:
+    for name, extracted, skipped, pages_visited, stop_reason in extraction_details:
         skipped_text = f"（跳过 {skipped} 行）" if skipped is not None else ""
-        print(f"- {name}：{extracted} 行{skipped_text}")
+        pagination_text = ""
+        if stop_reason is not None:
+            pages_text = (
+                f"实际访问 {pages_visited} 页"
+                if pages_visited is not None
+                else "实际访问页数：未提供"
+            )
+            pagination_text = f"，{pages_text}，停止原因：{stop_reason}"
+        print(f"- {name}：{extracted} 行{skipped_text}{pagination_text}")
 
     _print_download_summary(result)
 
@@ -2625,12 +2666,51 @@ def _print_recipe_run_summary(result: dict[str, object]) -> None:
             print(f"- {artifact}")
 
 
+def _recipe_run_complete(result: dict[str, object]) -> bool:
+    if result.get("complete") is False:
+        return False
+    extraction_stats = result.get("extraction_stats")
+    if isinstance(extraction_stats, Mapping):
+        return all(
+            not isinstance(stats, Mapping) or stats.get("complete") is not False
+            for stats in extraction_stats.values()
+        )
+    return True
+
+
 def _recipe_run_extraction_details(
     result: dict[str, object],
-) -> list[tuple[str, int, int | None]]:
+) -> list[tuple[str, int, int | None, int | None, str | None]]:
+    extraction_stats = result.get("extraction_stats")
+    details: list[tuple[str, int, int | None, int | None, str | None]] = []
+    if isinstance(extraction_stats, Mapping):
+        for name, stats in extraction_stats.items():
+            if not isinstance(stats, Mapping) or not any(
+                field in stats
+                for field in ("rows_extracted", "rows_skipped", "pages_visited")
+            ):
+                continue
+            extracted = _recipe_run_count(stats.get("rows_extracted", 0))
+            skipped = (
+                _recipe_run_count(stats["rows_skipped"])
+                if "rows_skipped" in stats
+                else None
+            )
+            try:
+                pages_visited = int(str(stats.get("pages_visited")))
+            except (TypeError, ValueError):
+                pages_visited = None
+            if pages_visited is not None and pages_visited < 0:
+                pages_visited = None
+            stop_reason = stats.get("stop_reason")
+            if not isinstance(stop_reason, str) or not stop_reason.strip():
+                stop_reason = "未提供"
+            details.append((str(name), extracted, skipped, pages_visited, stop_reason))
+        if details:
+            return details
+
     extraction_counts = result.get("extraction_counts")
     if isinstance(extraction_counts, Mapping) and extraction_counts:
-        details: list[tuple[str, int, int | None]] = []
         for name, counts in extraction_counts.items():
             if isinstance(counts, Mapping):
                 extracted = _recipe_run_count(
@@ -2640,17 +2720,17 @@ def _recipe_run_extraction_details(
             else:
                 extracted = _recipe_run_count(counts)
                 skipped = None
-            details.append((str(name), extracted, skipped))
+            details.append((str(name), extracted, skipped, None, None))
         return details
 
     extracted = result.get("extracted")
     if isinstance(extracted, Mapping):
         return [
-            (str(name), _recipe_run_count(value), None)
+            (str(name), _recipe_run_count(value), None, None, None)
             for name, value in extracted.items()
         ]
     if isinstance(extracted, (list, tuple)):
-        return [("提取结果", len(extracted), None)]
+        return [("提取结果", len(extracted), None, None, None)]
     return []
 
 
@@ -2670,7 +2750,8 @@ def _recipe_run_count(value: object) -> int:
 
 
 def _print_named_recipe_result(result: dict[str, object]) -> None:
-    print(f"任务配方已完成：{result['recipe']}")
+    status = "已完成" if _recipe_run_complete(result) else "未完成（部分结果）"
+    print(f"任务配方{status}：{result['recipe']}")
     for step in result.get("step_results", []):
         step_number = step["step"]
         action = str(step["action"])

@@ -15,10 +15,12 @@ def write_table_export(
     headers: Sequence[str],
     pages: Sequence[tuple[str, int]],
     stop_reason: str,
+    complete: bool = True,
+    truncated: bool = False,
 ) -> tuple[Path, Path]:
     """Write a UTF-8 CSV and a Markdown note describing what was collected.
 
-    ``pages`` contains each distinct visited page URL and the number of data
+    ``pages`` contains each visited page URL and the number of data
     rows collected from it, in visit order. The CSV writer handles commas,
     quotes, embedded line breaks, Chinese text, and empty cells per RFC 4180.
     """
@@ -44,6 +46,8 @@ def write_table_export(
     summary = [
         "# 表格采集说明",
         "",
+        f"采集状态：{'完整结果' if complete else '部分结果（未完成）'}",
+        f"页数上限截断：{'是' if truncated else '否'}",
         f"实际采集页数：{len(pages)}",
         f"采集行数：{len(rows)}",
         f"CSV 文件：{csv_path.name}",

@@ -24,6 +24,7 @@ from playwright.sync_api import (
 from .browser_session import browser_profile_path
 from .download_collector.command import unique_filename
 from .page_change_report import PageChangeReport
+from .table_export.extractor import extract_table as extract_paginated_table
 
 
 class RecipeError(ValueError):
@@ -271,7 +272,7 @@ def run_recipe(
         setattr(exc, "failure_record_path", record_path)
         raise
     extracted: dict[str, list[dict[str, Any]]] = {}
-    extraction_stats: dict[str, dict[str, int]] = {}
+    extraction_stats: dict[str, dict[str, Any]] = {}
     extraction_counts: dict[str, dict[str, int]] = {}
     artifacts: list[str] = []
     downloads: list[dict[str, Any]] = []
@@ -566,6 +567,15 @@ def run_recipe(
                                 "extracted": stats["rows_extracted"],
                                 "skipped": stats["rows_skipped"],
                             }
+                            step_records[-1].update(
+                                {
+                                    "extraction_name": name,
+                                    "extraction_stats": stats,
+                                    "complete": stats["complete"],
+                                    "truncated": stats["truncated"],
+                                    "stop_reason": stats["stop_reason"],
+                                }
+                            )
 
                             formats = _formats(
                                 config.get("format", recipe.get("format", "csv"))
@@ -582,7 +592,7 @@ def run_recipe(
                                     path,
                                     rows,
                                     output_format,
-                                    fieldnames=list(config["columns"]),
+                                    fieldnames=stats["headers"],
                                 )
                                 artifacts.append(
                                     str(path) if requested_output is not None else path.name
@@ -601,7 +611,9 @@ def run_recipe(
                             step_records[-1]["artifacts"].append(str(screenshot_path))
                             step_reports.append(
                                 f"{index}. Extracted {stats['rows_extracted']} rows from "
-                                f"{stats['pages_visited']} page(s), skipped {stats['rows_skipped']} empty rows"
+                                f"{stats['pages_visited']} page(s), skipped {stats['rows_skipped']} empty rows; "
+                                f"{'采集完整' if stats['complete'] else '采集不完整'}；"
+                                f"停止原因：{stats['stop_reason']}"
                             )
                         elif action == "screenshot":
                             screenshot_name = str(config.get("name") or f"step-{index}.png")
@@ -752,6 +764,8 @@ def run_recipe(
                         error=exc,
                         rerun_command=getattr(exc, "failure_rerun_command", None),
                         profile=profile,
+                        extraction_stats=extraction_stats,
+                        extraction_counts=extraction_counts,
                     )
                     exc.failure_run_id = run_id
                     exc.failure_record_path = record_path
@@ -799,6 +813,8 @@ def run_recipe(
         error=None,
         rerun_command=rerun_command,
         profile=profile,
+        extraction_stats=extraction_stats,
+        extraction_counts=extraction_counts,
     )
     return {
         "run_id": run_id,
@@ -809,6 +825,8 @@ def run_recipe(
         "extracted": extracted,
         "extraction_stats": extraction_stats,
         "extraction_counts": extraction_counts,
+        "complete": all(stats["complete"] for stats in extraction_stats.values()),
+        "truncated": any(stats["truncated"] for stats in extraction_stats.values()),
         "downloads": downloads,
         "download_failures": download_failures,
         "download_status": _download_status(downloads, download_failures),
@@ -823,6 +841,7 @@ def run_recipe(
                 zip(recipe["steps"], step_reports), start=1
             )
         ],
+        "step_records": step_records,
         "screenshot": str(final_screenshot) if final_screenshot is not None else None,
         "artifacts": [str(output_dir / artifact) for artifact in artifacts],
         "report": str(report_path),
@@ -854,6 +873,8 @@ def _write_run_record(
     error: Exception | None,
     rerun_command: str | None,
     profile: str | Path | None,
+    extraction_stats: dict[str, dict[str, Any]] | None = None,
+    extraction_counts: dict[str, dict[str, int]] | None = None,
 ) -> tuple[Path, Path | None, Path | None]:
     """Persist a run record and archive its files alongside the record."""
     run_directory = output_dir / "runs" / run_id
@@ -945,6 +966,14 @@ def _write_run_record(
         "page_title": page_title,
         "url": page_url,
         "steps": stored_steps,
+        "extraction_stats": extraction_stats or {},
+        "extraction_counts": extraction_counts or {},
+        "complete": status == "success" and all(
+            stats["complete"] for stats in (extraction_stats or {}).values()
+        ),
+        "truncated": any(
+            stats["truncated"] for stats in (extraction_stats or {}).values()
+        ),
         "artifacts": list(artifact_names.values()),
         "downloads": [
             {
@@ -1045,7 +1074,7 @@ def _failure_artifacts(
 
 def _extract_table(
     page: Page, config: dict[str, Any], index: int
-) -> tuple[list[dict[str, Any]], dict[str, int]]:
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     table_selector = _required(config, "selector", index, "extract-table")
     row_selector = str(config.get("row_selector", "tbody tr"))
     columns = config.get("columns")
@@ -1081,14 +1110,7 @@ def _extract_table(
     )
     scroll_selector = lazy_load.get("scroll_selector")
 
-    rows: list[dict[str, Any]] = []
-    rows_seen = 0
-    rows_skipped = 0
-    pages_visited = 0
-
-    for _ in range(max_pages):
-        table = page.locator(str(table_selector)).first
-        table.wait_for(state="attached")
+    def prepare_page(table: Any) -> None:
         if scroll_enabled:
             _scroll_lazy_rows(
                 page,
@@ -1099,44 +1121,35 @@ def _extract_table(
                 scroll_selector,
             )
 
-        page_rows = table.locator(row_selector).all()
-        pages_visited += 1
-        rows_seen += len(page_rows)
-        for element in page_rows:
-            row: dict[str, Any] = {}
-            for field_name, field_source in columns.items():
-                row[str(field_name)] = _table_cell_value(
-                    element, field_source, index, str(field_name)
-                )
-            if all(value is None or not str(value).strip() for value in row.values()):
-                rows_skipped += 1
-                continue
-            rows.append(row)
+    def read_page(table: Any) -> tuple[list[str], list[list[Any]], str]:
+        headers = [str(field_name) for field_name in columns]
+        page_rows = [
+            [
+                _table_cell_value(element, field_source, index, str(field_name))
+                for field_name, field_source in columns.items()
+            ]
+            for element in table.locator(row_selector).all()
+        ]
+        return headers, page_rows, repr((headers, page_rows))
 
-        if not next_selector or pages_visited >= max_pages:
-            break
-        next_button = page.locator(str(next_selector)).first
-        if (
-            next_button.count() == 0
-            or not next_button.is_visible()
-            or not next_button.is_enabled()
-        ):
-            break
-        if next_button.get_attribute("aria-disabled") == "true":
-            break
-        next_button.click()
+    def after_next_page() -> None:
         if wait_ms:
             page.wait_for_timeout(wait_ms)
         wait_for = pagination.get("wait_for")
         if wait_for:
             page.locator(str(wait_for)).wait_for(state="visible")
 
-    return rows, {
-        "pages_visited": pages_visited,
-        "rows_seen": rows_seen,
-        "rows_extracted": len(rows),
-        "rows_skipped": rows_skipped,
-    }
+    return extract_paginated_table(
+        page,
+        str(table_selector),
+        next_selector=str(next_selector) if next_selector else None,
+        max_pages=max_pages,
+        include_source=bool(next_selector),
+        read_page=read_page,
+        prepare_page=prepare_page,
+        after_next_page=after_next_page,
+        validate_next_control=False,
+    )
 
 
 def _table_cell_value(row: Any, source: Any, index: int, field_name: str) -> str | None:
@@ -1614,7 +1627,7 @@ def _write_report(
     finished: datetime,
     step_reports: list[str],
     artifacts: list[str],
-    extraction_stats: dict[str, dict[str, int]] | None = None,
+    extraction_stats: dict[str, dict[str, Any]] | None = None,
     final_screenshot: Path | None = None,
     downloads: list[dict[str, Any]] | None = None,
     download_failures: list[dict[str, Any]] | None = None,
@@ -1637,6 +1650,15 @@ def _write_report(
             lines.append(
                 f"- {name}: {stats['rows_extracted']} rows extracted, "
                 f"{stats['rows_skipped']} skipped, {stats['pages_visited']} page(s) visited"
+            )
+            lines.extend(
+                [
+                    f"  - 采集状态：{'完整' if stats['complete'] else '部分结果（未完成）'}",
+                    f"  - 是否因页数上限截断：{'是' if stats['truncated'] else '否'}",
+                    f"  - 停止原因：{stats['stop_reason']}",
+                    "  - 来源网址：",
+                    *(f"    - {source_url}" for source_url in stats["source_urls"]),
+                ]
             )
         lines.append("")
     if downloads or download_failures:

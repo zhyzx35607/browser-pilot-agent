@@ -304,13 +304,13 @@ SMOKE_EXTRACT_RECOVERY_OUT_DIR="$PWD/results/extract-recovery" \
 uv run --extra dev pytest -q tests/test_form_map_smoke.py
 ```
 
-安装后可一键启动本地三页表格示例，并通过真实 Chromium 运行 `table-export` 验收：
+安装后可一键启动本地三页表格示例，并通过真实 Chromium 验收 `table-export` 和 YAML 分页配方：
 
 ```sh
-uv run python scripts/smoke_table_export.py
+uv run python scripts/smoke_paginated_table_export.py
 ```
 
-烟测会检查预览、三页 CSV、单页上限、末页提示和重复页保护；详细的手动运行方式见下文“导出网页表格为 CSV”。
+烟测会检查预览、三页 CSV、页数上限、末页停止和异常时的部分结果，并保留审查产物；详细的手动运行方式见下文“导出网页表格为 CSV”。
 
 也可以通过本地示例网页和真实 Chromium 一键验证截图标注、PNG 保存与原图留存：
 
@@ -1137,132 +1137,155 @@ uv run browser-pilot read-pack https://example.com/article \
 
 ## 导出网页表格为 CSV
 
-首次使用前，请按[安装与快速运行](#安装与快速运行)准备 Python 环境；若尚未安装 Playwright Chromium，在仓库根目录运行：
+首次使用且尚未准备环境时，请在仓库根目录安装项目依赖和 Playwright Chromium；已安装依赖和 Chromium 的环境可跳过，不必重复下载浏览器：
 
 ```sh
-uv sync --python 3.12
+uv sync --extra dev
 uv run playwright install chromium
 ```
 
-也可以在 `$TMPDIR` 中准备独立环境和缓存，再运行下面的完整真实浏览器烟测。烟测会启动本地三页动态表格站点，通过已安装的 `browser-pilot table-export` 命令实际点击翻页，并保存命令、标准输出、CSV、摘要和 Chromium 截图；已有 Chromium 可复用，无需重复安装：
+Linux 若缺少 Chromium 系统库，可改用：
 
 ```sh
-export TMPDIR="${TMPDIR:-/tmp}"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-export UV_CACHE_DIR="$TMPDIR/uv-cache"
-export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
-uv sync --extra dev
-source "$UV_PROJECT_ENVIRONMENT/bin/activate"
-python3 scripts/smoke_paginated_table_csv.py
+uv run playwright install --with-deps chromium
 ```
 
-若 Chromium 尚未准备，可在环境同步后运行 `uv run playwright install chromium`。烟测结束时会打印独立复核产物目录，包含完整三页导出、限定两页、末页禁用、翻页未更新和原有单页导出的实际结果。
+### 使用 `table-export`
 
-`table-export` 只读取页面中已加载、可见且呈现为 HTML `<table>` 的内容；不会导出普通文本表格或尚未渲染到页面中的数据。无需登录时，可直接提供网页地址。省略 `--table-selector` 后，命令会列出页面中可见的 HTML 表格及其编号；输入编号后查看预览，再按 Enter 确认导出，输入 `n` 可取消。以下命令会显示表格列表，供你查看并选择：
+`table-export` 只处理页面中已经加载、可见的 HTML `<table>`；不会把普通文本表格、尚未渲染的虚拟行、其他链接或表单提交当作数据来源。命令会先显示表头和最多五条示例记录，按 Enter 确认导出，输入 `n` 取消。
+
+省略表格选择器时，命令会按页面顺序列出可见表格及其编号，再交互选择：
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
   --out results/orders.csv
 ```
 
-已知要导出的表格编号时，可用 `--table-index`（编号从 1 开始）直接选择；仍会先显示预览，按 Enter 后才写入文件：
+编号从 1 开始；已知编号时可用 `--table-index`，仍会先显示预览：
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
   --table-index 2 --out results/orders.csv
 ```
 
-如果网页需要登录，请先在已登录且开放 CDP 远程调试端口（例如 `9222`）的 Chromium 中打开目标页面，再连接该浏览器；省略网页地址时会从当前页面开始，并列出可选表格：
-
-```sh
-uv run browser-pilot table-export \
-  --cdp-url http://127.0.0.1:9222 \
-  --out results/orders.csv
-```
-
-也可以用 `--table-selector`（兼容别名 `--selector`）传 CSS 选择器指定唯一表格。没有提供选择器时，命令会自动发现当前页面中的可见 HTML 表格，等待页面脚本完成短暂的延迟渲染，然后按页面顺序列出表格编号、标题、行数和表头。自动发现适用于已渲染为 HTML `<table>` 的动态表格，例如脚本异步填充行的表格。
-
-`--table-index` 与 `--table-selector` 不能同时使用。默认只导出当前页面已加载并呈现的表格数据，不会滚动页面寻找更多行或自动翻页。若要采集分页结果，必须明确提供 `--next-selector`；命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。命令不会遍历其他链接或触发表单提交。
-
-选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出。对于 `rowspan` 和 `colspan` 合并单元格，导出时会按 HTML 网格展开，并将单元格内容填入其覆盖的每个行列位置，因此 CSV 中相应内容会重复，不会保留视觉上的合并样式。
-
-CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。文件使用 UTF-8 编码且不含 BOM；多数电子表格可读取 UTF-8，若直接打开时中文乱码，可通过 Excel/WPS 的文本或 CSV 导入功能并指定 UTF-8。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
-
-如需直接从网页打开并按选择器选表：
+也可以用 `--table-selector`（兼容别名 `--selector`）指定唯一的表格：
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
-  --table-selector "table.orders" --out orders.csv
+  --table-selector "table.orders" --out results/orders.csv
 ```
 
-页面包含多个可见表格时，也可以按自动发现列表中的编号选择，例如选择第二个表格（该命令会在预览后等待确认）：
+`--table-index` 与 `--table-selector` 不能同时使用。自动发现会等待短暂的延迟渲染，然后列出表格标题、行数和表头；它只适用于最终呈现为 HTML `<table>` 的页面。
 
-```sh
-uv run browser-pilot table-export https://example.com/orders \
-  --table-index 2 --out orders.csv
-```
-
-若要翻页，可再指定下一页控件和最大页数：
+默认只导出当前页，`--max-pages` 默认是 `1`。要采集多页，必须提供下一页控件的选择器；页数上限包含起始页：
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
   --table-selector "table.orders" --next-selector "button.next" \
-  --max-pages 3 --out orders.csv
+  --max-pages 10 --out results/orders.csv
 ```
 
-登录页面可使用已登录的当前 Chromium 会话与 `--cdp-url`；也可复用 Browser Pilot 的持久化会话，通过 `--profile` 指定配置目录或设置 `BROWSER_PILOT_PROFILE`。
+`--next-selector` 必须唯一匹配一个可见、启用且明确标注为“下一页”的链接或按钮（或带 `rel="next"` 的链接），不能匹配表单提交控件。下一页控件不可用时正常停止；达到 `--max-pages` 上限但仍有可用的下一页时，只得到部分结果，命令会标记“采集未完成”并返回非零状态。点击后表格未更新或重复已有整页内容时，也会保留已经采集的部分 CSV 和 `.summary.md` 并返回非零状态；请结合摘要中的停止原因判断是否完整。
 
-本地三页示例站的完整运行步骤见 [`examples/table_export/README.md`](examples/table_export/README.md)。先查看真实 CLI 参数：
+需要登录时，可复用持久化 Chromium 会话：
 
 ```sh
-uv run browser-pilot table-export --help
+uv run browser-pilot table-export https://example.com/orders \
+  --profile ./browser-profile --table-selector "#orders" \
+  --out results/orders.csv
 ```
 
-在一个终端启动仓库附带的三页中文示例站（表格共 7 条记录，含中文、引号、换行和空单元格）：
+也可以连接已登录且开放 CDP 远程调试端口（例如 `9222`）的 Chromium；省略网页地址时使用当前页面：
+
+```sh
+uv run browser-pilot table-export \
+  --cdp-url http://127.0.0.1:9222 --out results/orders.csv
+```
+
+`--profile` 也可由 `BROWSER_PILOT_PROFILE` 环境变量提供。`--cdp-url` 只导出当前页面已经加载的数据，不支持分页选项；需要分页时使用普通网页地址加 `--profile`。
+
+`table-export` 的 CSV 只写一次表头，保留列顺序，并按页面访问顺序、每页原始行顺序追加数据，不会按值去重；不同页中合法重复的记录仍会保留，整页内容重复则由上述防循环机制停止。中文、空值、逗号、双引号和单元格内换行均会保留，文件使用 UTF-8 且不含 BOM。末尾追加的“来源页”列记录采集该行时的实际页面 URL，而不是页码；若原表已有同名列，则自动使用不冲突的名称。单页应用翻页时可能保持同一个 URL，因此多页的“来源页”也可能相同。
+
+`rowspan` 和 `colspan` 会按 HTML 网格展开，覆盖的单元格内容会重复。输出路径必须使用 `.csv` 扩展名；旁边会生成同名 `.summary.md`，记录实际页数、行数、来源网址和停止原因。
+
+仓库附带一个三页示例站：共有 7 条记录，第三页的“下一页”按钮禁用。
 
 ```sh
 python3 examples/table_export/server.py
 ```
 
-同一站点的本地双表示例为 `http://127.0.0.1:8765/page-choice.html`：第一张是仓库概览，第二张是订单明细，包含多行合并表头、中文、逗号和单元格内换行。在另一个终端运行下面的正式 CLI 命令即可列出两张表；输入 `2` 后按 Enter 查看第二张表预览，再按 Enter 导出：
-
-```sh
-uv run browser-pilot table-export http://127.0.0.1:8765/page-choice.html \
-  --out results/table-export/selected-orders.csv
-```
-
-也可以直接按编号选择第二张表，查看预览并按 Enter 确认；此命令仅导出当前页的两条订单，不会自动点击“下一页”：
-
-```sh
-uv run browser-pilot table-export http://127.0.0.1:8765/page-choice.html \
-  --table-index 2 --out results/table-export/second-table.csv
-```
-
-如需演练三页采集，在另一个终端运行：
+在另一个终端运行正式 CLI：
 
 ```sh
 uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
   --table-selector "#orders" --next-selector "#next-page" \
-  --max-pages 10 --out orders.csv
+  --max-pages 10 --out results/table-export/orders.csv
 ```
 
-确认表格预览后按 Enter 开始采集。正常结果为 7 条记录；`orders.csv` 保存表头、表格内容和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
-
-默认最多采集一页。`--headed` 只显示本次导出启动的 Chromium 窗口，不会在导航后暂停等待手工登录。需要登录时，优先按上文通过 `--cdp-url` 连接已登录的 Chromium；也可以先在可手动操作的命令中完成登录并保存 Browser Pilot 的持久化配置，再为 `table-export` 指定相同的 `--profile`，或设置 `BROWSER_PILOT_PROFILE` 环境变量。
-
-较轻量的原有自动烟测仍可通过已安装的 `browser-pilot table-export` 命令入口，以真实 Chromium 检查三页导出和停止条件：
+确认预览后按 Enter，正常结果为 7 条记录；按 `Ctrl+C` 停止示例站。也可查看所有参数：
 
 ```sh
-uv run python scripts/smoke_table_export.py
+uv run browser-pilot table-export --help
 ```
 
-烟测会验证预览、CSV 表头与特殊字符、三页导出、单页上限、末页禁用控件、重复页保护、异步加载，以及不会误点表单提交按钮。
+### 用 YAML 配方分页
 
-也可以直接运行单页自动发现烟测，脚本会启动本地页面和真实 Chromium，验证两张表的发现、编号选择、延迟填充的动态表格导出、独立读取 CSV，以及无表页面的中文提示和不生成文件：
+配方在 `extract-table.pagination` 中配置下一页选择器、页数上限以及翻页后的等待策略。上面的本地三页示例站也可以通过真实 YAML 配方采集；保持示例站运行，在仓库根目录复制执行以下命令：
 
 ```sh
-uv run python scripts/smoke_page_table_csv_export.py
+mkdir -p results/table-export
+cat > results/table-export/orders.yaml <<'YAML'
+name: paginated-orders
+format: csv
+steps:
+  - navigate:
+      url: http://127.0.0.1:8765/page-1.html
+  - extract-table:
+      name: orders
+      selector: "#orders"
+      row_selector: "tbody tr"
+      columns:
+        商品: "td:nth-child(1)"
+        分类: "td:nth-child(2)"
+        说明: "td:nth-child(3)"
+        编号: "td:nth-child(4)"
+      pagination:
+        next: "#next-page"
+        max_pages: 10
+        wait_ms: 250
+        wait_for: "#orders"
+YAML
+uv run browser-pilot extract results/table-export/orders.yaml \
+  --out results/table-export/recipe-orders.csv
 ```
+
+正常结果是按三页顺序得到 7 条记录；配方输出列由 `columns` 映射决定，不会自动添加 `table-export` 的“来源页”列，旁边会生成同名 `.png` 截图和 `.report.md` 提取报告。
+
+`pagination` 字段说明如下：
+
+- `next`：下一页链接或按钮的 CSS 选择器；省略时只采集当前页。
+- `max_pages`：正整数，最多采集的页数，包含起始页，默认是 `1`。
+- `wait_ms`：点击下一页后额外等待的毫秒数，默认是 `250`。
+- `wait_for`：点击下一页后等待变为可见的 CSS 选择器，适合异步刷新表格的页面。
+
+配方还可以用 `lazy_load` 配置滚动加载。另一个两页懒加载示例为 `examples/table_recipe.yaml`；其中 `navigate.url: table_fixture.html` 会按配方文件所在目录解析为本地 fixture，从仓库根目录直接执行即可：
+
+```sh
+uv run browser-pilot extract examples/table_recipe.yaml \
+  --out "${TMPDIR:-/tmp}/products.csv"
+```
+
+配方只按 `pagination.next` 配置点击翻页，不提供 `table-export` CLI 的预览流程和分页控件安全校验；需要自动发现、预览确认或更严格的“下一页”检查时，请使用 `table-export`。
+
+### 一键真实浏览器 smoke
+
+正式入口为 `scripts/smoke_paginated_table_export.py`。无需手动启动示例站；脚本会自动启动本地三页测试站点，并通过正式 CLI 和 YAML 配方使用真实 Chromium 验证分页导出、CSV 内容、页数上限、末页停止和异常时的部分结果。依赖和 Chromium 已安装后，从仓库根目录复制执行；脚本不需要重新安装浏览器：
+
+```sh
+uv run python scripts/smoke_paginated_table_export.py
+```
+
+脚本结束时会打印审查产物目录，保留实际执行的命令、标准输出、CSV、摘要或提取报告、截图及失败日志，便于独立复核；失败时也会保留现场。已有的 `scripts/smoke_paginated_table_csv.py` 和 `scripts/smoke_table_export.py` 仍可单独运行，用于复核原有示例站。
 
 ## 录制并重放网页操作
 
@@ -1827,7 +1850,7 @@ uv sync --extra dev
 uv run --extra dev pytest -q tests/test_form_map_smoke.py
 uv run python scripts/smoke_responsive_previews.py
 uv run python scripts/smoke_responsive_screenshots.py
-uv run python scripts/smoke_table_export.py
+uv run python scripts/smoke_paginated_table_export.py
 uv run python scripts/smoke_recipe_replay.py
 uv run python scripts/smoke_page_change_report.py
 ```
@@ -1879,6 +1902,8 @@ bash scripts/smoke_extract_recovery.sh
 uv run python scripts/smoke_extract_ci_recovery.py
 uv run python scripts/smoke_table_export.py
 uv run python scripts/smoke_paginated_table_csv.py
+uv run python scripts/smoke_paginated_table_export.py \
+  --out "${TMPDIR:-/tmp}/paginated-table-export-smoke"
 uv run python scripts/smoke_page_table_csv_export.py
 uv run python scripts/smoke_table_csv_export.py
 uv run python scripts/smoke-form-fill.py

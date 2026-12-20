@@ -9,6 +9,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      TMPDIR: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
@@ -59,6 +61,7 @@ jobs:
           uv run python scripts/smoke_extract_ci_recovery.py
           uv run python scripts/smoke_table_export.py
           uv run python scripts/smoke_paginated_table_csv.py
+          uv run python scripts/smoke_paginated_table_export.py --out "${TMPDIR:-/tmp}/paginated-table-export-smoke"
           uv run python scripts/smoke_page_table_csv_export.py
           uv run python scripts/smoke_table_csv_export.py
           uv run python scripts/smoke-form-fill.py
@@ -69,3 +72,9 @@ jobs:
           uv run python scripts/smoke-download-collector.py
           uv run python scripts/smoke_url_audit.py
           uv run python scripts/smoke_link_audit.py
+      - name: Upload paginated table export smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paginated-table-export-smoke
+          path: ${{ runner.temp }}/paginated-table-export-smoke

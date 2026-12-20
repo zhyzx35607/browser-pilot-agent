@@ -108,7 +108,11 @@ def extract_table(
     include_source: bool = False,
     timeout_ms: int = DEFAULT_DISCOVERY_TIMEOUT_MS,
     settle_ms: int = DEFAULT_SETTLE_MS,
-) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    read_page: Callable[[Any], tuple[list[str], list[list[Any]], str]] | None = None,
+    prepare_page: Callable[[Any], None] | None = None,
+    after_next_page: Callable[[], None] | None = None,
+    validate_next_control: bool = True,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Extract table rows and optionally follow a Next control.
 
     Set ``include_source`` to add each row's URL in a ``来源页`` column.
@@ -116,59 +120,71 @@ def extract_table(
     if max_pages < 1:
         raise ValueError("--max-pages 必须至少为 1")
 
-    rows: list[dict[str, str]] = []
+    read_page = read_page or _read_table
+    rows: list[dict[str, Any]] = []
+    rows_seen = 0
     rows_skipped = 0
     source_urls: list[str] = []
     headers: list[str] | None = None
     source_field: str | None = None
-    visited_pages: set[str] = set()
+    visited_pages: set[tuple[str, str]] = set()
     stop_reason = ""
     complete = True
+    truncated = False
 
     for page_number in range(1, max_pages + 1):
-        wait_for_table_ready(
-            page,
-            selector,
-            timeout_ms=timeout_ms,
-            settle_ms=settle_ms,
-        )
-        tables = page.locator(selector)
-        table_count = tables.count()
-        if table_count == 0:
-            raise ValueError(f"网页中没有找到匹配的表格：{selector}")
-        if table_count > 1:
-            raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
-        table = tables.first
-        page_headers, page_rows, signature = _read_table(table)
-        if headers is None:
-            headers = page_headers
-            if include_source:
-                source_field = _source_field_name(headers)
-        elif page_headers != headers:
-            raise ValueError(
-                f"第 {page_number} 页表头与第一页不一致，已停止采集："
-                f"第一页为 {headers!r}，当前页为 {page_headers!r}"
+        try:
+            wait_for_table_ready(
+                page,
+                selector,
+                timeout_ms=timeout_ms,
+                settle_ms=settle_ms,
             )
-        if not headers:
-            raise ValueError(f"网页 {page.url} 中的表格没有可导出的列")
+            tables = page.locator(selector)
+            table_count = tables.count()
+            if table_count == 0:
+                raise ValueError(f"网页中没有找到匹配的表格：{selector}")
+            if table_count > 1:
+                raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
+            table = tables.first
+            if prepare_page is not None:
+                prepare_page(table)
+            page_headers, page_rows, signature = read_page(table)
+            if headers is None:
+                headers = page_headers
+                if include_source:
+                    source_field = _source_field_name(headers)
+            elif page_headers != headers:
+                raise ValueError(
+                    f"第 {page_number} 页表头与第一页不一致，已停止采集："
+                    f"第一页为 {headers!r}，当前页为 {page_headers!r}"
+                )
+            if not headers:
+                raise ValueError(f"网页 {page.url} 中的表格没有可导出的列")
+            document_id = page.evaluate("() => performance.timeOrigin")
+        except (PlaywrightError, ValueError) as exc:
+            if not source_urls:
+                raise
+            stop_reason = f"第 {page_number} 页采集失败，已保留已采集数据：{exc}"
+            complete = False
+            break
 
         source_url = page.url
-        # Compare the actual extracted grid rather than the URL: some sites leave
-        # the URL untouched while paging, and others change it before rendering.
-        page_signature = repr((page_headers, page_rows))
+        page_signature = (source_url, signature)
         if page_signature in visited_pages:
             stop_reason = "下一页内容与已采集页面相同，已停止以避免重复采集"
             complete = False
             break
         visited_pages.add(page_signature)
         source_urls.append(source_url)
+        rows_seen += len(page_rows)
         rows_on_page = 0
         for cells in page_rows:
             row = {
                 field_name: cells[index] if index < len(cells) else ""
                 for index, field_name in enumerate(headers)
             }
-            if not any(value.strip() for value in row.values()):
+            if all(value is None or not str(value).strip() for value in row.values()):
                 rows_skipped += 1
                 continue
             if source_field is not None:
@@ -179,9 +195,6 @@ def extract_table(
         if progress_callback is not None:
             progress_callback(page_number, max_pages, source_url, rows_on_page)
 
-        if page_number >= max_pages:
-            stop_reason = f"已达到最大页数限制（{max_pages} 页）"
-            break
         if not next_selector:
             stop_reason = "未配置下一页选择器，仅采集当前页"
             break
@@ -198,15 +211,32 @@ def extract_table(
             stop_reason = "下一页按钮不可用，已到末页"
             break
 
-        _validate_next_page_control(next_button, next_selector)
-        next_button.click()
-        if not _wait_for_table_update(
-            page,
-            selector,
-            previous_text=signature,
-            timeout_ms=5_000,
-            stability_ms=1_000,
-        ):
+        if page_number >= max_pages:
+            stop_reason = f"已达到最大页数限制（{max_pages} 页）"
+            complete = False
+            truncated = True
+            break
+        if validate_next_control:
+            _validate_next_page_control(next_button, next_selector)
+        try:
+            next_button.click()
+            if after_next_page is not None:
+                after_next_page()
+            updated = _wait_for_table_update(
+                page,
+                selector,
+                previous_text=signature,
+                previous_url=source_url,
+                previous_document=document_id,
+                read_page=read_page,
+                timeout_ms=timeout_ms,
+                stability_ms=1_000,
+            )
+        except PlaywrightError as exc:
+            stop_reason = f"翻页失败，已保留已采集数据：{exc}"
+            complete = False
+            break
+        if not updated:
             stop_reason = "点击下一页后表格内容未变化，已停止以避免重复采集"
             complete = False
             break
@@ -216,12 +246,14 @@ def extract_table(
 
     return rows, {
         "pages_visited": len(source_urls),
+        "rows_seen": rows_seen,
         "rows_extracted": len(rows),
         "rows_skipped": rows_skipped,
         "source_urls": source_urls,
         "headers": [*headers, source_field] if source_field is not None else headers,
         "stop_reason": stop_reason,
         "complete": complete,
+        "truncated": truncated,
     }
 
 
@@ -284,41 +316,51 @@ def _wait_for_table_update(
     selector: str,
     *,
     previous_text: str,
+    previous_url: str,
+    previous_document: float,
+    read_page: Callable[[Any], tuple[list[str], list[list[Any]], str]],
     timeout_ms: int,
     stability_ms: int,
 ) -> bool:
     deadline = time.monotonic() + timeout_ms / 1_000
-    candidate_text: str | None = None
+    candidate: tuple[str, float, str] | None = None
     stable_since = 0.0
     while time.monotonic() < deadline:
         remaining_ms = max(1, int((deadline - time.monotonic()) * 1_000))
         try:
-            snapshot = page.locator(selector).first.evaluate(
-                "table => ({text: table.innerText, visible: "
+            table = page.locator(selector).first
+            snapshot = table.evaluate(
+                "table => ({documentId: performance.timeOrigin, visible: "
                 "!table.hidden && table.getClientRects().length > 0 && "
                 "getComputedStyle(table).display !== 'none' && "
                 "getComputedStyle(table).visibility !== 'hidden'})",
                 timeout=min(remaining_ms, 1_000),
             )
+            signature = read_page(table)[2] if snapshot["visible"] else None
         except PlaywrightError:
             snapshot = None
+            signature = None
 
         now = time.monotonic()
-        current_text = (
-            snapshot["text"]
-            if snapshot and snapshot["visible"] and snapshot["text"].strip()
+        current = (
+            (page.url, snapshot["documentId"], signature)
+            if snapshot and signature is not None
             else None
         )
-        if current_text is None or current_text == previous_text:
-            candidate_text = None
+        if current is None or current == (
+            previous_url, previous_document, previous_text
+        ):
+            candidate = None
             stable_since = now
-        elif current_text != candidate_text:
-            candidate_text = current_text
+        elif current != candidate:
+            candidate = current
             stable_since = now
-        elif (now - stable_since) * 1_000 >= stability_ms:
+        elif (now - stable_since) * 1_000 >= stability_ms and (
+            current[1] != previous_document or current[2] != previous_text
+        ):
             return True
         page.wait_for_timeout(min(100, remaining_ms))
-    return False
+    return candidate is not None and (time.monotonic() - stable_since) * 1_000 >= stability_ms
 
 
 def _source_field_name(headers: list[str]) -> str:
@@ -333,7 +375,7 @@ def _source_field_name(headers: list[str]) -> str:
 
 def _read_table(table: Any) -> tuple[list[str], list[list[str]], str]:
     data = table.evaluate(_read_table_script())
-    return data["headers"], data["rows"], data["signature"]
+    return data["headers"], data["rows"], repr((data["headers"], data["rows"]))
 
 
 def _read_table_script() -> str:

@@ -78,8 +78,6 @@ def run_table_export(
             finally:
                 context.close()
 
-    # Write deliverables only after collection succeeds, so a navigation or
-    # extraction failure cannot leave a partial CSV or collection note.
     stop_reason = summary["stop_reason"]
     output_path, summary_path = write_table_export(
         output_path,
@@ -87,6 +85,8 @@ def run_table_export(
         headers=summary["headers"],
         pages=visited_pages,
         stop_reason=stop_reason,
+        complete=summary["complete"],
+        truncated=summary["truncated"],
     )
 
     return {
@@ -97,6 +97,7 @@ def run_table_export(
         "source_urls": summary["source_urls"],
         "stop_reason": stop_reason,
         "complete": summary["complete"],
+        "truncated": summary["truncated"],
     }
 
 
@@ -143,6 +144,8 @@ def run_table_export_from_cdp(
         headers=summary["headers"],
         pages=[(source_url, len(rows))],
         stop_reason=stop_reason,
+        complete=summary["complete"],
+        truncated=summary["truncated"],
     )
     return {
         "output": output_path,
@@ -152,6 +155,7 @@ def run_table_export_from_cdp(
         "source_urls": [source_url],
         "stop_reason": stop_reason,
         "complete": summary["complete"],
+        "truncated": summary["truncated"],
     }
 
 
