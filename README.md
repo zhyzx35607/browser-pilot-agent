@@ -100,6 +100,43 @@ cat "$OUT"/runs/*/run.json
 
 `run.json` 中的 `downloads` 记录已保存文件及其路径，`download_status` 为 `completed`、`partial`、`failed` 或 `none`。没有触发下载且没有下载步骤失败时，`downloads` 和 `download_failures` 都为空，状态为 `none`；浏览器下载事件已触发但文件保存失败时，失败项会写入 `download_failures`，配方仍可完成。标记了 `expect_download: true` 的点击若未在等待时间内启动下载，则该配方步骤失败。
 
+### 按页面链接下载附件
+
+`download-links` 会扫描指定页面中的文件链接，不调用语言模型，也不需要配置模型 API 密钥。全新机器请先按[安装与快速运行](#安装与快速运行)安装 `uv`、Python 和项目依赖；已有 `uv` 时，可在仓库根目录同步依赖：
+
+```sh
+uv sync --python 3.12
+```
+
+已有可启动的 Playwright Chromium 时会复用浏览器缓存，无需重新安装；缓存位置遵循 `PLAYWRIGHT_BROWSERS_PATH`，未设置时使用当前用户的默认缓存。仅当缓存中没有可用的 Chromium 时，才需运行 `uv run playwright install chromium`。Linux 若缺少 Chromium 系统库，可运行 `uv run playwright install --with-deps chromium`。
+
+下面使用仓库自带的本地页面演示预览编号并下载。先在一个终端启动示例站点：
+
+```sh
+uv run python examples/linked_downloads/server.py
+```
+
+然后在另一个终端先预览链接，再按编号下载前两个公开文件：
+
+```sh
+OUT="${TMPDIR:-/tmp}/browser-pilot-linked-downloads"
+uv run browser-pilot download-links http://127.0.0.1:8765/ --preview
+uv run browser-pilot download-links http://127.0.0.1:8765/ \
+  --select 1,2 --out "$OUT"
+```
+
+编号来自预览时显示的筛选结果。可用 `--name` 按链接文字或文件名筛选、用 `--type pdf` 按扩展名筛选；筛选后应重新预览并按新编号选择。省略 `--select` 时会在终端提示输入编号，也可输入 `all` 全选。下载文件和 `download-manifest.json` 都保存在 `--out` 目录；清单的 `results` 逐项记录来源页面、附件地址、保存路径、成功或失败状态及错误原因。若下载文件或清单与已有文件同名，会自动改用带编号后缀的文件名，不覆盖已有内容。部分下载失败时，已成功保存的文件会保留，清单会记录失败项，命令以非零状态退出。
+
+需要登录的附件只会通过你有权使用的浏览器会话访问，不会绕过登录或其他访问控制。命令使用持久化 Chromium 配置，默认目录为 `~/.local/share/browser-pilot/chromium-profile`，也可通过 `--profile` 指定目录；可添加 `--headed` 显示浏览器窗口，并在交互选择前手动登录。命令只处理指定页面上的链接，不会递归爬取站点，也不负责定时调度。
+
+准备好项目依赖和可启动的 Chromium 后，可在仓库根目录运行页面附件下载冒烟验证：
+
+```sh
+uv run python scripts/smoke_page_attachment_download.py
+```
+
+脚本会自行启动本地测试页面，无需另开示例站点，也不会访问外部网站。它会检查只预览不下载、按编号选择、中文文件名、同名文件不覆盖及 HTTP 404 失败结果。每次运行会在系统临时目录（优先使用 `$TMPDIR`）下创建并保留独立的证据目录，保存原始 CLI 命令、退出码、标准输出（`stdout`）、标准错误（`stderr`）、JSON 清单和下载文件，并在终端打印证据目录路径，便于运行后复查。脚本不负责安装依赖或浏览器；功能烟测通过不代表已验证全新机器的安装过程。
+
 ### 一键运行
 
 在仓库根目录执行下面的命令，先校验再回放本地配方。`--out` 保存本次运行的报告、截图和提取结果，`--profile` 保存可查询的运行历史：
@@ -177,9 +214,9 @@ uv run playwright install --with-deps chromium
 
 ### Ubuntu 冷环境复制即跑
 
-下面的单段命令从系统依赖开始，安装 Python 3.12、项目开发依赖和 Playwright Chromium，然后运行正式 `extract` 命令及两种本地提取恢复验收。请在仓库根目录的 Ubuntu shell 中粘贴；`sudo` 用于安装系统包，uv 缓存和临时产物都放在 `${TMPDIR:-/tmp}`，浏览器缓存保留在默认的 `$HOME/.cache/ms-playwright`。
+下面的单段命令从系统依赖开始，安装 Python 3.12、项目开发依赖和 Playwright Chromium，然后运行正式 `extract` 命令及两种本地提取恢复验收。请在仓库根目录的 Ubuntu Bash 中粘贴；`sudo` 用于安装系统包，uv 缓存和临时产物都放在 `${TMPDIR:-/tmp}`，浏览器缓存保留在默认的 `$HOME/.cache/ms-playwright`。
 
-```sh
+```bash
 set -euo pipefail
 
 sudo apt-get update

@@ -7,6 +7,7 @@ import os
 import re
 from email.message import Message
 from pathlib import Path, PurePosixPath
+from time import monotonic
 from typing import Any
 from urllib.parse import unquote, urlparse
 
@@ -21,6 +22,7 @@ _FILE_EXTENSIONS = {
     ".pptx", ".rtf", ".svg", ".tar", ".txt", ".xls", ".xlsx", ".xml",
     ".zip",
 }
+_MANIFEST_FILENAME = "download-manifest.json"
 
 
 def run_linked_downloads(
@@ -57,36 +59,69 @@ def run_linked_downloads(
             try:
                 page.goto(url, wait_until="domcontentloaded")
             except PlaywrightError as exc:
-                raise ValueError(_redact_text(str(exc))) from None
+                raise ValueError(f"页面加载失败：{_redact_text(str(exc))}") from None
             links = _discover_links(page)
             links = _filter_links(links, name_filter, type_filter)
             _print_links(links)
 
             if preview:
-                print("Preview only; no files downloaded.")
+                print("仅预览；未下载任何文件，也未创建下载目录。")
                 return {"links": _redact_links(links), "downloaded": [], "failed": []}
 
             chosen = _select_links(links, selection)
             if not chosen:
-                print("No files selected; nothing downloaded.")
+                print("未选择文件；未下载任何内容。")
                 return {"links": _redact_links(links), "downloaded": [], "failed": []}
 
+            print(f"已选择 {len(chosen)} 个文件，开始下载。")
             output_dir.mkdir(parents=True, exist_ok=True)
             downloaded: list[dict[str, Any]] = []
             failed: list[dict[str, Any]] = []
+            results: list[dict[str, Any]] = []
             for link in chosen:
                 try:
                     result = _download_link(context, page, url, link, output_dir)
                     downloaded.append(result)
-                    print(f"Saved {result['filename']} ({result['size']} bytes)")
+                    results.append(
+                        {
+                            "source_page": _redact_text(url),
+                            "attachment_url": _redact_text(link["target"]),
+                            "path": result["path"],
+                            "status": "success",
+                            "error": "",
+                        }
+                    )
+                    print(f"已保存 {result['filename']}（{result['size']} 字节）")
                 except (OSError, PlaywrightError, ValueError) as exc:
                     safe_error = _redact_text(str(exc))
                     failed.append({"link": _redact_link(link), "error": safe_error})
                     label = _redact_text(link["text"] or link["target"])
-                    print(f"Failed {label}: {safe_error}")
+                    results.append(
+                        {
+                            "source_page": _redact_text(url),
+                            "attachment_url": _redact_text(link["target"]),
+                            "path": "",
+                            "status": "failure",
+                            "error": safe_error,
+                        }
+                    )
+                    print(f"下载失败：{label}；原因：{safe_error}")
 
-            print(f"Download summary: {len(downloaded)} completed, {len(failed)} failed.")
-            return {"links": _redact_links(links), "downloaded": downloaded, "failed": failed}
+            summary = "部分下载失败" if failed else "下载完成"
+            print(f"{summary}：成功 {len(downloaded)} 个，失败 {len(failed)} 个。")
+            manifest_path = _unique_path(output_dir, _MANIFEST_FILENAME)
+            manifest_path.write_text(
+                json.dumps({"results": results}, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            print(f"结果清单：{manifest_path}")
+            return {
+                "links": _redact_links(links),
+                "downloaded": downloaded,
+                "failed": failed,
+                "manifest": str(manifest_path),
+                "results": results,
+            }
         finally:
             try:
                 context.storage_state(path=str(state_file))
@@ -150,11 +185,11 @@ def _filter_links(
 
 def _print_links(links: list[dict[str, Any]]) -> None:
     if not links:
-        print("No matching file links found.")
+        print("没有找到匹配的文件链接。")
         return
-    print(f"Found {len(links)} matching file link(s):")
+    print(f"找到 {len(links)} 个匹配的文件链接：")
     for number, link in enumerate(links, start=1):
-        label = _redact_text(link["text"] or link["download"] or "(untitled link)")
+        label = _redact_text(link["text"] or link["download"] or "(未命名链接)")
         print(f"  {number}. {label} — {_redact_text(link['target'])}")
 
 
@@ -174,7 +209,7 @@ def _select_links(links: list[dict[str, Any]], selection: str | None) -> list[di
         return []
     if selection is None:
         try:
-            selection = input("Select numbers separated by commas (or 'all'; Enter to cancel): ")
+            selection = input("请输入文件编号（逗号分隔，或输入 all 全选；直接回车取消）：")
         except EOFError:
             selection = ""
     selection = selection.strip()
@@ -187,10 +222,10 @@ def _select_links(links: list[dict[str, Any]], selection: str | None) -> list[di
     for item in selection.split(","):
         item = item.strip()
         if not item.isdigit():
-            raise ValueError(f"Invalid selection {item!r}; use comma-separated link numbers")
+            raise ValueError(f"选择无效：{item!r}；请使用逗号分隔的文件编号")
         number = int(item)
         if number < 1 or number > len(links):
-            raise ValueError(f"Selection {number} is outside the available range 1-{len(links)}")
+            raise ValueError(f"选择编号 {number} 超出可用范围 1-{len(links)}")
         if number not in selected_numbers:
             selected_numbers.append(number)
     return [links[number - 1] for number in selected_numbers]
@@ -199,49 +234,94 @@ def _select_links(links: list[dict[str, Any]], selection: str | None) -> list[di
 def _download_link(
     context: Any, page: Page, source_url: str, link: dict[str, Any], output_dir: Path
 ) -> dict[str, Any]:
-    response = None
-    if urlparse(link["target"]).scheme in {"http", "https"}:
-        try:
-            response = context.request.get(link["target"], timeout=30_000)
-        except PlaywrightError:
-            # Blob URLs and some app routes only work when the page itself clicks them.
-            response = None
-    if response is not None:
-        try:
-            if response.status < 200 or response.status >= 400:
-                raise ValueError(f"HTTP {response.status}")
-            headers = response.headers
-            content_type = headers.get("content-type", "").split(";", 1)[0].lower()
-            disposition = headers.get("content-disposition", "")
-            path_suffix = Path(urlparse(response.url).path).suffix.lower()
-            is_file = bool(disposition) or (
-                content_type not in {"text/html", "application/xhtml+xml"}
-                and (content_type != "text/plain" or path_suffix in _FILE_EXTENSIONS)
-            )
-            if path_suffix in _FILE_EXTENSIONS and content_type not in {"text/html", "application/xhtml+xml"}:
-                is_file = True
-            if is_file:
-                filename = _response_filename(disposition) or Path(urlparse(response.url).path).name
-                if not filename:
-                    filename = link["download"] or "download.bin"
-                path = _unique_path(output_dir, filename)
-                body = response.body()
-                path.write_bytes(body)
-                return {"filename": path.name, "path": str(path), "size": len(body)}
-        finally:
-            response.dispose()
-
-    # Some sites expose a link whose JavaScript click starts the browser download.
     page.goto(source_url, wait_until="domcontentloaded")
+    downloads: list[Any] = []
+    responses: list[Any] = []
+
+    def on_download(download: Any) -> None:
+        downloads.append(download)
+
+    def on_response(response: Any) -> None:
+        responses.append(response)
+
+    page.on("download", on_download)
+    page.on("response", on_response)
     try:
-        with page.expect_download(timeout=15_000) as download_event:
-            page.locator("a[href]").nth(link["index"]).click()
-        download = download_event.value
+        deadline = monotonic() + 15
+        page.locator("a[href]").nth(link["index"]).click(timeout=15_000)
+        forced_download = False
+        while not downloads:
+            response = next(
+                (
+                    candidate for candidate in reversed(responses)
+                    if candidate.url == link["target"].split("#", 1)[0]
+                    or (
+                        candidate.request.is_navigation_request()
+                        and candidate.frame == page.main_frame
+                    )
+                ),
+                None,
+            )
+            if response is not None:
+                if response.status < 200 or response.status >= 400:
+                    raise ValueError(f"HTTP 状态码 {response.status}")
+                headers = response.headers
+                content_type = headers.get("content-type", "").split(";", 1)[0].lower()
+                disposition = headers.get("content-disposition", "")
+                path_suffix = Path(urlparse(response.url).path).suffix.lower()
+                is_file = bool(disposition) or (
+                    content_type not in {"text/html", "application/xhtml+xml"}
+                    and (content_type != "text/plain" or path_suffix in _FILE_EXTENSIONS)
+                )
+                if (
+                    is_file
+                    and response.status < 300
+                    and response.request.is_navigation_request()
+                    and disposition.split(";", 1)[0].strip().lower() != "attachment"
+                    and not forced_download
+                ):
+                    page.wait_for_load_state("domcontentloaded", timeout=15_000)
+                    if not downloads:
+                        filename = (
+                            _response_filename(disposition)
+                            or link["download"]
+                            or Path(urlparse(response.url).path).name
+                            or "download.bin"
+                        )
+                        page.evaluate(
+                            """({target, filename}) => {
+                              const anchor = document.createElement('a');
+                              anchor.href = target;
+                              anchor.download = filename;
+                              anchor.click();
+                            }""",
+                            {"target": response.url, "filename": filename},
+                        )
+                    forced_download = True
+            if monotonic() >= deadline and not downloads:
+                raise ValueError("链接未返回文件或未启动浏览器下载")
+            if not downloads:
+                page.wait_for_timeout(50)
+        download = downloads[0]
         path = _unique_path(output_dir, download.suggested_filename)
         download.save_as(str(path))
         return {"filename": path.name, "path": str(path), "size": path.stat().st_size}
     except PlaywrightError as exc:
-        raise ValueError(f"link did not return a file or start a browser download: {exc}") from exc
+        if urlparse(link["target"]).scheme in {"http", "https"}:
+            try:
+                response = context.request.get(link["target"], timeout=15_000)
+            except PlaywrightError:
+                response = None
+            if response is not None:
+                try:
+                    if response.status < 200 or response.status >= 400:
+                        raise ValueError(f"HTTP 状态码 {response.status}") from exc
+                finally:
+                    response.dispose()
+        raise ValueError(f"链接未返回文件或未启动浏览器下载：{exc}") from exc
+    finally:
+        page.remove_listener("download", on_download)
+        page.remove_listener("response", on_response)
 
 
 def _response_filename(disposition: str) -> str | None:
@@ -262,7 +342,7 @@ def _unique_path(output_dir: Path, filename: str) -> Path:
     path = output_dir / name
     stem, suffix = path.stem, path.suffix
     number = 2
-    while path.exists():
+    while path.exists() or path.is_symlink():
         path = output_dir / f"{stem}_{number}{suffix}"
         number += 1
     return path

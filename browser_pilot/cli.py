@@ -1138,7 +1138,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     download_links = commands.add_parser(
-        "download-links", help="预览并下载网页中的文件链接"
+        "download-links",
+        help="预览并按编号下载网页中的文件链接",
+        description=(
+            "扫描网页中的文件链接。先用 --preview 查看筛选后的链接编号；"
+            "再用 --select 指定要下载的编号，并用 --out 指定保存目录。"
+        ),
+        epilog=(
+            "示例：browser-pilot download-links 网页地址 --select 1,3 --out downloads"
+        ),
     )
     download_links.add_argument("url", help="包含文件链接的网页地址")
     download_links.add_argument(

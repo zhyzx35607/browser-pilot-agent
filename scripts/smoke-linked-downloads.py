@@ -55,6 +55,14 @@ def require_success(result: subprocess.CompletedProcess[str], phase: str) -> Non
         )
 
 
+def result_manifest_path(output: str) -> Path:
+    prefix = "结果清单："
+    paths = [line[len(prefix) :].strip() for line in output.splitlines() if line.startswith(prefix)]
+    if len(paths) != 1 or not paths[0]:
+        raise AssertionError(f"CLI did not report exactly one result manifest path:\n{output}")
+    return Path(paths[0])
+
+
 def main() -> int:
     server = make_server("127.0.0.1", 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -153,11 +161,10 @@ def main() -> int:
             require_success(empty, "empty selection")
             if empty_out.exists() and any(empty_out.iterdir()):
                 raise AssertionError("An empty selection wrote files")
-            if not any(
-                phrase in (empty.stdout + empty.stderr).casefold()
-                for phrase in ("no files selected", "nothing selected", "empty selection")
-            ):
-                raise AssertionError("Empty selection was not reported clearly")
+            if "未选择文件；未下载任何内容。" not in (empty.stdout + empty.stderr):
+                raise AssertionError(
+                    f"Empty selection was not reported clearly:\n{empty.stdout}{empty.stderr}"
+                )
 
             selected = run_cli(
                 url,
@@ -168,13 +175,20 @@ def main() -> int:
                 "--select",
                 "1,3,4,5,6",
             )
-            if selected.returncode not in (0, 1):
+            if selected.returncode != 1:
                 raise RuntimeError(
-                    "Selected downloads failed unexpectedly\n"
+                    "Partial download failure did not return exit code 1\n"
                     f"stdout:\n{selected.stdout}\nstderr:\n{selected.stderr}"
                 )
             output = selected.stdout + selected.stderr
-            saved_files = [path for path in downloads.rglob("*") if path.is_file()]
+            manifest_path = result_manifest_path(output)
+            if not manifest_path.is_file():
+                raise AssertionError(f"Reported result manifest does not exist: {manifest_path}")
+            saved_files = [
+                path
+                for path in downloads.rglob("*")
+                if path.is_file() and path.resolve() != manifest_path.resolve()
+            ]
             actual = collections.Counter(path.read_bytes() for path in saved_files)
             if actual != expected:
                 raise AssertionError(
@@ -183,8 +197,13 @@ def main() -> int:
                     f"expected {expected!r}\nactual {actual!r}\n"
                     f"stdout:\n{selected.stdout}\nstderr:\n{selected.stderr}"
                 )
-            if "missing.pdf" not in output or "fail" not in output.casefold():
-                raise AssertionError(f"Final summary omitted the broken link:\n{output}")
+            if (
+                "部分下载失败：成功 4 个，失败 1 个。" not in output
+                or "下载失败：Broken report PDF" not in output
+                or "missing.pdf" not in output
+                or "404" not in output
+            ):
+                raise AssertionError(f"Final summary omitted the partial failure or 404:\n{output}")
             for saved in saved_files:
                 if saved.name not in output or str(saved.stat().st_size) not in output:
                     raise AssertionError(
