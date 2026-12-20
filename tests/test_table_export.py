@@ -1,6 +1,9 @@
+import sys
+from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
-from browser_pilot.cli import build_parser
+from browser_pilot.cli import build_parser, main
 from browser_pilot.table_export import command as table_export_command
 from browser_pilot.table_export.discovery import list_visible_tables
 from browser_pilot.table_export.extractor import (
@@ -62,6 +65,28 @@ def test_table_export_parses_cells_from_a_real_browser_page() -> None:
     assert summary["complete"] is True
 
 
+def test_table_export_without_next_selector_uses_current_page_stop_reason() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                """<!doctype html><meta charset="utf-8">
+                <table id="orders">
+                  <thead><tr><th>名称</th></tr></thead>
+                  <tbody><tr><td>当前页记录</td></tr></tbody>
+                </table>"""
+            )
+            rows, summary = extract_table(page, "#orders", max_pages=1)
+        finally:
+            browser.close()
+
+    assert rows == [{"名称": "当前页记录"}]
+    assert summary["pages_visited"] == 1
+    assert summary["stop_reason"] == "未配置下一页选择器，仅采集当前页"
+    assert summary["complete"] is True
+
+
 def test_table_export_follows_next_page_until_disabled_without_repeating_rows() -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
@@ -102,6 +127,7 @@ def test_table_export_follows_next_page_until_disabled_without_repeating_rows() 
             assert [row["名称"] for row in first_page_rows] == ["第 1 页"]
             assert first_page_summary["pages_visited"] == 1
             assert "最大页数限制" in first_page_summary["stop_reason"]
+            assert "仍可能有后续页面" in first_page_summary["stop_reason"]
             assert first_page_summary["complete"] is True
 
             rows, summary = extract_table(
@@ -116,6 +142,102 @@ def test_table_export_follows_next_page_until_disabled_without_repeating_rows() 
     assert summary["rows_extracted"] == 3
     assert "下一页按钮不可用" in summary["stop_reason"]
     assert summary["complete"] is True
+
+
+def test_table_export_preserves_rows_shared_by_different_pages() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                """<!doctype html><meta charset="utf-8">
+                <table id="orders">
+                  <thead><tr><th>名称</th></tr></thead>
+                  <tbody><tr><td>共享记录</td></tr><tr><td>第一页独有</td></tr></tbody>
+                </table>
+                <button id="next" type="button" aria-label="下一页">下一页</button>
+                <script>
+                  document.querySelector('#next').addEventListener('click', () => {
+                    document.querySelector('tbody').innerHTML =
+                      '<tr><td>共享记录</td></tr><tr><td>第二页独有</td></tr>';
+                    document.querySelector('#next').disabled = true;
+                  });
+                </script>"""
+            )
+
+            rows, summary = extract_table(
+                page, "#orders", next_selector="#next", max_pages=3
+            )
+        finally:
+            browser.close()
+
+    assert [row["名称"] for row in rows] == [
+        "共享记录",
+        "第一页独有",
+        "共享记录",
+        "第二页独有",
+    ]
+    assert summary["pages_visited"] == 2
+    assert summary["rows_extracted"] == 4
+    assert summary["complete"] is True
+
+
+def test_table_export_cli_exports_current_page_without_next_selector(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    html_path = tmp_path / "orders.html"
+    html_path.write_text(
+        """<!doctype html><meta charset="utf-8">
+        <table id="orders">
+          <thead><tr><th>名称</th></tr></thead>
+          <tbody><tr><td>当前页记录</td></tr></tbody>
+        </table>""",
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "orders.csv"
+
+    def open_test_browser_session(playwright, *, headed=False, profile=None):
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context()
+        close_context = context.close
+
+        def close_context_and_browser():
+            try:
+                close_context()
+            finally:
+                browser.close()
+
+        context.close = close_context_and_browser
+        return context
+
+    monkeypatch.setattr(
+        table_export_command, "open_browser_session", open_test_browser_session
+    )
+    monkeypatch.setattr(
+        table_export_command, "save_browser_session", lambda context, *, profile=None: None
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "browser-pilot",
+            "table-export",
+            html_path.as_uri(),
+            "--table-selector",
+            "#orders",
+            "--out",
+            str(output_path),
+        ],
+    )
+
+    assert main() == 0
+
+    assert output_path.read_text(encoding="utf-8").splitlines() == [
+        "名称,来源页",
+        f"当前页记录,{html_path.as_uri()}",
+    ]
+    assert "停止原因：未配置下一页选择器，仅采集当前页" in capsys.readouterr().out
 
 
 def test_table_export_marks_unchanged_page_incomplete_and_preserves_rows() -> None:

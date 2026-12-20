@@ -27,7 +27,7 @@ EXPECTED_ROWS = [
     ["旅行茶具", "户外", '收纳后仅 12 厘米，附赠 "便携袋"。', "CN-006"],
     ["手写卡片", "", "留空分类，供导出时检查空单元格。", "CN-007"],
 ]
-STOP_AT_LIMIT = "已达到最大页数限制（1 页）"
+STOP_AT_LIMIT = "已达到最大页数限制（1 页），仍可能有后续页面"
 STOP_AT_LAST_PAGE = "下一页按钮不可用，已到末页"
 STOP_DUPLICATE = "下一页内容与已采集页面相同，已停止以避免重复采集"
 SUBMITTED_REQUESTS: list[str] = []
@@ -554,7 +554,7 @@ def main() -> int:
                 async_path.with_suffix(".summary.md"),
                 pages=2,
                 rows=3,
-                stop_reason="已达到最大页数限制（2 页）",
+                stop_reason="已达到最大页数限制（2 页），仍可能有后续页面",
             )
 
             # A selector may match a submit button labeled as pagination; it must

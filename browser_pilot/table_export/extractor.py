@@ -179,11 +179,11 @@ def extract_table(
         if progress_callback is not None:
             progress_callback(page_number, max_pages, source_url, rows_on_page)
 
-        if page_number >= max_pages:
-            stop_reason = f"已达到最大页数限制（{max_pages} 页）"
-            break
         if not next_selector:
             stop_reason = "未配置下一页选择器，仅采集当前页"
+            break
+        if page_number >= max_pages:
+            stop_reason = f"已达到最大页数限制（{max_pages} 页），仍可能有后续页面"
             break
         next_controls = page.locator(next_selector)
         if next_controls.count() > 1:
