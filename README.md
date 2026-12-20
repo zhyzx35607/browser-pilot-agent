@@ -34,14 +34,29 @@ Browser Pilot 是基于 Playwright 的浏览器任务工具，可重复执行网
 
 ### 安装
 
-需要 Python 3.10 或更新版本、`uv` 和 Playwright Chromium。首次准备开发环境时运行：
+需要 Python 3.10 或更新版本、`uv` 和 Playwright Chromium。以下命令在仓库根目录运行；希望与 CI 使用相同的解释器时，可按后面的说明安装 Python 3.12。首次准备开发环境时运行：
 
 ```sh
 uv sync --extra dev
 uv run playwright install chromium
+uv run browser-pilot --help
 ```
 
-Linux 若缺少 Chromium 系统库，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的全新环境准备方式见[安装与快速运行](#安装与快速运行)。
+`uv sync --extra dev` 安装项目及开发依赖，并注册 `browser-pilot` 命令；第二条命令下载 Playwright 使用的 Chromium。Linux 若 Chromium 因系统库缺失而无法启动，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的全新环境准备方式见[安装与快速运行](#安装与快速运行)。
+
+### 运行本地表格提取
+
+安装完成后，可用仓库自带的表格配方检查正式 CLI。结果文件名须以 `.csv` 或 `.json` 结尾；命令还会在同一目录生成截图和 Markdown 报告：
+
+```sh
+OUT="${TMPDIR:-/tmp}/browser-pilot-products.csv"
+uv run browser-pilot extract examples/table_recipe.yaml --out "$OUT"
+test -s "$OUT"
+test -s "${OUT%.csv}.png"
+test -s "${OUT%.csv}.report.md"
+```
+
+需要验证命令参数时运行 `uv run browser-pilot extract --help`。该检查使用真实 Chromium 读取仓库示例页面，不需要访问外部网站。
 
 需要在一台没有项目缓存的 Ubuntu 机器上直接完成安装、表格提取和本地恢复验收时，可从仓库根目录复制[Ubuntu 冷环境复制即跑](#ubuntu-冷环境复制即跑)中的整段命令。
 
@@ -281,10 +296,12 @@ uv run python scripts/smoke_ci_recipe_recovery.py
 
 若烟测报告找不到浏览器，可运行 `uv run playwright install chromium` 并确认 `PLAYWRIGHT_BROWSERS_PATH` 指向安装目录；Linux 因系统库缺失无法启动时，运行 `uv run playwright install --with-deps chromium`。`smoke_ci_recipe_recovery.py` 的配方回放临时报告会随烟测结束清理；`smoke_extract_recovery.sh` 每次默认创建唯一的 `${TMPDIR:-/tmp}/browser-pilot-extract-recovery-output.*` 目录，提取结果和报告分别写入其中的 `extracted.json` 与 `extracted.report.md`，避免并发烟测互相覆盖。可通过 `SMOKE_EXTRACT_RECOVERY_OUT_DIR` 指定固定输出目录以便保留产物。
 
-### 失败恢复
+### 浏览器提取失败恢复
 
-- 先记录命令退出码和 stderr，再根据输出中的路径查看现场产物；不要只重复执行失败命令。
-- 配方回放失败时，查看 `failure.report.md` 和 `failure.png`，确认失败步骤、已完成步骤以及页面当时的状态。截图可能包含登录信息或表单数据，分享前请检查并遮盖敏感内容。
+- 先保存完整命令、退出码、标准输出和标准错误，并记录正在验证的提交。不要只重复运行失败命令，也不要根据单条错误信息断定根因。
+- 先确认依赖和浏览器运行时已准备好：在仓库根目录执行 `uv sync --extra dev`，再执行 `uv run playwright install chromium`。Ubuntu 缺少 Chromium 系统库时用 `uv run playwright install --with-deps chromium`；若安装到自定义缓存目录，确认 `PLAYWRIGHT_BROWSERS_PATH` 与安装时一致。
+- 检查配方是否为有效 YAML，并确认 `extract` 配方恰有一个 `extract-table` 步骤，包含表格 `selector` 和非空 `columns` 映射。`--out` 必须是 `.csv` 或 `.json` 结果文件路径；成功时还会在同目录写入同名 `.png` 截图和 `.report.md` 报告。
+- 配方回放失败时，查看 `failure.report.md` 和 `failure.png`，确认失败步骤、已完成步骤以及页面当时的状态。直接运行 `extract` 时，检查终端错误和 `--out` 目录中实际生成的文件；不要假定失败时一定存在成功报告或截图。截图可能包含登录信息或表单数据，分享前请检查并遮盖敏感内容。
 - Browser Pilot 不会自动重放已完成步骤。重新运行前先确认先前的点击或提交是否已经生效，避免重复提交。
 - 修正 YAML 后先校验，再手动重放；下面的命令演示如何保留提取烟测产物：
 
@@ -298,7 +315,14 @@ SMOKE_EXTRACT_RECOVERY_OUT_DIR="$PWD/results/extract-recovery" \
   bash scripts/smoke_extract_recovery.sh
 ```
 
-完整的过期配方失败现场示例见[配方与其他命令](#配方与其他命令)。
+要验证本地文章配方的 JSON 提取、懒加载及正式 `extract` CLI，可运行下列烟测。先完成依赖和 Chromium 安装；`--no-sync` 表示脚本使用现有项目环境，不替你安装依赖：
+
+```sh
+uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+uv run --no-sync python scripts/smoke_browser_current_ci_recovery.py
+```
+
+第二个脚本要求能找到已安装的 `browser-pilot` 命令，并通过真实 Chromium 核对 CSV 正文、截图和 Markdown 报告。烟测在本地示例页面上的通过结果只说明该次本地路径成功；在取得并复现对应 CI 提交的完整失败日志前，不应据此宣称已确认或修复远端失败根因。完整的过期配方失败现场示例见[配方与其他命令](#配方与其他命令)。
 
 一键验证表单字段地图会打开本地示例表单，通过真实 CLI 扫描字段，并在真实 Chromium 中点击字段地图定位长页面中的控件。
 
@@ -1547,13 +1571,13 @@ uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 
 #### 2026-12-20：当前失败运行复核
 
-复核的官方 CI Run `#236`（ID `50594305034`）公开页面显示 `Failure`，关联提交为 `18667d9b51b502533612913a87b47d98c42424ca`；本地 `HEAD` 与 `origin/main` 均为 `6535887a2a5cbe274ab5b309f0aa4b54857af309`，两者不一致。匿名页面没有 job 详情（`jobGroups` 为空），并提示无法显示工作流图；`gh run view 236` 因未登录而不可用，官方 REST run 与 logs 请求均返回 HTTP 403（匿名 API 速率额度耗尽）。因此无法取得该次运行的失败步骤、原始完整日志或首个有效异常，也不能把当前 `.github/workflows/ci.yml` 的命令块当作该旧 SHA 的失败命令。
+复核的官方 CI Run `#236`（ID `50594305034`）公开页面显示 `Failure`，关联提交为 `18667d9b51b502533612913a87b47d98c42424ca`。它不同于本地修复分支 `63efece73ee224737382a2bfb33fa2f4ddfedb79`，也不同于 `origin/main` 的 `6535887a2a5cbe274ab5b309f0aa4b54857af309`。匿名页面没有 job 详情（`jobGroups` 为空），并提示无法显示工作流图；`gh run view 236` 因未登录而不可用，官方 REST run 与 logs 请求均返回 HTTP 403（匿名 API 速率额度耗尽）。因此无法取得该次运行的失败步骤、原始完整日志或首个有效异常，也不能把当前 `.github/workflows/ci.yml` 的命令块当作该旧 SHA 的失败命令。
 
-在这一证据限制下，本次没有声称已修复 Run `#236` 的根因，也没有伪造失败前后日志或同命令复验。新增的 `scripts/smoke_browser_current_ci_recovery.py` 只补充本地真实 Chromium + 正式 `browser-pilot extract` 的 CSV、截图和 Markdown 报告核验，并明确拒绝回退到 `python -m browser_pilot.cli`；它不是 Run `#236` 的根因修复或远端 CI 放行证明。
+本地曾复现恢复烟测脚本自身的启动异常：`python scripts/smoke_browser_current_ci_recovery.py` 在启动浏览器前报 `ModuleNotFoundError: No module named 'scripts'`。这是烟测导入仓库内其他脚本的路径问题，不是 Run `#236` 的日志或根因证据。现脚本已改为独立启动本地 HTTP 页面，调用已安装的 `browser-pilot extract` 正式命令，并核对 CSV 正文、PNG 截图和 Markdown 报告；运行时会打印完整 CLI 命令，浏览器配置与输出均放在临时目录。
 
-按全新 `$TMPDIR` 虚拟环境执行 `uv sync --extra dev` 未能完成：uv 下载部分依赖后，在解析构建依赖 `hatchling` 时连接 `https://pypi.org/simple/hatchling/` 被拒绝。该安装日志保存在本机临时目录，尚未完成安装后烟测、完整测试和既有浏览器冒烟；在获得官方日志访问权限并完成这些检查前，不应宣称本次修复完成或 CI 全绿。
+这次按全新 `$TMPDIR` 环境执行 `uv sync --extra dev` 已成功；复用本机已有 Chromium 后，`uv run --no-sync python scripts/smoke_browser_current_ci_recovery.py` 也已通过，真实提取出本地文章正文并核对了三个输出文件。完整现有 CI 命令序列（含配方、提取、浏览器冒烟及测试）仍在运行，结果完成后再记录；这些本地检查不能替代 Run `#236` 的原始失败日志和同命令复验。
 
-本地审计基线为提交 `651898120cd5adf8066d1df92f0d97cc5038a278`（2026-12-16）。此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
+此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
 
 历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，日志 API 返回 HTTP 403（`Must have admin rights to Repository.`）。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
 
