@@ -43,6 +43,8 @@ uv run playwright install chromium
 
 Linux 若缺少 Chromium 系统库，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的全新环境准备方式见[安装与快速运行](#安装与快速运行)。
 
+需要在一台没有项目缓存的 Ubuntu 机器上直接完成安装、表格提取和本地恢复验收时，可从仓库根目录复制[Ubuntu 冷环境复制即跑](#ubuntu-冷环境复制即跑)中的整段命令。
+
 ### 下载网页文件
 
 配方执行期间，点击可以启动浏览器下载；下载文件会保存到 `recipe replay` 的 `--out` 目录，运行报告和运行记录也会汇总下载结果。下面用仓库自带的本地站点演示登录、下载和查看结果。
@@ -172,6 +174,36 @@ export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-pla
 uv sync --python 3.12 --extra dev
 uv run playwright install --with-deps chromium
 ```
+
+### Ubuntu 冷环境复制即跑
+
+下面的单段命令从系统依赖开始，安装 Python 3.12、项目开发依赖和 Playwright Chromium，然后运行正式 `extract` 命令及两种本地提取恢复验收。请在仓库根目录的 Ubuntu shell 中粘贴；`sudo` 用于安装系统包，uv 缓存和临时产物都放在 `${TMPDIR:-/tmp}`，浏览器缓存保留在默认的 `$HOME/.cache/ms-playwright`。
+
+```sh
+set -euo pipefail
+
+sudo apt-get update
+sudo apt-get install --no-install-recommends -y curl python3 poppler-utils xdotool xvfb
+curl -LsSf https://astral.sh/uv/install.sh | sh
+. "$HOME/.local/bin/env"
+uv python install 3.12
+
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
+export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+uv sync --python 3.12 --extra dev
+uv run playwright install --with-deps chromium
+
+uv run browser-pilot extract examples/table_recipe.yaml \
+  --out "${TMPDIR:-/tmp}/products.csv"
+test -s "${TMPDIR:-/tmp}/products.csv"
+test -s "${TMPDIR:-/tmp}/products.png"
+
+bash scripts/smoke_extract_recovery.sh
+uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+```
+
+`extract --out` 必须指定以 `.csv` 或 `.json` 结尾的结果文件；上面的命令会在同一目录生成 `products.png` 和 `products.report.md`。`smoke_extract_recovery.sh` 会自行同步依赖并复用已安装的 Chromium，默认清理临时 HTTP 页面；`smoke_extract_ci_recovery.py` 只使用已同步的环境和可启动的 Chromium，并通过真实浏览器、配方回放及 `extract` 逐字段核对本地文章页面。
 
 macOS 全新环境可用以下命令安装 `uv` 和 Python，再同步项目并安装 Chromium：
 
@@ -1513,7 +1545,7 @@ uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 
 本地审计基线为提交 `651898120cd5adf8066d1df92f0d97cc5038a278`（2026-12-16）。此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
 
-历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，本次日志 API 请求因速率限制耗尽返回 HTTP 403。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
+历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，日志 API 返回 HTTP 403（`Must have admin rights to Repository.`）。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
 
 失败运行使用的原始命令块由 `.github/workflows/ci.yml` 中同名步骤定义，其中包含 `uv sync --extra dev`、浏览器准备、各配方与浏览器烟测、`uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"` 及 CSV/PNG 非空断言。该步骤单独执行的恢复验收命令为 `uv run python scripts/smoke_extract_ci_recovery.py`。此脚本启动本地 HTTP 样例站，通过真实 Chromium 和正式 CLI 分别运行配方回放与 `extract`，逐项比较标题、正文、来源网址及两种导出结果；懒加载等待值使用产品默认值 200 毫秒，避免测试以零等待覆盖正常配置。
 
@@ -1810,12 +1842,15 @@ uv run python scripts/smoke_page_change_report.py
 export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
-uv sync --python 3.12 --extra dev
+uv sync --extra dev
+uv run playwright install --with-deps chromium
 
 uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
 uv run python scripts/smoke_page_change_report.py
 uv run python scripts/smoke_recipe_form_fill.py
+uv run python scripts/smoke_form_fill_template.py
+uv run python scripts/smoke_recipe_upload_delivery.py
 uv run python scripts/smoke_recipe_failure_scene.py
 xvfb-run -a uv run python scripts/smoke_saved_sessions.py
 uv run python scripts/smoke_responsive_previews.py
@@ -1823,13 +1858,16 @@ uv run python scripts/smoke_responsive_screenshots.py
 uv run python scripts/smoke_screenshot_gallery.py
 uv run python scripts/smoke_page_capture_gallery.py
 uv run python scripts/smoke_visual_compare.py
+uv run python scripts/smoke_page_visual_compare.py
 uv run python scripts/smoke_screenshot_compare.py
 uv run python scripts/smoke_page_capture.py
 uv run python scripts/smoke_page_screenshots.py
 uv run python scripts/smoke_page_pdf.py
+uv run python scripts/smoke_page_pdf_export.py
 uv run python scripts/smoke_page_snapshot.py
 uv run python scripts/smoke_accessibility_report.py
 uv run python scripts/smoke_annotated_capture.py
+uv run python scripts/smoke_form_json_export.py
 uv run pytest -q
 uv run python scripts/smoke_session_bookmarks.py
 uv run python scripts/smoke_page_compare.py --launch
@@ -1840,12 +1878,17 @@ test -s "${TMPDIR:-/tmp}/products.png"
 bash scripts/smoke_extract_recovery.sh
 uv run python scripts/smoke_extract_ci_recovery.py
 uv run python scripts/smoke_table_export.py
+uv run python scripts/smoke_paginated_table_csv.py
+uv run python scripts/smoke_page_table_csv_export.py
+uv run python scripts/smoke_table_csv_export.py
 uv run python scripts/smoke-form-fill.py
 uv run python scripts/smoke-page-watch.py
 uv run python scripts/smoke-linked-downloads.py
+uv run python scripts/smoke_download_results.py
 uv run python -m pytest tests/test_download_selection.py -q
 uv run python scripts/smoke-download-collector.py
 uv run python scripts/smoke_url_audit.py
+uv run python scripts/smoke_link_audit.py
 ```
 
-GitHub Actions 会运行测试、配方检查以及真实 Chromium 浏览器烟测；本地只需针对改动范围运行快速回归，遇到 CI 专属问题再执行完整清单。
+该清单按 `.github/workflows/ci.yml` 的执行顺序整理；冷环境已经安装过 Chromium 时，重复运行 `uv run playwright install --with-deps chromium` 只会确认浏览器可用。GitHub Actions 还会在同一顺序中运行这些测试、配方检查和真实 Chromium 烟测。

@@ -179,6 +179,13 @@ def _validate_recipe_step(action: str, config: dict[str, Any], index: int) -> No
             raise RecipeError(
                 f"第 {index} 步 extract-table 的 'lazy_load' 必须是映射或布尔值"
             )
+        if "scroll_selector" in lazy_load and (
+            not isinstance(lazy_load["scroll_selector"], str)
+            or not lazy_load["scroll_selector"].strip()
+        ):
+            raise RecipeError(
+                f"第 {index} 步 extract-table 的 'lazy_load.scroll_selector' 必须是非空字符串"
+            )
         _nonnegative_int(lazy_load.get("wait_ms", 200), "lazy_load.wait_ms", index)
         _positive_int(lazy_load.get("max_scrolls", 10), "lazy_load.max_scrolls", index)
     elif action == "screenshot":
@@ -1072,6 +1079,7 @@ def _extract_table(
     max_scrolls = _positive_int(
         lazy_load.get("max_scrolls", 10), "lazy_load.max_scrolls", index
     )
+    scroll_selector = lazy_load.get("scroll_selector")
 
     rows: list[dict[str, Any]] = []
     rows_seen = 0
@@ -1082,7 +1090,14 @@ def _extract_table(
         table = page.locator(str(table_selector)).first
         table.wait_for(state="attached")
         if scroll_enabled:
-            _scroll_lazy_rows(page, table, row_selector, max_scrolls, scroll_wait_ms)
+            _scroll_lazy_rows(
+                page,
+                table,
+                row_selector,
+                max_scrolls,
+                scroll_wait_ms,
+                scroll_selector,
+            )
 
         page_rows = table.locator(row_selector).all()
         pages_visited += 1
@@ -1154,18 +1169,37 @@ def _table_cell_value(row: Any, source: Any, index: int, field_name: str) -> str
 
 
 def _scroll_lazy_rows(
-    page: Page, table: Any, row_selector: str, max_scrolls: int, wait_ms: int
+    page: Page,
+    table: Any,
+    row_selector: str,
+    max_scrolls: int,
+    wait_ms: int,
+    scroll_selector: str | None = None,
 ) -> None:
     unchanged_scrolls = 0
     previous_count = table.locator(row_selector).count()
+    scroll_container = None
+    if scroll_selector is not None:
+        scroll_container = page.locator(scroll_selector).first
+        if scroll_container.count() == 0:
+            raise RecipeError(f"懒加载滚动容器 {scroll_selector!r} 不存在")
     for _ in range(max_scrolls):
-        page.evaluate(
-            """async () => {
-                window.scrollTo(0, document.body.scrollHeight);
+        if scroll_container is None:
+            page.evaluate(
+                """async () => {
+                    window.scrollTo(0, document.body.scrollHeight);
+                    await new Promise(requestAnimationFrame);
+                    await new Promise(requestAnimationFrame);
+                }"""
+            )
+        else:
+            scroll_container.evaluate(
+                """async element => {
+                element.scrollTop = element.scrollHeight;
                 await new Promise(requestAnimationFrame);
                 await new Promise(requestAnimationFrame);
             }"""
-        )
+            )
         if wait_ms:
             page.wait_for_timeout(wait_ms)
         current_count = table.locator(row_selector).count()

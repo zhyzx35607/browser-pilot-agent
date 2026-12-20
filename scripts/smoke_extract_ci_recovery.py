@@ -78,20 +78,21 @@ class ArticleHandler(BaseHTTPRequestHandler):
         )
         page = f"""<!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><title>{html.escape(TITLE)}</title></head>
+<head><meta charset="utf-8"><title>{html.escape(TITLE)}</title>
+  <style>#viewport {{ height: 50px; overflow-y: auto; }} #article-record td {{ height: 80px; }}</style>
+</head>
 <body>
-  <table id="article-record">
+  <div id="viewport"><table id="article-record">
     <thead><tr><th>标题</th><th>正文</th><th>来源</th></tr></thead>
     <tbody><tr>
       <td class="title">{html.escape(TITLE)}</td>
       <td class="body">{html.escape(BODY)}</td>
       <td class="source"><a href="{html.escape(source_url, quote=True)}">{html.escape(source_url)}</a></td>
     </tr></tbody>
-  </table>
-  <div style="height: 1600px" aria-hidden="true"></div>
+  </table></div>
   <script>
     let loaded = false;
-    window.addEventListener("scroll", () => {{
+    document.querySelector("#viewport").addEventListener("scroll", () => {{
       if (loaded) return;
       loaded = true;
       window.requestAnimationFrame(() => {{
@@ -140,6 +141,8 @@ def serve_fixture() -> Iterator[str]:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+        if thread.is_alive():
+            raise RuntimeError("本地文章样例服务线程未能停止")
 
 
 def cli_executable_name() -> str:
@@ -231,7 +234,9 @@ def validate_with_playwright(page_url: str) -> None:
                         f"浏览器标题不符：预期 {TITLE!r}，实际为 {page.title()!r}"
                     )
 
-                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                page.locator("#viewport").evaluate(
+                    "element => { element.scrollTop = element.scrollHeight; }"
+                )
                 page.wait_for_function(
                     "document.querySelectorAll('#article-record tbody tr').length === 3",
                     timeout=5_000,
@@ -275,6 +280,7 @@ def recipe_contents() -> str:
     recipe = yaml.safe_load(RECIPE.read_text(encoding="utf-8"))
     recipe["steps"][1]["extract-table"]["lazy_load"] = {
         "scroll": True,
+        "scroll_selector": "#viewport",
         "wait_ms": 200,
         "max_scrolls": 4,
     }

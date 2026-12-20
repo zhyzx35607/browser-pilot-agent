@@ -38,18 +38,19 @@ class ArticleHandler(BaseHTTPRequestHandler):
         )
         page = f"""<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>{html.escape(ARTICLE_TITLE)}</title></head>
+<head><meta charset="utf-8"><title>{html.escape(ARTICLE_TITLE)}</title>
+  <style>#viewport {{ height: 50px; overflow-y: auto; }} #article-record td {{ height: 80px; }}</style>
+</head>
 <body>
-  <table id="article-record"><tbody><tr>
+  <div id="viewport"><table id="article-record"><tbody><tr>
     <td class="title">{html.escape(ARTICLE_TITLE)}</td>
     <td class="body">{html.escape(ARTICLE_BODY)}</td>
     <td class="source"><a href="{html.escape(source_url, quote=True)}">{html.escape(source_url)}</a>
     </td>
-  </tr></tbody></table>
-  <div style="height: 1600px" aria-hidden="true"></div>
+  </tr></tbody></table></div>
   <script>
     let loaded = false;
-    window.addEventListener("scroll", () => {{
+    document.querySelector("#viewport").addEventListener("scroll", () => {{
       if (loaded) return;
       loaded = true;
       window.requestAnimationFrame(() => {{
@@ -82,6 +83,8 @@ def serve_article() -> Iterator[str]:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+        if thread.is_alive():
+            raise RuntimeError("本地文章样例服务线程未能停止")
 
 
 def test_extract_and_recipe_replay_export_article_content(
@@ -91,6 +94,7 @@ def test_extract_and_recipe_replay_export_article_content(
     recipe = yaml.safe_load(recipe_path.read_text(encoding="utf-8"))
     recipe["steps"][1]["extract-table"]["lazy_load"] = {
         "scroll": True,
+        "scroll_selector": "#viewport",
         "wait_ms": 200,
         "max_scrolls": 4,
     }
