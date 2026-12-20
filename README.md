@@ -146,10 +146,11 @@ uv run browser-pilot recipe history open "$RUN_ID" --profile "$PROFILE"
 ```sh
 bash scripts/smoke_extract_recovery.sh
 uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+uv run --no-sync python scripts/smoke_browser_current_ci_recovery.py
 uv run python scripts/smoke_recipe_run_artifacts.py
 ```
 
-其中 `smoke_recipe_run_artifacts.py` 会用真实 Chromium 回放本地配方，并检查 `history list`、`history show --json` 和 `history open` 是否能找到同一份运行报告。更完整的开发与 Ubuntu 验证清单见[开发与验证](#开发与验证)。
+其中 `smoke_extract_ci_recovery.py` 核对本地文章配方的 JSON 提取和懒加载；`smoke_browser_current_ci_recovery.py` 则启动本地 HTTP 页面，经真实 Chromium 和安装后的正式 `browser-pilot extract` 命令核对 CSV 正文、截图及 Markdown 报告。`smoke_recipe_run_artifacts.py` 会用真实 Chromium 回放本地配方，并检查 `history list`、`history show --json` 和 `history open` 是否能找到同一份运行报告。更完整的开发与 Ubuntu 验证清单见[开发与验证](#开发与验证)。
 
 ## 安装与快速运行
 
@@ -201,9 +202,10 @@ test -s "${TMPDIR:-/tmp}/products.png"
 
 bash scripts/smoke_extract_recovery.sh
 uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+uv run --no-sync python scripts/smoke_browser_current_ci_recovery.py
 ```
 
-`extract --out` 必须指定以 `.csv` 或 `.json` 结尾的结果文件；上面的命令会在同一目录生成 `products.png` 和 `products.report.md`。`smoke_extract_recovery.sh` 会自行同步依赖并复用已安装的 Chromium，默认清理临时 HTTP 页面；`smoke_extract_ci_recovery.py` 只使用已同步的环境和可启动的 Chromium，并通过真实浏览器、配方回放及 `extract` 逐字段核对本地文章页面。
+`extract --out` 必须指定以 `.csv` 或 `.json` 结尾的结果文件；上面的命令会在同一目录生成 `products.png` 和 `products.report.md`。`smoke_extract_recovery.sh` 会自行同步依赖并复用已安装的 Chromium，默认清理临时 HTTP 页面；`smoke_extract_ci_recovery.py` 只使用已同步的环境和可启动的 Chromium，并通过真实浏览器、配方回放及 `extract` 逐字段核对本地文章页面。`smoke_browser_current_ci_recovery.py` 复用本地页面夹具，直接实跑正式 `extract` CLI 并断言 CSV 正文、截图和报告均已写出；所有临时文件和浏览器配置在退出时清理。
 
 macOS 全新环境可用以下命令安装 `uv` 和 Python，再同步项目并安装 Chromium：
 
@@ -1543,6 +1545,14 @@ uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 
 ### CI 故障审计与恢复记录
 
+#### 2026-12-20：当前失败运行复核
+
+复核的官方 CI Run `#236`（ID `50594305034`）公开页面显示 `Failure`，关联提交为 `18667d9b51b502533612913a87b47d98c42424ca`；本地 `HEAD` 与 `origin/main` 均为 `6535887a2a5cbe274ab5b309f0aa4b54857af309`，两者不一致。匿名页面没有 job 详情（`jobGroups` 为空），并提示无法显示工作流图；`gh run view 236` 因未登录而不可用，官方 REST run 与 logs 请求均返回 HTTP 403（匿名 API 速率额度耗尽）。因此无法取得该次运行的失败步骤、原始完整日志或首个有效异常，也不能把当前 `.github/workflows/ci.yml` 的命令块当作该旧 SHA 的失败命令。
+
+在这一证据限制下，本次没有声称已修复 Run `#236` 的根因，也没有伪造失败前后日志或同命令复验。新增的 `scripts/smoke_browser_current_ci_recovery.py` 只补充本地真实 Chromium + 正式 `browser-pilot extract` 的 CSV、截图和 Markdown 报告核验，并明确拒绝回退到 `python -m browser_pilot.cli`；它不是 Run `#236` 的根因修复或远端 CI 放行证明。
+
+按全新 `$TMPDIR` 虚拟环境执行 `uv sync --extra dev` 未能完成：uv 下载部分依赖后，在解析构建依赖 `hatchling` 时连接 `https://pypi.org/simple/hatchling/` 被拒绝。该安装日志保存在本机临时目录，尚未完成安装后烟测、完整测试和既有浏览器冒烟；在获得官方日志访问权限并完成这些检查前，不应宣称本次修复完成或 CI 全绿。
+
 本地审计基线为提交 `651898120cd5adf8066d1df92f0d97cc5038a278`（2026-12-16）。此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
 
 历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，日志 API 返回 HTTP 403（`Must have admin rights to Repository.`）。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
@@ -1877,6 +1887,7 @@ test -s "${TMPDIR:-/tmp}/products.csv"
 test -s "${TMPDIR:-/tmp}/products.png"
 bash scripts/smoke_extract_recovery.sh
 uv run python scripts/smoke_extract_ci_recovery.py
+uv run python scripts/smoke_browser_current_ci_recovery.py
 uv run python scripts/smoke_table_export.py
 uv run python scripts/smoke_paginated_table_csv.py
 uv run python scripts/smoke_page_table_csv_export.py
