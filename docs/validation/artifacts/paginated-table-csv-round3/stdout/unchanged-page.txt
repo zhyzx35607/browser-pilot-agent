@@ -1,0 +1,10 @@
+
+表格预览：#orders
+表头：商品 | 分类 | 说明 | 编号
+示例行 1：待处理订单 | 测试 | 点击后表格保持不变。 | STUCK-001
+按 Enter 确认导出，输入 n 取消：正在采集第 1/3 页：http://127.0.0.1:<PORT_REDACTED>/stalled.html（1 行）
+采集未完成：共 1 页、1 行。
+来源网址：http://127.0.0.1:<PORT_REDACTED>/stalled.html
+CSV 文件：<ARTIFACT_ROOT>/csv/unchanged-page.csv
+采集说明：<ARTIFACT_ROOT>/csv/unchanged-page.summary.md
+停止原因：点击下一页后表格内容未变化，已停止以避免重复采集

@@ -1,0 +1,3 @@
+cwd: <PROJECT_ROOT>
+command: browser-pilot table-export http://127.0.0.1:<PORT_REDACTED>/page-1.html --table-selector '#orders' --out <ARTIFACT_ROOT>/csv/current-page.csv --profile <ARTIFACT_ROOT>/profiles/current-page --headless
+stdin: 回车确认（一个换行符）

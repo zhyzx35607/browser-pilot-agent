@@ -1,0 +1,5 @@
+商品,分类,说明,编号,来源页
+重复商品,测试,此行会出现在两个不同页面。,REP-001,http://127.0.0.1:<PORT_REDACTED>/duplicate-1.html
+甲页商品,测试,第一页独有。,REP-002,http://127.0.0.1:<PORT_REDACTED>/duplicate-1.html
+重复商品,测试,此行会出现在两个不同页面。,REP-001,http://127.0.0.1:<PORT_REDACTED>/duplicate-2.html
+乙页商品,测试,第二页独有。,REP-003,http://127.0.0.1:<PORT_REDACTED>/duplicate-2.html

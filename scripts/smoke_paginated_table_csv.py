@@ -7,8 +7,10 @@ import csv
 import functools
 import http.server
 import os
+import shutil
 import shlex
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -30,39 +32,68 @@ EXPECTED_ROWS = [
     ["旅行茶具", "户外", '收纳后仅 12 厘米，附赠 "便携袋"。', "CN-006"],
     ["手写卡片", "", "留空分类，供导出时检查空单元格。", "CN-007"],
 ]
-STOP_AT_LIMIT_2 = "已达到最大页数限制（2 页）"
-STOP_AT_LIMIT_1 = "已达到最大页数限制（1 页）"
+STOP_AT_LIMIT_2 = "已达到最大页数限制（2 页），仍可能有后续页面"
+STOP_AT_LIMIT_1 = "已达到最大页数限制（1 页），仍可能有后续页面"
 STOP_AT_LAST_PAGE = "下一页按钮不可用，已到末页"
 STOP_UNCHANGED = "点击下一页后表格内容未变化，已停止以避免重复采集"
+STOP_CURRENT_PAGE = "未配置下一页选择器，仅采集当前页"
 
 
 class FixtureHandler(http.server.SimpleHTTPRequestHandler):
-    """Serve the checked-in three-page fixture and an unchanged-page fixture."""
+    """Serve checked-in pages plus focused pagination regression fixtures."""
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, directory=str(FIXTURE_ROOT), **kwargs)
 
     def do_GET(self) -> None:
-        if urlsplit(self.path).path != "/stalled.html":
+        route = urlsplit(self.path).path
+        if route == "/stalled.html":
+            body = """<!doctype html>
+              <html lang="zh-CN"><meta charset="utf-8">
+              <title>未更新的分页表格</title><body>
+              <h1>未更新的分页表格</h1>
+              <table id="orders">
+                <thead><tr><th>商品</th><th>分类</th><th>说明</th><th>编号</th></tr></thead>
+                <tbody><tr><td>待处理订单</td><td>测试</td>
+                  <td>点击后表格保持不变。</td><td>STUCK-001</td></tr></tbody>
+              </table>
+              <button id="next-page" type="button">下一页</button>
+              </body></html>"""
+        elif route in {"/duplicate-1.html", "/duplicate-2.html"}:
+            is_first_page = route == "/duplicate-1.html"
+            unique_row = (
+                "<tr><td>甲页商品</td><td>测试</td><td>第一页独有。</td><td>REP-002</td></tr>"
+                if is_first_page
+                else "<tr><td>乙页商品</td><td>测试</td><td>第二页独有。</td><td>REP-003</td></tr>"
+            )
+            next_control = (
+                '<button id="next-page" type="button" '
+                'onclick="window.location.href=\'duplicate-2.html\'">下一页</button>'
+                if is_first_page
+                else '<button id="next-page" type="button" disabled>已是最后一页</button>'
+            )
+            body = f"""<!doctype html>
+              <html lang="zh-CN"><meta charset="utf-8">
+              <title>跨页重复行测试</title><body>
+              <table id="orders">
+                <thead><tr><th>商品</th><th>分类</th><th>说明</th><th>编号</th></tr></thead>
+                <tbody>
+                  <tr><td>重复商品</td><td>测试</td><td>此行会出现在两个不同页面。</td><td>REP-001</td></tr>
+                  {unique_row}
+                </tbody>
+              </table>
+              {next_control}
+              </body></html>"""
+        else:
             super().do_GET()
             return
 
-        body = """<!doctype html>
-          <html lang="zh-CN"><meta charset="utf-8">
-          <title>未更新的分页表格</title><body>
-          <h1>未更新的分页表格</h1>
-          <table id="orders">
-            <thead><tr><th>商品</th><th>分类</th><th>说明</th><th>编号</th></tr></thead>
-            <tbody><tr><td>待处理订单</td><td>测试</td>
-              <td>点击后表格保持不变。</td><td>STUCK-001</td></tr></tbody>
-          </table>
-          <button id="next-page" type="button">下一页</button>
-          </body></html>""".encode("utf-8")
+        encoded_body = body.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(encoded_body)))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(encoded_body)
 
     def log_message(self, format: str, *args: object) -> None:
         pass
@@ -81,7 +112,7 @@ def _create_artifact_tree() -> Path:
         "本目录由 scripts/smoke_paginated_table_csv.py 生成，供独立审查。\n"
         "commands/ 保存正式 CLI 的命令行和 stdin；stdout/ 与 stderr/ 保存逐次输出；\n"
         "csv/ 保存 CLI 原样生成的 CSV 与采集摘要；screenshots/ 保存真实 Chromium 翻页截图；\n"
-        "profiles/ 是 CLI 使用的临时持久化 Chromium 用户目录。\n",
+        "CLI 每次运行都使用隔离的临时 Chromium 用户目录，并在命令结束后删除。\n",
         encoding="utf-8",
     )
     return artifact_root
@@ -95,6 +126,7 @@ def run_export(
     path: str,
     max_pages: int | None,
     with_next: bool,
+    table_selector: str = "#orders",
     expected_returncode: int = 0,
 ) -> subprocess.CompletedProcess[str]:
     output_path = artifact_root / "csv" / f"{name}.csv"
@@ -103,26 +135,21 @@ def run_export(
         "table-export",
         f"{base_url}{path}",
         "--table-selector",
-        "#orders",
+        table_selector,
     ]
     if with_next:
         command.extend(["--next-selector", "#next-page"])
     if max_pages is not None:
         command.extend(["--max-pages", str(max_pages)])
+    profile_path = artifact_root / "profiles" / name
+    profile_path.mkdir(parents=True, exist_ok=True)
     command.extend(
-        [
-            "--out",
-            str(output_path),
-            "--profile",
-            str(artifact_root / "profiles" / "cli"),
-            "--headless",
-        ]
+        ["--out", str(output_path), "--profile", str(profile_path), "--headless"]
     )
 
     (artifact_root / "commands" / f"{name}.txt").write_text(
-        f"cwd: {PROJECT_ROOT}\n"
-        f"PATH: {os.environ.get('PATH', '')}\n"
-        f"command: {shlex.join(command)}\n"
+        "cwd: <PROJECT_ROOT>\n"
+        f"command: {_redact_text(shlex.join(command), artifact_root)}\n"
         "stdin: 回车确认（一个换行符）\n",
         encoding="utf-8",
     )
@@ -139,30 +166,54 @@ def run_export(
             timeout=90,
         )
     except subprocess.TimeoutExpired as exc:
-        stdout = _captured_text(exc.stdout)
-        stderr = _captured_text(exc.stderr)
+        stdout = _redact_text(_captured_text(exc.stdout), artifact_root)
+        stderr = _redact_text(_captured_text(exc.stderr), artifact_root)
         (artifact_root / "stdout" / f"{name}.txt").write_text(stdout, encoding="utf-8")
         (artifact_root / "stderr" / f"{name}.txt").write_text(stderr, encoding="utf-8")
         raise RuntimeError(f"CLI 超时：{name}\n标准输出：\n{stdout}\n标准错误：\n{stderr}") from exc
+    finally:
+        shutil.rmtree(profile_path, ignore_errors=True)
 
+    stdout = _redact_text(result.stdout, artifact_root)
+    stderr = _redact_text(result.stderr, artifact_root)
     (artifact_root / "stdout" / f"{name}.txt").write_text(
-        result.stdout, encoding="utf-8"
+        stdout, encoding="utf-8"
     )
     (artifact_root / "stderr" / f"{name}.txt").write_text(
-        result.stderr, encoding="utf-8"
+        stderr, encoding="utf-8"
     )
     if result.returncode != expected_returncode:
         raise AssertionError(
             f"{name} CLI 退出码应为 {expected_returncode}，实际为 {result.returncode}\n"
-            f"标准输出：\n{result.stdout}\n标准错误：\n{result.stderr}"
+            f"标准输出：\n{stdout}\n标准错误：\n{stderr}"
         )
-    return result
+    return subprocess.CompletedProcess(
+        result.args,
+        result.returncode,
+        stdout=stdout,
+        stderr=stderr,
+    )
 
 
 def _captured_text(value: str | bytes | None) -> str:
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="replace")
     return value or ""
+
+
+def _redact_text(value: str, artifact_root: Path) -> str:
+    redactions = {
+        os.environ.get("PATH", ""): "<PATH_REDACTED>",
+        str(Path.home()): "<HOME_REDACTED>",
+        str(PROJECT_ROOT): "<PROJECT_ROOT>",
+        str(artifact_root): "<ARTIFACT_ROOT>",
+    }
+    for sensitive_value, replacement in sorted(
+        redactions.items(), key=lambda item: len(item[0]), reverse=True
+    ):
+        if sensitive_value:
+            value = value.replace(sensitive_value, replacement)
+    return value
 
 
 def read_csv(path: Path) -> tuple[list[str], list[dict[str, str]], list[list[str]]]:
@@ -296,6 +347,74 @@ def check_two_page_limit(artifact_root: Path, base_url: str) -> None:
         raise AssertionError("CLI 未报告达到两页限制")
 
 
+def check_current_page(artifact_root: Path, base_url: str) -> None:
+    output_path = artifact_root / "csv" / "current-page.csv"
+    result = run_export(
+        artifact_root=artifact_root,
+        base_url=base_url,
+        name="current-page",
+        path="/page-1.html",
+        max_pages=None,
+        with_next=False,
+    )
+    headers, rows, _ = read_csv(output_path)
+    if headers != [*EXPECTED_HEADERS, "来源页"] or len(rows) != 2:
+        raise AssertionError("未提供下一页选择器时应仅导出当前页的两条数据")
+    if [row[column] for row in rows for column in EXPECTED_HEADERS] != [
+        value for row in EXPECTED_ROWS[:2] for value in row
+    ]:
+        raise AssertionError("仅导出当前页时输出了错误的数据")
+    check_summary(output_path, pages=1, rows=2, stop_reason=STOP_CURRENT_PAGE)
+    if STOP_CURRENT_PAGE not in result.stdout:
+        raise AssertionError("CLI 未说明未提供下一页选择器，因此仅采集当前页")
+
+
+def check_repeated_row_across_pages(artifact_root: Path, base_url: str) -> None:
+    output_path = artifact_root / "csv" / "repeated-row-across-pages.csv"
+    result = run_export(
+        artifact_root=artifact_root,
+        base_url=base_url,
+        name="repeated-row-across-pages",
+        path="/duplicate-1.html",
+        max_pages=5,
+        with_next=True,
+    )
+    headers, rows, _ = read_csv(output_path)
+    if headers != [*EXPECTED_HEADERS, "来源页"] or len(rows) != 4:
+        raise AssertionError("跨页重复行场景应保留两页各自的两条数据")
+    repeated_rows = [row for row in rows if row["编号"] == "REP-001"]
+    if len(repeated_rows) != 2:
+        raise AssertionError("来自不同页面的相同数据行必须分别保留")
+    if [row["来源页"] for row in repeated_rows] != [
+        f"{base_url}/duplicate-1.html",
+        f"{base_url}/duplicate-2.html",
+    ]:
+        raise AssertionError("重复数据行应分别保留各自的来源页")
+    if [row["编号"] for row in rows] != ["REP-001", "REP-002", "REP-001", "REP-003"]:
+        raise AssertionError("跨页重复行导出顺序或页面独有数据不正确")
+    check_summary(output_path, pages=2, rows=4, stop_reason=STOP_AT_LAST_PAGE)
+    if STOP_AT_LAST_PAGE not in result.stdout:
+        raise AssertionError("跨页重复行场景未正常识别末页")
+
+
+def check_missing_table_selector(artifact_root: Path, base_url: str) -> None:
+    output_path = artifact_root / "csv" / "missing-table-selector.csv"
+    result = run_export(
+        artifact_root=artifact_root,
+        base_url=base_url,
+        name="missing-table-selector",
+        path="/page-1.html",
+        max_pages=None,
+        with_next=False,
+        table_selector="#missing-table",
+        expected_returncode=2,
+    )
+    if "网页中没有找到可见的表格" not in result.stderr:
+        raise AssertionError(f"缺失表格选择器未返回中文错误：\n{result.stderr}")
+    if output_path.exists() or output_path.with_suffix(".summary.md").exists():
+        raise AssertionError("表格选择器未匹配时不应生成 CSV 或采集摘要")
+
+
 def check_last_page(artifact_root: Path, base_url: str) -> None:
     output_path = artifact_root / "csv" / "last-page.csv"
     result = run_export(
@@ -359,7 +478,7 @@ def check_legacy_single_page(artifact_root: Path, base_url: str) -> None:
         value for row in EXPECTED_ROWS[:2] for value in row
     ]:
         raise AssertionError("旧式单页导出内容不正确")
-    check_summary(output_path, pages=1, rows=2, stop_reason=STOP_AT_LIMIT_1)
+    check_summary(output_path, pages=1, rows=2, stop_reason=STOP_CURRENT_PAGE)
 
 
 def write_manifest(artifact_root: Path) -> None:
@@ -369,7 +488,7 @@ def write_manifest(artifact_root: Path) -> None:
         "每个场景在 commands/ 中记录正式 CLI 命令和 stdin；stdout/ 与 stderr/ 保存完整输出。",
         "csv/ 中的文件由 CLI 直接生成；未更新场景保留了非零退出时的一行部分结果。",
         "screenshots/ 中的 PNG 来自真实 Chromium 加载并翻页后的页面。",
-        "profiles/ 为 smoke CLI 使用的隔离 Chromium 持久化配置目录。",
+        "每个 CLI 场景使用独立的 Chromium 配置目录；命令结束后立即删除目录内容。",
         "",
         "## 文件",
         "",
@@ -380,7 +499,7 @@ def write_manifest(artifact_root: Path) -> None:
             continue
         if path.is_file() and relative.as_posix() != "MANIFEST.md":
             content.append(f"- `{relative.as_posix()}`")
-    content.extend(["", "profiles/ 中的 Chromium 内部文件未逐项列出。", ""])
+    content.extend(["", "profiles/ 不保留 Chromium 配置文件。", ""])
     (artifact_root / "MANIFEST.md").write_text("\n".join(content), encoding="utf-8")
 
 
@@ -396,11 +515,17 @@ def main() -> int:
         capture_pagination_screenshots(base_url, artifact_root)
         check_full_export(artifact_root, base_url)
         check_two_page_limit(artifact_root, base_url)
+        check_current_page(artifact_root, base_url)
+        check_repeated_row_across_pages(artifact_root, base_url)
+        check_missing_table_selector(artifact_root, base_url)
         check_last_page(artifact_root, base_url)
         check_unchanged_page(artifact_root, base_url)
         check_legacy_single_page(artifact_root, base_url)
         write_manifest(artifact_root)
-        print("分页表格 CSV 烟测通过：完整三页、页数限制、末页停止、未更新部分结果及旧式单页导出。")
+        print(
+            "分页表格 CSV 烟测通过：完整三页、页数限制、仅当前页、跨页重复行、"
+            "选择器错误、末页停止、未更新部分结果及旧式单页导出。"
+        )
         print(f"审查产物目录：{artifact_root}")
         print("目录结构：")
         for path in sorted(artifact_root.rglob("*")):
@@ -412,11 +537,11 @@ def main() -> int:
             print(f"  {relative.as_posix()}{'/' if path.is_dir() else ''}")
         return 0
     except Exception:
-        (artifact_root / "FAILURE.txt").write_text(
-            traceback.format_exc(), encoding="utf-8"
-        )
-        print(f"烟测失败；已有审查产物保留在：{artifact_root}")
-        raise
+        failure_text = _redact_text(traceback.format_exc(), artifact_root)
+        (artifact_root / "FAILURE.txt").write_text(failure_text, encoding="utf-8")
+        print("烟测失败；已有审查产物保留在：<ARTIFACT_ROOT>", file=sys.stderr)
+        print(failure_text, file=sys.stderr)
+        return 1
     finally:
         server.shutdown()
         server.server_close()

@@ -1,0 +1,56 @@
+$ UV_PROJECT_ENVIRONMENT=<TEST_VENV> env -u OPENAI_API_KEY -u OPENAI_BASE_URL -u OPENAI_ORG_ID -u OPENAI_PROJECT_ID -u ANTHROPIC_API_KEY -u GEMINI_API_KEY -u GOOGLE_API_KEY -u AZURE_OPENAI_API_KEY -u COHERE_API_KEY -u MISTRAL_API_KEY -u GROQ_API_KEY -u DEEPSEEK_API_KEY -u TOGETHER_API_KEY -u PERPLEXITY_API_KEY -u XAI_API_KEY -u HF_TOKEN -u HUGGINGFACE_HUB_TOKEN uv run python scripts/smoke_paginated_table_csv.py
+分页表格 CSV 烟测通过：完整三页、页数限制、仅当前页、跨页重复行、选择器错误、末页停止、未更新部分结果及旧式单页导出。
+审查产物目录：<SMOKE_ARTIFACT_DIR>
+目录结构：
+  MANIFEST.md
+  README.txt
+  commands/
+  commands/complete-three-pages.txt
+  commands/current-page.txt
+  commands/last-page.txt
+  commands/legacy-single-page.txt
+  commands/missing-table-selector.txt
+  commands/repeated-row-across-pages.txt
+  commands/two-page-limit.txt
+  commands/unchanged-page.txt
+  csv/
+  csv/complete-three-pages.csv
+  csv/complete-three-pages.summary.md
+  csv/current-page.csv
+  csv/current-page.summary.md
+  csv/last-page.csv
+  csv/last-page.summary.md
+  csv/legacy-single-page.csv
+  csv/legacy-single-page.summary.md
+  csv/repeated-row-across-pages.csv
+  csv/repeated-row-across-pages.summary.md
+  csv/two-page-limit.csv
+  csv/two-page-limit.summary.md
+  csv/unchanged-page.csv
+  csv/unchanged-page.summary.md
+  profiles/ (Chromium profile contents omitted)
+  screenshots/
+  screenshots/page-1.png
+  screenshots/page-2.png
+  screenshots/page-3.png
+  screenshots/stalled-page.png
+  stderr/
+  stderr/complete-three-pages.txt
+  stderr/current-page.txt
+  stderr/last-page.txt
+  stderr/legacy-single-page.txt
+  stderr/missing-table-selector.txt
+  stderr/repeated-row-across-pages.txt
+  stderr/two-page-limit.txt
+  stderr/unchanged-page.txt
+  stdout/
+  stdout/complete-three-pages.txt
+  stdout/current-page.txt
+  stdout/last-page.txt
+  stdout/legacy-single-page.txt
+  stdout/missing-table-selector.txt
+  stdout/repeated-row-across-pages.txt
+  stdout/two-page-limit.txt
+  stdout/unchanged-page.txt
+
+SMOKE_EXIT_CODE=0

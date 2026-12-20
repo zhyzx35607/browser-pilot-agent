@@ -1,0 +1,3 @@
+cwd: <PROJECT_ROOT>
+command: browser-pilot table-export http://127.0.0.1:<PORT_REDACTED>/duplicate-1.html --table-selector '#orders' --next-selector '#next-page' --max-pages 5 --out <ARTIFACT_ROOT>/csv/repeated-row-across-pages.csv --profile <ARTIFACT_ROOT>/profiles/repeated-row-across-pages --headless
+stdin: 回车确认（一个换行符）

@@ -1,0 +1,12 @@
+
+表格预览：商品清单（#orders）
+表头：商品 | 分类 | 说明 | 编号
+示例行 1：蓝釉餐盘 | 厨房用品 | 蓝白渐变，适合摆放甜点。 | CN-005
+示例行 2：旅行茶具 | 户外 | 收纳后仅 12 厘米，附赠 "便携袋"。 | CN-006
+示例行 3：手写卡片 |  | 留空分类，供导出时检查空单元格。 | CN-007
+按 Enter 确认导出，输入 n 取消：正在采集第 1/5 页：http://127.0.0.1:<PORT_REDACTED>/page-3.html（3 行）
+采集完成：共 1 页、3 行。
+来源网址：http://127.0.0.1:<PORT_REDACTED>/page-3.html
+CSV 文件：<ARTIFACT_ROOT>/csv/last-page.csv
+采集说明：<ARTIFACT_ROOT>/csv/last-page.summary.md
+停止原因：下一页按钮不可用，已到末页
