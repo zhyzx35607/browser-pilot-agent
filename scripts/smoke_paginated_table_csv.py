@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import functools
 import http.server
@@ -31,7 +32,7 @@ EXPECTED_ROWS = [
     ["手写卡片", "", "留空分类，供导出时检查空单元格。", "CN-007"],
 ]
 STOP_AT_LIMIT_2 = "已达到最大页数限制（2 页）"
-STOP_AT_LIMIT_1 = "已达到最大页数限制（1 页）"
+STOP_WITHOUT_PAGINATION = "未配置下一页选择器，仅采集当前页"
 STOP_AT_LAST_PAGE = "下一页按钮不可用，已到末页"
 STOP_UNCHANGED = "点击下一页后表格内容未变化，已停止以避免重复采集"
 
@@ -43,7 +44,34 @@ class FixtureHandler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(FIXTURE_ROOT), **kwargs)
 
     def do_GET(self) -> None:
-        if urlsplit(self.path).path != "/stalled.html":
+        request_path = urlsplit(self.path).path
+        if request_path in {"/duplicate-1.html", "/duplicate-2.html"}:
+            page_number = request_path.removeprefix("/duplicate-").removesuffix(".html")
+            is_first_page = page_number == "1"
+            next_control = (
+                '<button id="next-page" type="button" '
+                'onclick="window.location.href=\'/duplicate-2.html\'">下一页</button>'
+                if is_first_page
+                else '<button id="next-page" type="button" disabled>已是最后一页</button>'
+            )
+            body = f"""<!doctype html>
+              <html lang="zh-CN"><meta charset="utf-8">
+              <title>合法重复记录 · 第 {page_number} 页</title><body>
+              <table id="orders">
+                <thead><tr><th>商品</th><th>分类</th><th>说明</th><th>编号</th></tr></thead>
+                <tbody><tr><td>重复合法商品</td><td>日用品</td>
+                  <td>两页均出现的有效记录。</td><td>DUP-001</td></tr></tbody>
+              </table>
+              {next_control}
+              </body></html>""".encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if request_path != "/stalled.html":
             super().do_GET()
             return
 
@@ -68,13 +96,19 @@ class FixtureHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def _create_artifact_tree() -> Path:
-    artifact_root = Path(
-        tempfile.mkdtemp(
-            prefix="browser-pilot-paginated-table-csv-",
-            dir=tempfile.gettempdir(),
+def _create_artifact_tree(output_dir: str | Path | None = None) -> Path:
+    if output_dir is None:
+        artifact_root = Path(
+            tempfile.mkdtemp(
+                prefix="browser-pilot-paginated-table-csv-",
+                dir=tempfile.gettempdir(),
+            )
         )
-    )
+    else:
+        artifact_root = Path(output_dir).expanduser().resolve()
+        artifact_root.mkdir(parents=True, exist_ok=True)
+        if any(artifact_root.iterdir()):
+            raise ValueError(f"审查产物目录必须为空：{artifact_root}")
     for name in ("commands", "stdout", "stderr", "csv", "screenshots", "profiles"):
         (artifact_root / name).mkdir()
     (artifact_root / "README.txt").write_text(
@@ -283,6 +317,7 @@ def check_two_page_limit(artifact_root: Path, base_url: str) -> None:
         path="/page-1.html",
         max_pages=2,
         with_next=True,
+        expected_returncode=1,
     )
     headers, rows, records = read_csv(output_path)
     if headers != [*EXPECTED_HEADERS, "来源页"] or len(rows) != 4:
@@ -292,8 +327,51 @@ def check_two_page_limit(artifact_root: Path, base_url: str) -> None:
     if any("CN-005" in record for record in records):
         raise AssertionError("两页限制不应包含第三页数据")
     check_summary(output_path, pages=2, rows=4, stop_reason=STOP_AT_LIMIT_2)
-    if STOP_AT_LIMIT_2 not in result.stdout:
-        raise AssertionError("CLI 未报告达到两页限制")
+    summary = output_path.with_suffix(".summary.md").read_text(encoding="utf-8")
+    if (
+        STOP_AT_LIMIT_2 not in result.stdout
+        or "采集未完成（部分结果）" not in result.stdout
+        or "采集状态：部分结果（未完成）" not in summary
+        or "页数上限截断：是" not in summary
+    ):
+        raise AssertionError(f"CLI 未明确报告页数上限导致的部分提取：\n{result.stdout}\n{summary}")
+
+
+def check_duplicate_rows(artifact_root: Path, base_url: str) -> None:
+    output_path = artifact_root / "csv" / "duplicate-rows.csv"
+    run_export(
+        artifact_root=artifact_root,
+        base_url=base_url,
+        name="duplicate-rows",
+        path="/duplicate-1.html",
+        max_pages=3,
+        with_next=True,
+    )
+    headers, rows, _ = read_csv(output_path)
+    expected_row = {
+        "商品": "重复合法商品",
+        "分类": "日用品",
+        "说明": "两页均出现的有效记录。",
+        "编号": "DUP-001",
+    }
+    if headers != [*EXPECTED_HEADERS, "来源页"] or len(rows) != 2:
+        raise AssertionError(f"合法重复行必须原样保留两次：{headers!r}、{rows!r}")
+    if [
+        {column: row[column] for column in EXPECTED_HEADERS}
+        for row in rows
+    ] != [expected_row, expected_row]:
+        raise AssertionError(f"合法重复行的值不正确：{rows!r}")
+    if [row["来源页"] for row in rows] != [
+        f"{base_url}/duplicate-1.html",
+        f"{base_url}/duplicate-2.html",
+    ]:
+        raise AssertionError(f"合法重复行的来源页未分别保留：{rows!r}")
+    check_summary(
+        output_path,
+        pages=2,
+        rows=2,
+        stop_reason=STOP_AT_LAST_PAGE,
+    )
 
 
 def check_last_page(artifact_root: Path, base_url: str) -> None:
@@ -359,7 +437,7 @@ def check_legacy_single_page(artifact_root: Path, base_url: str) -> None:
         value for row in EXPECTED_ROWS[:2] for value in row
     ]:
         raise AssertionError("旧式单页导出内容不正确")
-    check_summary(output_path, pages=1, rows=2, stop_reason=STOP_AT_LIMIT_1)
+    check_summary(output_path, pages=1, rows=2, stop_reason=STOP_WITHOUT_PAGINATION)
 
 
 def write_manifest(artifact_root: Path) -> None:
@@ -385,7 +463,10 @@ def write_manifest(artifact_root: Path) -> None:
 
 
 def main() -> int:
-    artifact_root = _create_artifact_tree()
+    parser = argparse.ArgumentParser(description="运行真实 Chromium 分页表格 CSV 烟测")
+    parser.add_argument("--out", type=Path, help="保存审查产物的空目录")
+    args = parser.parse_args()
+    artifact_root = _create_artifact_tree(args.out)
     server = http.server.ThreadingHTTPServer(
         ("127.0.0.1", 0), functools.partial(FixtureHandler)
     )
@@ -396,11 +477,12 @@ def main() -> int:
         capture_pagination_screenshots(base_url, artifact_root)
         check_full_export(artifact_root, base_url)
         check_two_page_limit(artifact_root, base_url)
+        check_duplicate_rows(artifact_root, base_url)
         check_last_page(artifact_root, base_url)
         check_unchanged_page(artifact_root, base_url)
         check_legacy_single_page(artifact_root, base_url)
         write_manifest(artifact_root)
-        print("分页表格 CSV 烟测通过：完整三页、页数限制、末页停止、未更新部分结果及旧式单页导出。")
+        print("分页表格 CSV 烟测通过：完整三页、合法重复行、页数限制、末页停止、未更新部分结果及旧式单页导出。")
         print(f"审查产物目录：{artifact_root}")
         print("目录结构：")
         for path in sorted(artifact_root.rglob("*")):

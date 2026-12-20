@@ -82,7 +82,9 @@ def test_extract_table_preserves_page_order_and_source_column() -> None:
     ]
     assert summary["source_urls"] == ["about:blank", "about:blank"]
     assert summary["pages_visited"] == 2
-    assert summary["complete"] is True
+    assert summary["stop_reason"] == "已达到最大页数限制（2 页）"
+    assert summary["complete"] is False
+    assert summary["truncated"] is True
 
 
 def test_extract_table_stops_cleanly_when_next_control_is_disabled() -> None:
@@ -146,7 +148,8 @@ def test_extract_table_honors_max_pages_and_reports_truncation() -> None:
     assert summary["rows_extracted"] == 2
     assert summary["rows_skipped"] == 0
     assert summary["stop_reason"] == "已达到最大页数限制（2 页）"
-    assert summary["complete"] is True
+    assert summary["complete"] is False
+    assert summary["truncated"] is True
 
 
 def test_table_export_cli_supports_pages_and_tables_alias() -> None:

@@ -304,13 +304,13 @@ SMOKE_EXTRACT_RECOVERY_OUT_DIR="$PWD/results/extract-recovery" \
 uv run --extra dev pytest -q tests/test_form_map_smoke.py
 ```
 
-安装后可一键启动本地三页表格示例，并通过真实 Chromium 验收 `table-export` 和 YAML 分页配方：
+安装后可一键运行本地分页表格示例，并通过真实 Chromium 验收 `table-export`：
 
 ```sh
 uv run python scripts/smoke_paginated_table_export.py
 ```
 
-烟测会检查预览、三页 CSV、页数上限、末页停止和异常时的部分结果，并保留审查产物；详细的手动运行方式见下文“导出网页表格为 CSV”。
+烟测会检查三页 CSV、合法重复行、来源页、页数上限、末页停止和异常时的部分结果，并保留审查产物；详细的手动运行方式见下文“导出网页表格为 CSV”。
 
 也可以通过本地示例网页和真实 Chromium 一键验证截图标注、PNG 保存与原图留存：
 
@@ -1279,7 +1279,7 @@ uv run browser-pilot extract examples/table_recipe.yaml \
 
 ### 一键真实浏览器 smoke
 
-正式入口为 `scripts/smoke_paginated_table_export.py`。无需手动启动示例站；脚本会自动启动本地三页测试站点，并通过正式 CLI 和 YAML 配方使用真实 Chromium 验证分页导出、CSV 内容、页数上限、末页停止和异常时的部分结果。依赖和 Chromium 已安装后，从仓库根目录复制执行；脚本不需要重新安装浏览器：
+正式入口为 `scripts/smoke_paginated_table_export.py`。无需手动启动示例站；脚本会自动启动本地测试站点，并通过正式 `table-export` CLI 和真实 Chromium 验证分页导出、CSV 内容、合法重复行、来源页、页数上限、末页停止和异常时的部分结果。依赖和 Chromium 已安装后，从仓库根目录复制执行；脚本不需要重新安装浏览器：
 
 ```sh
 uv run python scripts/smoke_paginated_table_export.py
