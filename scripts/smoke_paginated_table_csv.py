@@ -35,7 +35,7 @@ EXPECTED_ROWS = [
 STOP_AT_LIMIT_2 = "已达到最大页数限制（2 页），仍可能有后续页面"
 STOP_AT_LIMIT_1 = "已达到最大页数限制（1 页），仍可能有后续页面"
 STOP_AT_LAST_PAGE = "下一页按钮不可用，已到末页"
-STOP_UNCHANGED = "点击下一页后表格内容未变化，已停止以避免重复采集"
+STOP_UNCHANGED = "点击下一页后第 2 页表格内容未变化，已停止以避免重复采集"
 STOP_CURRENT_PAGE = "未配置下一页选择器，仅采集当前页"
 
 
