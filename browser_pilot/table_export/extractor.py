@@ -126,20 +126,23 @@ def extract_table(
     complete = True
 
     for page_number in range(1, max_pages + 1):
-        wait_for_table_ready(
-            page,
-            selector,
-            timeout_ms=timeout_ms,
-            settle_ms=settle_ms,
-        )
-        tables = page.locator(selector)
-        table_count = tables.count()
-        if table_count == 0:
-            raise ValueError(f"网页中没有找到匹配的表格：{selector}")
-        if table_count > 1:
-            raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
-        table = tables.first
-        page_headers, page_rows, signature = _read_table(table)
+        try:
+            wait_for_table_ready(
+                page,
+                selector,
+                timeout_ms=timeout_ms,
+                settle_ms=settle_ms,
+            )
+            tables = page.locator(selector)
+            table_count = tables.count()
+            if table_count == 0:
+                raise ValueError(f"网页中没有找到匹配的表格：{selector}")
+            if table_count > 1:
+                raise ValueError(f"表格选择器必须唯一匹配一个表格：{selector}")
+            table = tables.first
+            page_headers, page_rows, signature = _read_table(table)
+        except (PlaywrightError, ValueError) as exc:
+            raise ValueError(f"第 {page_number} 页采集失败：{exc}") from exc
         if headers is None:
             headers = page_headers
             if include_source:
@@ -150,7 +153,9 @@ def extract_table(
                 f"第一页为 {headers!r}，当前页为 {page_headers!r}"
             )
         if not headers:
-            raise ValueError(f"网页 {page.url} 中的表格没有可导出的列")
+            raise ValueError(
+                f"第 {page_number} 页网页 {page.url} 中的表格没有可导出的列"
+            )
 
         source_url = page.url
         # Compare the actual extracted grid rather than the URL: some sites leave
@@ -182,32 +187,55 @@ def extract_table(
         if not next_selector:
             stop_reason = "未配置下一页选择器，仅采集当前页"
             break
+        try:
+            next_controls = page.locator(next_selector)
+            if next_controls.count() > 1:
+                raise ValueError(
+                    f"下一页选择器必须唯一匹配一个翻页控件：{next_selector}"
+                )
+            next_button = next_controls.first
+            next_is_unavailable = (
+                next_button.count() == 0
+                or not next_button.is_visible()
+                or not next_button.is_enabled()
+                or (next_button.get_attribute("aria-disabled") or "").casefold()
+                == "true"
+            )
+        except (PlaywrightError, ValueError) as exc:
+            raise ValueError(
+                f"第 {page_number} 页无法确认是否存在后续页面：{exc}"
+            ) from exc
+        if next_is_unavailable:
+            stop_reason = "下一页按钮不可用，已到末页"
+            break
         if page_number >= max_pages:
             stop_reason = f"已达到最大页数限制（{max_pages} 页），仍可能有后续页面"
             break
-        next_controls = page.locator(next_selector)
-        if next_controls.count() > 1:
-            raise ValueError(f"下一页选择器必须唯一匹配一个翻页控件：{next_selector}")
-        next_button = next_controls.first
-        if (
-            next_button.count() == 0
-            or not next_button.is_visible()
-            or not next_button.is_enabled()
-            or (next_button.get_attribute("aria-disabled") or "").casefold() == "true"
-        ):
-            stop_reason = "下一页按钮不可用，已到末页"
-            break
 
-        _validate_next_page_control(next_button, next_selector)
-        next_button.click()
-        if not _wait_for_table_update(
-            page,
-            selector,
-            previous_text=signature,
-            timeout_ms=5_000,
-            stability_ms=1_000,
-        ):
-            stop_reason = "点击下一页后表格内容未变化，已停止以避免重复采集"
+        try:
+            _validate_next_page_control(next_button, next_selector)
+            next_button.click()
+        except (PlaywrightError, ValueError) as exc:
+            raise ValueError(
+                f"从第 {page_number} 页翻至第 {page_number + 1} 页失败：{exc}"
+            ) from exc
+        try:
+            table_updated = _wait_for_table_update(
+                page,
+                selector,
+                previous_text=signature,
+                timeout_ms=5_000,
+                stability_ms=1_000,
+            )
+        except (PlaywrightError, ValueError) as exc:
+            raise ValueError(
+                f"等待第 {page_number + 1} 页表格加载失败：{exc}"
+            ) from exc
+        if not table_updated:
+            stop_reason = (
+                f"点击下一页后第 {page_number + 1} 页表格内容未变化，"
+                "已停止以避免重复采集"
+            )
             complete = False
             break
 

@@ -1264,15 +1264,21 @@ uv run browser-pilot table-export http://127.0.0.1:8765/page-choice.html \
   --table-index 2 --out results/table-export/second-table.csv
 ```
 
-如需演练三页采集，在另一个终端运行：
+要手动演练分页导出，先在一个终端从仓库根目录启动本地示例站，并保持运行：
 
 ```sh
-uv run browser-pilot table-export http://127.0.0.1:8765/page-1.html \
-  --table-selector "#orders" --next-selector "#next-page" \
-  --max-pages 10 --out orders.csv
+uv run python examples/paginated_table/server.py
 ```
 
-确认表格预览后按 Enter 开始采集。正常结果为 7 条记录；`orders.csv` 保存表头、表格内容和每行来源页，`orders.summary.md` 记录每页行数与停止原因。按 `Ctrl+C` 停止示例站。
+在另一个终端，通过正式 `table-export` CLI 指定表格、明确的“下一页”控件和最大页数：
+
+```sh
+uv run browser-pilot table-export http://127.0.0.1:8765/ \
+  --table-selector "#orders" --next-selector "#next-page" \
+  --max-pages 10 --out results/paginated-table/orders.csv
+```
+
+查看预览后按 Enter 确认导出。CSV 写入指定路径，同目录生成同名 `.summary.md`；CSV 保留表格列并为每行添加来源页，摘要记录采集页数、行数及停止原因。`--max-pages` 是包含起始页的页数上限，采集只会点击 `--next-selector` 指定且明确标为“下一页”的控件。到达禁用或不存在的下一页控件时正常结束；达到页数上限也会正常报告“采集完成”，但摘要会提示可能仍有后续页。CLI 以退出码 `0` 表示完成；翻页后表格未变化或内容重复时会报告“采集未完成”并返回非零退出码。完成导出后，在第一个终端按 `Ctrl+C` 停止示例站。
 
 默认最多采集一页。`--headed` 只显示本次导出启动的 Chromium 窗口，不会在导航后暂停等待手工登录。需要登录时，优先按上文通过 `--cdp-url` 连接已登录的 Chromium；也可以先在可手动操作的命令中完成登录并保存 Browser Pilot 的持久化配置，再为 `table-export` 指定相同的 `--profile`，或设置 `BROWSER_PILOT_PROFILE` 环境变量。
 
