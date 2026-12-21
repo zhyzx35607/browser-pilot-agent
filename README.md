@@ -1577,6 +1577,8 @@ uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 
 本地审计运行记录和可复跑命令见 [`docs/validation/extract-ci-recovery-2026-12-16.md`](docs/validation/extract-ci-recovery-2026-12-16.md)。本地成功只证明该次复现通过，不代替最终提交 SHA 的远端 CI 检查。
 
+2026-12-21 对失败运行 [#250](https://github.com/zhyzx35607/browser-pilot-agent/actions/runs/50873343318)（SHA `7aa60404c96d3776f5ec4380cfaf19732ccb171f`）的复核未能取得步骤内完整日志：公开页面只给出步骤退出码 `1`，日志 API 返回 `403`，因此首个有效异常仍未知，不能把现有提取烟测称为该次失败的根因修复。复核现状、命令及阻碍见 [`docs/validation/extract-ci-recovery-2026-12-21.md`](docs/validation/extract-ci-recovery-2026-12-21.md)；该记录不替代最终提交 SHA 的 GitHub 必需检查。
+
 使用 `form-fill` 根据 JSON 或 CSV 填写表单，默认保留页面供人工检查：
 
 ```sh
