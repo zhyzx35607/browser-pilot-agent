@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>动态商品清单</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font-family: sans-serif; margin: 2rem; color: #202124; }
+    main { max-width: 58rem; margin: 0 auto; }
+    table { border-collapse: collapse; margin: 1rem 0; min-width: 42rem; }
+    caption { text-align: left; font-weight: bold; margin-bottom: .5rem; }
+    th, td { border: 1px solid #999; padding: .55rem .75rem; text-align: left; }
+    th { background: #f1f3f4; }
+    td { white-space: pre-line; }
+    button { padding: .5rem .8rem; }
+    button:disabled { color: #666; cursor: not-allowed; }
+    .status { min-height: 1.5rem; color: #505a64; }
+    .error { color: #b31412; }
+    .pagination { display: flex; align-items: center; gap: .75rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>动态商品清单</h1>
+    <p>表格数据由本地 <code>/api/orders</code> 接口异步加载；点击“下一页”会在当前页面替换行。</p>
+    <p id="status" class="status" role="status" aria-live="polite">正在加载第 1 页…</p>
+
+    <table id="orders-overview" hidden>
+      <caption>商品清单概览</caption>
+      <thead>
+        <tr><th>项目</th><th>当前值</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>数据接口</td><td><code>/api/orders</code></td></tr>
+        <tr><td>页数</td><td id="overview-page-count">正在读取…</td></tr>
+        <tr><td>导出表格</td><td><code>#dynamic-orders</code></td></tr>
+      </tbody>
+    </table>
+
+    <table id="dynamic-orders" hidden>
+      <caption id="table-caption">商品清单</caption>
+      <thead>
+        <tr><th>商品</th><th>分类</th><th>说明</th><th>编号</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <nav class="pagination" aria-label="商品清单分页">
+      <button id="next-page" type="button" aria-label="下一页" disabled>下一页</button>
+      <span id="page-label" aria-live="polite"></span>
+    </nav>
+  </main>
+
+  <script>
+    (() => {
+      const table = document.querySelector("#dynamic-orders");
+      const caption = document.querySelector("#table-caption");
+      const tbody = table.querySelector("tbody");
+      const overviewPageCount = document.querySelector("#overview-page-count");
+      const status = document.querySelector("#status");
+      const nextButton = document.querySelector("#next-page");
+      const pageLabel = document.querySelector("#page-label");
+      let page = 1;
+      let pageCount = 1;
+      let loading = false;
+
+      const setStatus = (message, isError = false) => {
+        status.textContent = message;
+        status.classList.toggle("error", isError);
+      };
+
+      const render = (payload) => {
+        page = payload.page;
+        pageCount = payload.page_count;
+        overviewPageCount.textContent = `${pageCount} 页`;
+        const fragment = document.createDocumentFragment();
+        for (const row of payload.rows) {
+          const tr = document.createElement("tr");
+          for (const field of ["商品", "分类", "说明", "编号"]) {
+            const td = document.createElement("td");
+            td.textContent = row[field] ?? "";
+            tr.append(td);
+          }
+          fragment.append(tr);
+        }
+        tbody.replaceChildren(fragment);
+        caption.textContent = `商品清单（第 ${page} 页）`;
+        pageLabel.textContent = `第 ${page} 页 / 共 ${pageCount} 页`;
+        nextButton.disabled = page >= pageCount;
+        nextButton.textContent = page >= pageCount ? "已是最后一页" : "下一页";
+        document.querySelector("#orders-overview").hidden = false;
+        table.hidden = false;
+        setStatus(`已加载第 ${page} 页，共 ${pageCount} 页。`);
+      };
+
+      const loadPage = async (requestedPage) => {
+        if (loading || requestedPage < 1 || requestedPage > pageCount) return;
+        loading = true;
+        nextButton.disabled = true;
+        setStatus(`正在加载第 ${requestedPage} 页…`);
+        try {
+          const response = await fetch(`/api/orders?page=${requestedPage}`, {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error(`接口返回 ${response.status}`);
+          const payload = await response.json();
+          if (!Number.isInteger(payload.page) || !Array.isArray(payload.rows)) {
+            throw new Error("接口响应格式不正确");
+          }
+          render(payload);
+        } catch (error) {
+          setStatus(`加载失败：${error.message}`, true);
+          nextButton.disabled = false;
+        } finally {
+          loading = false;
+          if (page >= pageCount) nextButton.disabled = true;
+        }
+      };
+
+      nextButton.addEventListener("click", () => loadPage(page + 1));
+      loadPage(1);
+    })();
+  </script>
+</body>
+</html>

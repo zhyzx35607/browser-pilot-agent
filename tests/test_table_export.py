@@ -65,6 +65,55 @@ def test_table_export_parses_cells_from_a_real_browser_page() -> None:
     assert summary["complete"] is True
 
 
+def test_table_export_ignores_hidden_tables_and_rows_at_every_dom_level() -> None:
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            page = browser.new_page()
+            page.set_content(
+                """<!doctype html><meta charset="utf-8">
+                <div hidden>
+                  <table id="hidden-ancestor"><tr><td>祖先隐藏</td></tr></table>
+                </div>
+                <table id="hidden-display" style="display: none">
+                  <tr><td>display 隐藏</td></tr>
+                </table>
+                <table id="hidden-visibility" style="visibility: hidden">
+                  <tr><td>visibility 隐藏</td></tr>
+                </table>
+                <table id="hidden-attribute" hidden>
+                  <tr><td>hidden 属性</td></tr>
+                </table>
+                <table id="visible">
+                  <thead>
+                    <tr><th>名称</th><th style="display: none" colspan="4">隐藏列</th></tr>
+                    <tr style="visibility: hidden"><th colspan="4">隐藏表头</th></tr>
+                  </thead>
+                  <tbody hidden><tr><td>隐藏 tbody</td></tr></tbody>
+                  <tbody style="display: none"><tr><td>隐藏 display</td></tr></tbody>
+                  <tbody style="visibility: hidden"><tr><td>隐藏 visibility</td></tr></tbody>
+                  <tbody>
+                    <tr hidden><td>隐藏 tr 属性</td></tr>
+                    <tr style="display: none"><td>隐藏 tr display</td></tr>
+                    <tr style="visibility: hidden"><td>隐藏 tr visibility</td></tr>
+                    <tr><td>可见记录</td><td style="display: none" colspan="4">隐藏数据</td></tr>
+                  </tbody>
+                </table>"""
+            )
+
+            tables = list_visible_tables(page, settle_ms=0)
+            rows, summary = extract_table(page, "#visible", settle_ms=0)
+        finally:
+            browser.close()
+
+    assert [table["selector"] for table in tables] == ["#visible"]
+    assert tables[0]["rows"] == 1
+    assert tables[0]["headers"] == ["名称"]
+    assert tables[0]["column_count"] == 1
+    assert rows == [{"名称": "可见记录"}]
+    assert summary["rows_extracted"] == 1
+
+
 def test_table_export_without_next_selector_uses_current_page_stop_reason() -> None:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)

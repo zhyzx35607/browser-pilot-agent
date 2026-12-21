@@ -1158,9 +1158,19 @@ python3 scripts/smoke_paginated_table_csv.py
 
 若 Chromium 尚未准备，可在环境同步后运行 `uv run playwright install chromium`。烟测结束时会打印独立复核产物目录，包含完整三页导出、限定两页、末页禁用、翻页未更新和原有单页导出的实际结果。
 
-`table-export` 只读取页面中已加载、可见且呈现为 HTML `<table>` 的内容；不会导出普通文本表格或尚未渲染到页面中的数据。无需登录时，可直接提供网页地址。省略 `--table-selector` 后，命令会列出页面中可见的 HTML 表格及其编号；输入编号后查看预览，再按 Enter 确认导出，输入 `n` 可取消。以下命令会显示表格列表，供你查看并选择：
+异步动态表示例另有真实浏览器烟测入口：
+
+```sh
+uv run python scripts/smoke_browser_table_csv.py
+```
+
+脚本会自动启动本地示例站，在 Chromium 中等待动态表格渲染并截取第一页，再用正式 CLI 列出两张可见表格并分别导出当前页。脚本会核对两份 CSV 的内容、来源页、行数和停止原因。运行后会打印临时产物目录，其中保存了第一页截图、两份 CSV 及采集摘要、CLI 日志和服务日志。
+
+`table-export` 只读取页面中已加载、可见且呈现为 HTML `<table>` 的内容；不会导出普通文本表格或尚未渲染到页面中的数据。省略 `--table-selector` 后，命令会列出页面中可见的 HTML 表格及其编号；输入编号后查看预览，再按 Enter 确认导出，输入 `n` 可取消。默认只导出当前页面已加载的数据，不会滚动寻找更多行或自动翻页。
 
 只在你有权访问的网页上使用，并遵守网站条款与访问限制。需要登录时，请先自行登录；`table-export` 不会绕过登录、验证码、付费墙或其他访问控制。命令通过本机 Chromium 复用会话，不会上传会话状态文件；仍请像保管凭据一样保护浏览器配置目录和会话文件。
+
+省略 `--table-selector` 时，下面的命令会显示表格列表，供你查看并选择：
 
 ```sh
 uv run browser-pilot table-export https://example.com/orders \
@@ -1184,11 +1194,11 @@ uv run browser-pilot table-export \
 
 也可以用 `--table-selector`（兼容别名 `--selector`）传 CSS 选择器指定唯一表格。没有提供选择器时，命令会自动发现当前页面中的可见 HTML 表格，等待页面脚本完成短暂的延迟渲染，然后按页面顺序列出表格编号、标题、行数和表头。自动发现适用于已渲染为 HTML `<table>` 的动态表格，例如脚本异步填充行的表格。
 
-`--table-index` 与 `--table-selector` 不能同时使用。默认只导出当前页面已加载并呈现的表格数据，不会滚动页面寻找更多行或自动翻页。省略 `--next-selector` 时只导出当前页；若设置 `--max-pages` 大于 `1`，必须同时提供 `--next-selector`。命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。达到页数上限时会提示仍可能有后续页面；未配置下一页选择器时会说明仅采集当前页。命令不会遍历其他链接或触发表单提交。
+`--table-index` 与 `--table-selector` 不能同时使用。省略 `--next-selector` 时只导出当前页；若设置 `--max-pages` 大于 `1`，必须同时提供 `--next-selector`。命令只会点击该选择器匹配且明确标注为下一页的链接或按钮，`--max-pages` 限制采集页数并包含起始页。达到页数上限时会提示仍可能有后续页面；未配置下一页选择器时会说明仅采集当前页。命令不会遍历其他链接或触发表单提交。
 
 选定表格后，命令会显示表头及最多五条示例记录，按 Enter 确认导出。对于 `rowspan` 和 `colspan` 合并单元格，导出时会按 HTML 网格展开，并将单元格内容填入其覆盖的每个行列位置，因此 CSV 中相应内容会重复，不会保留视觉上的合并样式。
 
-CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。文件使用 UTF-8 编码且不含 BOM；多数电子表格可读取 UTF-8，若直接打开时中文乱码，可通过 Excel/WPS 的文本或 CSV 导入功能并指定 UTF-8。输出路径须使用 `.csv` 扩展名；旁边还会生成同名 `.summary.md`，记录采集页数、行数、每页来源网址及停止原因。
+CSV 第一行是表格表头，保留列顺序；多行表头按列合并为一个名称，重复或缺失的列名会加序号或使用“第 N 列”。CSV 末尾会追加“来源页”列（若表格已有同名列，则使用不冲突的名称）。中文和空单元格会保留，逗号、双引号与单元格内换行会按 CSV 规则正确转义。文件使用 UTF-8 编码且不含 BOM；多数电子表格可读取 UTF-8，若直接打开时中文乱码，可通过 Excel/WPS 的文本或 CSV 导入功能并指定 UTF-8。输出路径须使用 `.csv` 扩展名。CSV 和同名 `.summary.md` 仅写入本地，摘要记录采集页数、行数、每页来源网址及停止原因。
 
 如需直接从网页打开并按选择器选表：
 
@@ -1214,19 +1224,33 @@ uv run browser-pilot table-export https://example.com/orders \
 
 登录页面可使用已登录的当前 Chromium 会话与 `--cdp-url`；也可复用 Browser Pilot 的持久化会话，通过 `--profile` 指定配置目录或设置 `BROWSER_PILOT_PROFILE`。
 
-本地三页示例站的完整运行步骤见 [`examples/table_export/README.md`](examples/table_export/README.md)。先查看真实 CLI 参数：
+本地示例站的完整运行步骤见 [`examples/table_export/README.md`](examples/table_export/README.md)。先查看真实 CLI 参数：
 
 ```sh
 uv run browser-pilot table-export --help
 ```
 
-在一个终端启动仓库附带的三页中文示例站（表格共 7 条记录，含中文、引号、换行和空单元格）：
+在仓库根目录的一个终端启动示例站并保持运行。
 
 ```sh
 python3 examples/table_export/server.py
 ```
 
-同一站点的本地双表示例为 `http://127.0.0.1:8765/page-choice.html`：第一张是仓库概览，第二张是订单明细，包含多行合并表头、中文、逗号和单元格内换行。在另一个终端运行下面的正式 CLI 命令即可列出两张表；输入 `2` 后按 Enter 查看第二张表预览，再按 Enter 导出：
+在浏览器打开 `http://127.0.0.1:8765/dynamic.html`，等待页面显示概览表和动态商品表。在仓库根目录的另一个终端运行下面的命令，CLI 会列出两张可见表格。输入 `2` 并按 Enter 查看动态商品表的预览，再按 Enter 将第一页可见的两条记录导出到本地。
+
+```sh
+uv run browser-pilot table-export http://127.0.0.1:8765/dynamic.html \
+  --out results/table-export/dynamic-orders.csv
+```
+
+也可以通过 `--table-index 2` 直接指定动态商品表，查看预览后按 Enter 导出。两条命令都使用默认的单页采集。
+
+```sh
+uv run browser-pilot table-export http://127.0.0.1:8765/dynamic.html \
+  --table-index 2 --out results/table-export/dynamic-orders-by-index.csv
+```
+
+同一站点的本地双表示例为 `http://127.0.0.1:8765/page-choice.html`：第一张是仓库概览，第二张是订单明细，包含多行合并表头、中文、逗号和单元格内换行。在另一个终端运行下面的正式 CLI 命令会列出两张可见表格；输入 `2` 后按 Enter 查看第二张表预览，再按 Enter 导出：
 
 ```sh
 uv run browser-pilot table-export http://127.0.0.1:8765/page-choice.html \
@@ -1880,6 +1904,7 @@ test -s "${TMPDIR:-/tmp}/products.png"
 bash scripts/smoke_extract_recovery.sh
 uv run python scripts/smoke_extract_ci_recovery.py
 uv run python scripts/smoke_table_export.py
+uv run python scripts/smoke_browser_table_csv.py
 uv run python scripts/smoke_paginated_table_csv.py
 uv run python scripts/smoke_page_table_csv_export.py
 uv run python scripts/smoke_table_csv_export.py
