@@ -141,20 +141,22 @@ def list_visible_tables(
             return parts.join(' > ');
           };
           const headerRowsFor = table => {
-            const rows = [...table.querySelectorAll('thead tr')];
+            const rows = [...table.querySelectorAll('thead tr')].filter(visible);
             if (!rows.length) {
-              const first = [...table.rows].find(row =>
-                row.getClientRects().length > 0 &&
-                [...row.cells].length > 0 &&
-                [...row.cells].every(cell => cell.tagName === 'TH')
-              );
+              const first = [...table.rows].find(row => {
+                const cells = [...row.cells].filter(visible);
+                return visible(row) && cells.length > 0 &&
+                  cells.every(cell => cell.tagName === 'TH');
+              });
               if (first) rows.push(first);
             }
             return rows;
           };
           const headerText = table => {
             return headerRowsFor(table)
-              .flatMap(row => [...row.cells].map(cell => cell.innerText.trim()))
+              .flatMap(row => [...row.cells]
+                .filter(visible)
+                .map(cell => cell.innerText.trim()))
               .filter(Boolean);
           };
           const columnCount = table => {
@@ -174,6 +176,7 @@ def list_visible_tables(
               let columnIndex = 0;
               const rowGroupEnd = rowGroupEnds[rowIndex];
               for (const cell of row.cells) {
+                if (!visible(cell)) continue;
                 const columnSpan = Math.max(1, cell.colSpan);
                 while (true) {
                   while ((occupiedUntil[columnIndex] || 0) > rowIndex) {
@@ -196,7 +199,7 @@ def list_visible_tables(
                   occupiedUntil[columnIndex + offset] = spanEnd;
                 }
                 columnIndex += columnSpan;
-                width = Math.max(width, columnIndex);
+                if (visible(row)) width = Math.max(width, columnIndex);
               }
             });
             return width;
@@ -210,7 +213,7 @@ def list_visible_tables(
               headers: headerText(table),
               column_count: columnCount(table),
               rows: [...table.querySelectorAll('tbody tr, tr')]
-                .filter(row => row.getClientRects().length > 0 &&
+                .filter(row => visible(row) &&
                   !row.closest('thead') && !row.closest('tfoot') &&
                   !headerRowsFor(table).includes(row)).length
             }));

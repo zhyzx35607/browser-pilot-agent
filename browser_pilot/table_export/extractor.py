@@ -343,17 +343,25 @@ def _read_table_script() -> str:
       const matrix = [];
       const visible = [];
       const rowGroups = new Map();
+      const isVisible = element => {
+        const style = getComputedStyle(element);
+        return !element.hidden &&
+          element.getClientRects().length > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden';
+      };
       allRows.forEach((row, index) => {
         const group = row.parentElement;
         if (!rowGroups.has(group)) rowGroups.set(group, []);
         rowGroups.get(group).push(index);
-        visible[index] = row.getClientRects().length > 0;
+        visible[index] = isVisible(row);
       });
 
       allRows.forEach((row, rowIndex) => {
         matrix[rowIndex] ||= [];
         let columnIndex = 0;
         for (const cell of row.cells) {
+          if (!isVisible(cell)) continue;
           while (matrix[rowIndex][columnIndex] !== undefined) columnIndex++;
           const columnSpan = Math.max(1, cell.colSpan);
           const groupRows = rowGroups.get(row.parentElement);
@@ -362,7 +370,7 @@ def _read_table_script() -> str:
           const rowEnd = Math.min(groupEnd, rowIndex + Math.max(1, requestedRows) - 1);
           // Trim visual padding without removing intentional line breaks at the
           // start or end of a cell (for example, a leading <br>).
-          const value = cell.getClientRects().length
+          const value = isVisible(cell)
             ? cell.innerText.replace(/^[\t\f\v ]+|[\t\f\v ]+$/g, '')
             : "";
           let fits = false;
@@ -392,7 +400,7 @@ def _read_table_script() -> str:
         }
       });
 
-      const headerRows = [...table.querySelectorAll('thead tr')];
+      const headerRows = [...table.querySelectorAll('thead tr')].filter(isVisible);
       let headerIndexes;
       if (headerRows.length) {
         headerIndexes = headerRows.map(row => allRows.indexOf(row));
@@ -401,12 +409,15 @@ def _read_table_script() -> str:
         headerIndexes = [];
         for (let index = firstVisibleRow; index >= 0 && index < allRows.length; index++) {
           const row = allRows[index];
-          if (!visible[index] || !row.cells.length ||
-              ![...row.cells].every(cell => cell.tagName === 'TH')) break;
+          const cells = [...row.cells].filter(isVisible);
+          if (!visible[index] || !cells.length ||
+              !cells.every(cell => cell.tagName === 'TH')) break;
           headerIndexes.push(index);
         }
       }
-      const columnCount = Math.max(0, ...matrix.map(row => row.length));
+      const columnCount = Math.max(0, ...matrix.map((row, index) =>
+        visible[index] ? row.length : 0
+      ));
       const headers = Array.from({length: columnCount}, (_, column) => {
         const parts = [];
         for (const rowIndex of headerIndexes) {

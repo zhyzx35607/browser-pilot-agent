@@ -258,10 +258,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     table_export = commands.add_parser(
         "table-export",
-        help="预览并导出网页中的分页 HTML 表格",
+        help="列出、预览并导出网页中已显示的 HTML 表格",
         description=(
-            "复用持久化 Chromium 登录会话，先显示表头和最多五条示例记录；"
-            "确认后只点击指定的下一页按钮并保存 CSV 与采集说明。"
+            "打开网页并等待可见 HTML 表格渲染；未指定选择器时按页面顺序列出表格编号、列名和可见数据行数。"
+            "可用 --table-index 按编号选择表格。确认预览后保存 UTF-8 CSV 与采集说明；"
+            "默认只导出当前页面已显示的数据，不会自动翻页。"
         ),
         epilog=(
             "示例：browser-pilot table-export https://example.com/orders "
