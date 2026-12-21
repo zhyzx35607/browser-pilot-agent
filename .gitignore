@@ -12,3 +12,4 @@ results/
 pytest-of-root/
 uv-*.lock
 /.tmp-ci/
+/.ci-tmp/

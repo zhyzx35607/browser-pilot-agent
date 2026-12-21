@@ -1507,13 +1507,25 @@ uv run browser-pilot extract products.yaml --out results/products.csv
 
 `extract` 接收 YAML 配方文件，必需的 `--out` 指定 CSV 或 JSON **结果文件路径**，扩展名须为 `.csv` 或 `.json`。配方须包含且仅包含一个 `extract-table` 步骤，并配置 `selector` 和非空 `columns` 映射，可通过 `row_selector` 指定数据行。配方还可包含 `extract` 字段提取、导航、等待、点击、填写和截图步骤，`--out` 导出其中的表格提取结果，并在同一目录生成同名 `.png` 截图和 `.report.md` 报告。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
 
-例如，仓库中的 [`recipes/extract-article.yaml`](recipes/extract-article.yaml) 会从包含 `#article-record` 表格的页面读取标题、正文及来源链接。`--url` 可覆盖配方的首次导航网址：
+例如，仓库中的 [`recipes/extract-article.yaml`](recipes/extract-article.yaml) 是按包含 `#article-record` 表格的页面结构编写的模板，会读取标题、正文及来源链接。示例中的 `https://example.com/article` 仅用于演示命令格式；运行时必须换成实际包含该表格及列选择器的页面网址。`--url` 可覆盖配方的首次导航网址：
 
 ```sh
 uv run browser-pilot extract recipes/extract-article.yaml \
   --url https://example.com/article \
   --out results/article.json
 ```
+
+表格有滚动懒加载时，可在 `extract-table` 步骤中配置 `lazy_load`：
+
+```yaml
+lazy_load:
+  scroll: true
+  scroll_selector: "#results-pane"
+  wait_ms: 200
+  max_scrolls: 10
+```
+
+`scroll_selector` 应指向页面中实际可滚动的容器；如果由整个页面滚动加载数据，可省略该项。等待时间和最大滚动次数可按目标页面调整。
 
 需要查看浏览器执行过程时添加 `--headed`。需要登录的页面可使用 `--session 名称`，或用 `--storage-state state.json` 加载 Playwright 状态文件；两者不能同时指定。`--profile` 指定已保存会话所在的配置目录，也可通过 `BROWSER_PILOT_PROFILE` 环境变量设置。
 
@@ -1548,6 +1560,17 @@ uv run --no-sync python scripts/smoke_extract_ci_recovery.py
 本地审计基线为提交 `651898120cd5adf8066d1df92f0d97cc5038a278`（2026-12-16）。此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
 
 历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，日志 API 返回 HTTP 403（`Must have admin rights to Repository.`）。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
+
+2026-12-21 又检查了[失败运行 `50705805524`](https://github.com/zhyzx35607/browser-pilot-agent/actions/runs/50705805524)，对应提交 `8b60e5c357e732609bd816a8ad1f9e8ee66a7cd9`。公开信息只显示 `Test recipes and browser-pilot extract smoke` 退出码为 2；随后 checkout 清理阶段的 git exit 128 不是该步骤的首个异常。受限日志仍不可取得，所以**首个有效异常和历史根因未确认，本地通过不能证明已修复该次 CI 故障**。本地可用真实浏览器与安装后的正式 CLI 复验当前路径：
+
+```sh
+python -m pip install -e .
+python -m playwright install chromium
+python scripts/smoke_browser_extract_ci_recovery.py
+python scripts/smoke_paginated_table_csv.py
+```
+
+`smoke_browser_extract_ci_recovery.py` 会在本地启动样例网页，通过已安装的 `browser-pilot` 命令执行提取并核对实际 JSON、截图和报告；若找不到正式 CLI，会明确失败而不退回 Python 模块入口。`smoke_paginated_table_csv.py` 继续核对多页中文 CSV。以上命令是当前代码的本地复现与回归检查，不会替代失败 Run 的原始日志或最终提交的 GitHub 检查。
 
 失败运行使用的原始命令块由 `.github/workflows/ci.yml` 中同名步骤定义，其中包含 `uv sync --extra dev`、浏览器准备、各配方与浏览器烟测、`uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"` 及 CSV/PNG 非空断言。该步骤单独执行的恢复验收命令为 `uv run python scripts/smoke_extract_ci_recovery.py`。此脚本启动本地 HTTP 样例站，通过真实 Chromium 和正式 CLI 分别运行配方回放与 `extract`，逐项比较标题、正文、来源网址及两种导出结果；懒加载等待值使用产品默认值 200 毫秒，避免测试以零等待覆盖正常配置。
 

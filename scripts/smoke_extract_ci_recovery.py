@@ -176,7 +176,9 @@ def resolve_cli() -> list[str]:
         register_redacted_path(installed_cli)
         return [installed_cli]
 
-    return [sys.executable, "-m", "browser_pilot.cli"]
+    raise RuntimeError(
+        "未找到已安装的 browser-pilot 命令；请先安装项目，再运行真实 CLI 烟测"
+    )
 
 
 def validate_output(
@@ -332,12 +334,7 @@ def sanitize_log_text(text: str, redacted_values: list[str] | set[str]) -> str:
 def run_cli(
     command: list[str], environment: dict[str, str], redacted_values: list[str] | set[str]
 ) -> None:
-    command_arguments = (
-        command[3:]
-        if command[:3] == [sys.executable, "-m", "browser_pilot.cli"]
-        else command[1:]
-    )
-    display_command = ["browser-pilot", *command_arguments]
+    display_command = ["browser-pilot", *command[1:]]
     print(
         f"$ {sanitize_log_text(shlex.join(display_command), redacted_values)}",
         flush=True,

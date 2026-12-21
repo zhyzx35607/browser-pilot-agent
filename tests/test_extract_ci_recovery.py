@@ -10,7 +10,8 @@ from typing import Iterator
 from urllib.parse import urlsplit
 
 import yaml
-from scripts.smoke_extract_ci_recovery import sanitize_log_text
+import scripts.smoke_extract_ci_recovery as extract_smoke
+from scripts.smoke_extract_ci_recovery import resolve_cli, sanitize_log_text
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -179,3 +180,19 @@ def test_ci_smoke_log_redaction_hides_overlapping_paths_and_urls() -> None:
     )
 
     assert sanitized == "<已隐藏> <已隐藏> <已隐藏>"
+
+
+def test_ci_smoke_requires_an_installed_browser_pilot_cli(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(extract_smoke.sys, "executable", str(tmp_path / "python"))
+    monkeypatch.setattr(extract_smoke.shutil, "which", lambda command: None)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
+
+    try:
+        resolve_cli()
+    except RuntimeError as exc:
+        assert "未找到已安装的 browser-pilot 命令" in str(exc)
+    else:
+        raise AssertionError("烟测不应退回到 Python 模块入口")
