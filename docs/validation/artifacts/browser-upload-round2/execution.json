@@ -1,7 +1,7 @@
 {
   "result": "通过",
   "verification": "正式 browser-pilot CLI 子进程 + Chromium + 本地 HTTP multipart 接收端",
-  "command": "<browser-pilot> recipe replay <临时目录>/upload.yaml --out <临时目录>/run",
+  "command": "<临时目录根>/venv/bin/browser-pilot recipe replay <临时目录>/upload.yaml --out <临时目录>/run",
   "exit_code": 0,
   "browser_page": "本地合成页面；截图不包含浏览器地址栏或本机路径",
   "delivered_to_file_control": {
@@ -20,7 +20,7 @@
       "sha256": "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd"
     }
   ],
-  "cli_stdout": "运行摘要：\n状态：成功\n任务配方：本地指定附件交付验收\n步骤：6/6\n提取数量：0 行\n下载状态：无下载\n下载文件：无\n执行报告：<临时目录>/run/report.md\n运行记录 ID：722acffb98b147b890cee1b6f8a11333\n运行记录：<临时目录>/run/runs/722acffb98b147b890cee1b6f8a11333/run.json\n截图：<临时目录>/run/01-selected-files.png\n产物：\n- <临时目录>/run/01-selected-files.png\n- <临时目录>/run/02-http-receipt.png\n任务配方已完成：本地指定附件交付验收\n第 1 步（导航）：已导航至 <本机 HTTP 页面>/\n第 2 步（上传文件）：已将 2 个文件交给文件控件 label '选择一个或多个附件'；尚未确认网站接收\n第 3 步（截图）：已保存截图：01-selected-files.png\n第 4 步（点击）：已点击元素 button[type=submit]\n第 5 步（断言）：已通过断言\n第 6 步（截图）：已保存截图：02-http-receipt.png",
+  "cli_stdout": "运行摘要：\n状态：成功\n任务配方：本地指定附件交付验收\n步骤：6/6\n提取数量：0 行\n下载状态：无下载\n下载文件：无\n执行报告：<临时目录>/run/report.md\n运行记录 ID：9c4291947fde45659abebe23582837ee\n运行记录：<临时目录>/run/runs/9c4291947fde45659abebe23582837ee/run.json\n截图：<临时目录>/run/01-selected-files.png\n产物：\n- <临时目录>/run/01-selected-files.png\n- <临时目录>/run/02-http-receipt.png\n任务配方已完成：本地指定附件交付验收\n第 1 步（导航）：已导航至 <本机 HTTP 页面>/\n第 2 步（上传文件）：已将 2 个文件交给文件控件 label '选择一个或多个附件'；尚未确认网站接收\n第 3 步（截图）：已保存截图：01-selected-files.png\n第 4 步（点击）：已点击元素 button[type=submit]\n第 5 步（断言）：已通过断言\n第 6 步（截图）：已保存截图：02-http-receipt.png",
   "cli_stderr": "",
   "screenshots": [
     "01-selected-files.png",
