@@ -136,7 +136,7 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
                     {
                         "fill": {
                             "selector": "#query",
-                            "value": "{{param:query}}",
+                            "value": "{{param:query}}:{{param:region}}",
                         }
                     },
                     {"click": {"selector": "button"}},
@@ -162,14 +162,18 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
         str(recipe_path),
         "--url",
         page.as_uri(),
-        "--param",
+        "--var",
+        "query=discarded",
+        "--var",
         "query=blue=green",
+        "--param",
+        "region=us",
         "--out",
         str(output_dir),
     ) == 0
 
     extracted = json.loads((output_dir / "query-value.json").read_text(encoding="utf-8"))
-    assert extracted == [{"text": "blue=green"}]
+    assert extracted == [{"text": "blue=green:us"}]
     assert (output_dir / "report.md").is_file()
     output = capsys.readouterr().out
     assert "第 1 步（导航）" in output
@@ -302,9 +306,64 @@ def test_recipe_history_exports_script_for_recorded_recipe(
     assert "已导出 Playwright 脚本" in capsys.readouterr().out
     script = script_path.read_text(encoding="utf-8")
     assert "https://example.test/form" in script
-    assert "page.locator('#name').fill('Lin')" in script
+    assert "page.locator('#name').fill(" in script
+    assert "'Lin'" in script
     assert "https://changed.test/form" not in script
-    assert "page.locator('#name').fill('Changed')" not in script
+    assert "'Changed'" not in script
+
+
+def test_recipe_history_script_prefers_saved_recipe_template(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    profile = tmp_path / "profile"
+    record_directory = profile / "run_history" / "run-template"
+    record_directory.mkdir(parents=True)
+    (record_directory / "run.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-template",
+                "recipe": "lookup",
+                "recipe_template": {
+                    "name": "lookup",
+                    "steps": [
+                        {"navigate": {"url": "https://template.test/form"}},
+                        {"fill": {"selector": "#template", "value": "{{param:query}}"}},
+                    ],
+                },
+                "executed_recipe": {
+                    "name": "lookup",
+                    "steps": [
+                        {"navigate": {"url": "https://executed.test/form"}},
+                        {"fill": {"selector": "#executed", "value": "Executed"}},
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    script_path = tmp_path / "run-template.py"
+
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "history",
+        "script",
+        "run-template",
+        "--profile",
+        str(profile),
+        "--out",
+        str(script_path),
+    ) == 0
+
+    assert "已导出 Playwright 脚本" in capsys.readouterr().out
+    script = script_path.read_text(encoding="utf-8")
+    assert "https://template.test/form" in script
+    assert "page.locator('#template').fill(" in script
+    assert "{{param:query}}" in script
+    assert "--var" in script
+    assert "https://executed.test/form" not in script
+    assert "#executed" not in script
+    assert "'Executed'" not in script
 
 
 def test_recipe_history_script_rejects_legacy_record_without_snapshot(
@@ -347,7 +406,7 @@ def test_recipe_history_script_rejects_legacy_record_without_snapshot(
     ) == 2
 
     error = capsys.readouterr().err
-    assert "未保存已执行的配方快照" in error
+    assert "未保存配方模板或已执行的配方快照" in error
     assert "旧版运行记录不支持此操作" in error
 
 
@@ -656,11 +715,12 @@ def test_recipe_upload_failures_offer_actionable_chinese_help(
     assert record["steps"][1]["error"] in error
 
 
-def test_recipe_replay_help_explains_review_mode_in_chinese(
-    monkeypatch, capsys
+@pytest.mark.parametrize("recipe_command", ["run", "replay"])
+def test_recipe_run_help_explains_review_mode_and_variable_alias_in_chinese(
+    monkeypatch, capsys, recipe_command
 ) -> None:
     try:
-        run_cli(monkeypatch, "recipe", "replay", "--help")
+        run_cli(monkeypatch, "recipe", recipe_command, "--help")
     except SystemExit as exc:
         assert exc.code == 0
     else:
@@ -670,6 +730,7 @@ def test_recipe_replay_help_explains_review_mode_in_chinese(
     assert "--review" in help_text
     assert "按 Enter 退出" in help_text
     assert "不会自动提交" in help_text
+    assert help_text.index("--var") < help_text.index("--param")
 
 
 def test_recipe_replay_run_can_be_listed_shown_and_opened_from_history(
@@ -892,7 +953,7 @@ def test_recipe_replay_failure_keeps_completed_step_evidence(
     assert "top-secret" not in error_output
 
 
-def test_recipe_missing_parameter_keeps_target_and_screenshot_without_report(
+def test_recipe_missing_variable_fails_before_browser_launch(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
     page = tmp_path / "form.html"
@@ -911,8 +972,13 @@ def test_recipe_missing_parameter_keeps_target_and_screenshot_without_report(
         encoding="utf-8",
     )
     output_dir = tmp_path / "failed-run"
-    output_dir.mkdir()
-    (output_dir / "failure.report.md").mkdir()
+
+    def unexpected_browser_launch():
+        pytest.fail("缺少变量时不应启动浏览器")
+
+    monkeypatch.setattr(
+        "browser_pilot.runner.sync_playwright", unexpected_browser_launch
+    )
 
     assert run_cli(
         monkeypatch, "recipe", "replay", str(recipe_path), "--out", str(output_dir)
@@ -921,10 +987,24 @@ def test_recipe_missing_parameter_keeps_target_and_screenshot_without_report(
     error_output = capsys.readouterr().err
     assert "失败步骤：第 2 步（填写）" in error_output
     assert "失败目标：#query" in error_output
-    assert "第 2 步需要参数 'query'" in error_output
-    assert "失败现场报告未能保存。" in error_output
-    assert f"失败现场截图：{output_dir / 'failure.png'}" in error_output
-    assert (output_dir / "failure.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert "第 2 步需要变量 'query'" in error_output
+    assert "--var query=值" in error_output
+    assert not (output_dir / "failure.report.md").exists()
+    assert not (output_dir / "failure.png").exists()
+    run_records = list((output_dir / "runs").glob("*/run.json"))
+    assert len(run_records) == 1
+    run_record = json.loads(run_records[0].read_text(encoding="utf-8"))
+    assert run_record["status"] == "failed"
+    assert run_record["failure_step"] == 2
+    assert run_record["failure_action"] == "fill"
+    assert run_record["failure_target"] == "#query"
+    assert [step["status"] for step in run_record["steps"]] == [
+        "pending",
+        "failed",
+    ]
+    assert run_record["steps"][1]["action"] == "fill"
+    assert run_record["steps"][1]["target"] == "#query"
+    assert all("screenshot" not in step for step in run_record["steps"])
 
 
 def test_recipe_replay_failure_evidence_error_does_not_replace_original(

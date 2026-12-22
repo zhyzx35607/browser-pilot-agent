@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from browser_pilot.run_history import RunHistoryStore
-from browser_pilot.runner import run_recipe
+from browser_pilot.runner import _redact_rerun_command, run_recipe
 
 
 def _recipe(path: Path, *, steps: list[dict[str, object]], name: str = "history") -> Path:
@@ -78,6 +78,18 @@ def test_successful_recipe_persists_run_record_and_profile_history(
             }
         },
     ]
+    assert record["recipe_template"]["name"] == "history"
+    assert record["recipe_template"]["steps"] == [
+        {"navigate": {"url": page.as_uri()}},
+        {"fill": {"selector": "#name", "value": "{{param:name}}"}},
+        {
+            "extract": {
+                "name": "content",
+                "selector": "main",
+                "fields": {"text": "text"},
+            }
+        },
+    ]
     source = yaml.safe_load(recipe.read_text(encoding="utf-8"))
     assert source["steps"][0]["navigate"]["url"] == "https://unused.example/form"
     assert source["steps"][1]["fill"]["value"] == "{{param:name}}"
@@ -92,7 +104,9 @@ def test_successful_recipe_persists_run_record_and_profile_history(
     assert summaries[0].status == "success"
     assert summaries[0].step_count == 3
     assert history.resolve(run_id) == profile / "run_history" / run_id / "run.json"
-    assert history.get(run_id)["run_id"] == run_id
+    profile_record = history.get(run_id)
+    assert profile_record["run_id"] == run_id
+    assert profile_record["recipe_template"] == record["recipe_template"]
 
 
 def test_failed_recipe_persists_failed_step_and_exception_record_path(
@@ -113,7 +127,11 @@ def test_failed_recipe_persists_failed_step_and_exception_record_path(
     output = tmp_path / "output"
 
     with pytest.raises(Exception) as raised:
-        run_recipe(recipe, out=output, params={"name": "Lin"})
+        run_recipe(
+            recipe,
+            out=output,
+            params={"name": "Lin", "unused": "Queued"},
+        )
 
     error = raised.value
     run_id = getattr(error, "failure_run_id")
@@ -139,6 +157,27 @@ def test_failed_recipe_persists_failed_step_and_exception_record_path(
         {"fill": {"selector": "#name", "value": "Lin"}},
         {"assert": {"selector": "main", "text": "Expected"}},
     ]
+    assert record["recipe_template"]["steps"] == [
+        {"navigate": {"url": page.as_uri()}},
+        {"fill": {"selector": "#name", "value": "{{param:name}}"}},
+        {"assert": {"selector": "main", "text": "Expected"}},
+        {"fill": {"selector": "#name", "value": "{{param:unused}}"}},
+    ]
     assert (output / "failure.report.md").is_file()
     assert (output / "failure.png").is_file()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "browser-pilot recipe replay recipe.yaml --var password=top-secret",
+        "browser-pilot recipe replay recipe.yaml --var=api_key=top-secret",
+    ],
+)
+def test_sensitive_var_is_redacted_from_rerun_command(command: str) -> None:
+    redacted_command, was_redacted = _redact_rerun_command(command)
+
+    assert was_redacted
+    assert "top-secret" not in redacted_command
+    assert "REPLACE_ME" in redacted_command
 

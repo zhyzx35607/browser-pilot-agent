@@ -243,9 +243,45 @@ def run_recipe(
     current_url = ""
     page_title = ""
     recipe: dict[str, Any]
+    recipe_template: dict[str, Any] | None = None
+    resolved_steps: list[dict[str, Any]] = []
+    preflight_steps: list[dict[str, Any]] = []
     try:
         recipe = load_recipe(recipe_file)
         recipe_name = str(recipe.get("name") or recipe_file.stem)
+        recipe_template = deepcopy(recipe)
+        first_navigation = True
+        for index, step in enumerate(recipe["steps"], start=1):
+            action, raw_config = next(iter(step.items()))
+            try:
+                config = _substitute_params(raw_config, params or {}, index)
+            except RecipeError as exc:
+                exc.failure_recipe_name = recipe_name
+                exc.failure_step = index
+                exc.failure_action = action
+                exc.failure_target = _failure_target(action, raw_config)
+                preflight_steps = [
+                    {
+                        "step": pending_index,
+                        "action": pending_action,
+                        "status": "failed" if pending_index == index else "pending",
+                        "target": _failure_target(pending_action, pending_config),
+                        "artifacts": [],
+                        **({"error": str(exc)} if pending_index == index else {}),
+                    }
+                    for pending_index, pending_step in enumerate(recipe["steps"], start=1)
+                    for pending_action, pending_config in [next(iter(pending_step.items()))]
+                ]
+                raise
+            if action == "navigate":
+                original_target = str(config.get("url", ""))
+                target = _substitute_url(original_target, url)
+                if url and first_navigation and "{{url}}" not in original_target:
+                    target = url
+                config["url"] = target
+                recipe_template["steps"][index - 1][action]["url"] = target
+                first_navigation = False
+            resolved_steps.append({action: config})
     except Exception as exc:
         finished = datetime.now(timezone.utc)
         record_path, _, _ = _write_run_record(
@@ -258,7 +294,7 @@ def run_recipe(
             finished=finished,
             page_title=page_title,
             page_url=current_url,
-            step_records=[],
+            step_records=preflight_steps,
             artifacts=[],
             downloads=[],
             download_failures=[],
@@ -267,6 +303,7 @@ def run_recipe(
             error=exc,
             rerun_command=None,
             profile=profile,
+            recipe_template=recipe_template,
         )
         setattr(exc, "failure_run_id", run_id)
         setattr(exc, "failure_record_path", record_path)
@@ -291,7 +328,6 @@ def run_recipe(
     step_reports: list[str] = []
     step_records: list[dict[str, Any]] = []
     completed_actions: list[str] = []
-    first_navigation = True
 
     table_steps = [
         step["extract-table"] for step in recipe["steps"] if "extract-table" in step
@@ -376,7 +412,7 @@ def run_recipe(
                 if page_change_report is not None:
                     page_change_report.capture_before(page)
                 try:
-                    for index, step in enumerate(recipe["steps"], start=1):
+                    for index, step in enumerate(resolved_steps, start=1):
                         action, raw_config = next(iter(step.items()))
                         failure_step = index
                         failure_action = action
@@ -391,24 +427,18 @@ def run_recipe(
                             }
                         )
                         current_step_record = step_records[-1]
-                        config = _substitute_params(raw_config, params or {}, index)
+                        config = raw_config
                         failure_target = _failure_target(action, config)
                         step_records[-1]["target"] = failure_target
                         if action == "navigate":
-                            original_target = str(config.get("url", ""))
-                            target = original_target
+                            target = str(config.get("url", ""))
                             if not target:
                                 raise RecipeError(f"第 {index} 步 navigate 必须配置 'url'")
-                            target = _substitute_url(target, url)
-                            if url and first_navigation and "{{url}}" not in original_target:
-                                target = url
-                            config["url"] = target
                             failure_target = target
                         executed_recipe["steps"].append({action: deepcopy(config)})
                         step_records[-1]["target"] = failure_target
                         if action == "navigate":
                             page.goto(target, wait_until=str(config.get("wait_until", "load")))
-                            first_navigation = False
                             current_url = page.url
                             step_reports.append(f"{index}. Navigated to {current_url}")
                         elif action == "fill":
@@ -760,6 +790,7 @@ def run_recipe(
                         rerun_command=getattr(exc, "failure_rerun_command", None),
                         profile=profile,
                         executed_recipe=executed_recipe,
+                        recipe_template=recipe_template,
                     )
                     exc.failure_run_id = run_id
                     exc.failure_record_path = record_path
@@ -808,6 +839,7 @@ def run_recipe(
         rerun_command=rerun_command,
         profile=profile,
         executed_recipe=executed_recipe,
+        recipe_template=recipe_template,
     )
     return {
         "run_id": run_id,
@@ -864,6 +896,7 @@ def _write_run_record(
     rerun_command: str | None,
     profile: str | Path | None,
     executed_recipe: dict[str, Any] | None = None,
+    recipe_template: dict[str, Any] | None = None,
 ) -> tuple[Path, Path | None, Path | None]:
     """Persist a run record and archive its files alongside the record."""
     run_directory = output_dir / "runs" / run_id
@@ -972,6 +1005,8 @@ def _write_run_record(
     }
     if executed_recipe is not None:
         record["executed_recipe"] = executed_recipe
+    if recipe_template is not None:
+        record["recipe_template"] = recipe_template
     if error is not None:
         record.update(
             {
@@ -1551,17 +1586,18 @@ def _redact_rerun_command(command: str) -> tuple[str, bool]:
     redacted = False
     index = 0
     while index < len(arguments):
-        if arguments[index] == "--param" and index + 1 < len(arguments):
+        if arguments[index] in {"--var", "--param"} and index + 1 < len(arguments):
             arguments[index + 1], was_redacted = _redact_param_argument(
                 arguments[index + 1]
             )
             redacted = redacted or was_redacted
             index += 2
             continue
-        if arguments[index].startswith("--param="):
-            parameter = arguments[index][len("--param="):]
-            arguments[index] = "--param=" + _redact_param_argument(parameter)[0]
-            redacted = redacted or _redact_param_argument(parameter)[1]
+        option, separator, parameter = arguments[index].partition("=")
+        if separator and option in {"--var", "--param"}:
+            parameter, was_redacted = _redact_param_argument(parameter)
+            arguments[index] = option + "=" + parameter
+            redacted = redacted or was_redacted
         index += 1
     return shlex.join(arguments), redacted
 
@@ -1737,7 +1773,7 @@ def _substitute_params(value: Any, params: dict[str, Any], index: int) -> Any:
         name = match.group(1)
         if name not in params:
             raise RecipeError(
-                f"第 {index} 步需要参数 {name!r}；请通过 --param {name}=value 传入"
+                f"第 {index} 步需要变量 {name!r}；请通过 --var {name}=值 传入"
             )
         return str(params[name])
 

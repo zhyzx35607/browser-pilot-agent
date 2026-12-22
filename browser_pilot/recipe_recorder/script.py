@@ -33,9 +33,16 @@ def render_playwright_script(
     """Render a recipe mapping or its steps as a standalone Playwright script."""
     steps = _recipe_steps(recipe)
     recipe_format = recipe.get("format", "json") if isinstance(recipe, dict) else "json"
+    input_templates = [
+        [index, config["value"]]
+        for index, step in enumerate(steps, start=1)
+        for action, config in [next(iter(step.items()))]
+        if action in {"fill", "select"} and "value" in config
+    ]
     lines = [
         '"""由 Browser Pilot 配方导出的 Playwright 脚本。"""',
         "",
+        "import argparse",
         "import csv",
         "import json",
         "import re",
@@ -45,6 +52,8 @@ def render_playwright_script(
         "",
         'OUTPUT_DIR = Path("results")',
         "OUTPUT_DIR.mkdir(parents=True, exist_ok=True)",
+        f"INPUT_TEMPLATES = {_literal(input_templates)}",
+        '_PARAMETER = re.compile(r"\\{\\{param:([^\\W\\d][\\w.-]*)\\}\\}")',
         "",
         "",
         "def safe_name(value: str) -> str:",
@@ -52,7 +61,42 @@ def render_playwright_script(
         '    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip(".-") or "artifact"',
         "",
         "",
+        "def parse_variables() -> dict[str, str]:",
+        '    parser = argparse.ArgumentParser(description="运行导出的浏览器任务")',
+        '    parser.add_argument("--var", action="append", default=[], metavar="名称=值", help="替换任务输入文本变量；可重复传入")',
+        "    arguments = parser.parse_args()",
+        "    variables = {}",
+        "    for item in arguments.var:",
+        '        name, separator, value = item.partition("=")',
+        '        if not separator or not re.fullmatch(r"[^\\W\\d][\\w.-]*", name):',
+        '            raise SystemExit("变量格式错误，请使用 --var 名称=值")',
+        "        variables[name] = value",
+        "    return variables",
+        "",
+        "",
+        "def substitute_value(value: object, variables: dict[str, str], step: int) -> object:",
+        "    if isinstance(value, dict):",
+        "        return {key: substitute_value(item, variables, step) for key, item in value.items()}",
+        "    if isinstance(value, list):",
+        "        return [substitute_value(item, variables, step) for item in value]",
+        "    if not isinstance(value, str):",
+        "        return value",
+        "    def replace(match: re.Match[str]) -> str:",
+        "        name = match.group(1)",
+        "        if name not in variables:",
+        '            raise SystemExit(f"第 {step} 步需要变量 {name!r}；请通过 --var {name}=值 传入")',
+        "        return variables[name]",
+        "    return _PARAMETER.sub(replace, value)",
+        "",
+        "",
+        "def validate_variables(variables: dict[str, str]) -> None:",
+        "    for step, value in INPUT_TEMPLATES:",
+        "        substitute_value(value, variables, step)",
+        "",
+        "",
         "def main() -> None:",
+        "    variables = parse_variables()",
+        "    validate_variables(variables)",
         "    with sync_playwright() as playwright:",
         "        browser = playwright.chromium.launch(headless=True)",
         "        context = browser.new_context()",
@@ -153,14 +197,18 @@ def _render_step(
         return [f"            {locator}.click()"]
     if action == "fill":
         value = str(_required(config, "value", index, action, allow_empty=True))
-        return [f"            {locator}.fill({_literal(value)})"]
+        return [
+            f"            {locator}.fill(str(substitute_value({_literal(value)}, variables, {index})))"
+        ]
     if action == "select":
         value = _required(config, "value", index, action, allow_empty=True)
         if isinstance(value, list):
             value = [str(item) for item in value]
         else:
             value = str(value)
-        return [f"            {locator}.select_option({_literal(value)})"]
+        return [
+            f"            {locator}.select_option(substitute_value({_literal(value)}, variables, {index}))"
+        ]
     if action == "wait-for":
         state = str(config.get("state", "visible"))
         timeout = int(config.get("timeout", 30_000))

@@ -694,8 +694,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="从 Playwright 状态 JSON 文件加载登录状态",
     )
     recipe_run.add_argument(
-        "--param", action="append", default=[], metavar="键=值",
-        help="替换配方中的 {{param:键}}，可重复指定",
+        "--var", "--param", dest="param", action="append", default=[], metavar="键=值",
+        help="替换配方中的 {{param:键}}，可重复指定（--param 为兼容别名）",
     )
     recipe_run.add_argument(
         "--out", type=Path, default=Path("results"), metavar="目录",
@@ -736,8 +736,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="从 Playwright 状态 JSON 文件加载登录状态",
     )
     recipe_replay.add_argument(
-        "--param", action="append", default=[], metavar="键=值",
-        help="替换配方中的 {{param:键}}，可重复指定",
+        "--var", "--param", dest="param", action="append", default=[], metavar="键=值",
+        help="替换配方中的 {{param:键}}，可重复指定（--param 为兼容别名）",
     )
     recipe_replay.add_argument(
         "--out", type=Path, default=Path("results"), metavar="目录",
@@ -2366,10 +2366,12 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
             )
 
             record = history.get(args.run_id)
-            recipe = record.get("executed_recipe")
+            recipe = record.get("recipe_template")
+            if not isinstance(recipe, dict):
+                recipe = record.get("executed_recipe")
             if not isinstance(recipe, dict):
                 raise RecipeError(
-                    f"运行记录 {args.run_id} 未保存已执行的配方快照，无法导出脚本；"
+                    f"运行记录 {args.run_id} 未保存配方模板或已执行的配方快照，无法导出脚本；"
                     "旧版运行记录不支持此操作"
                 )
             if args.out is None:

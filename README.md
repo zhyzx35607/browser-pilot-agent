@@ -51,6 +51,8 @@ uv sync --extra dev && uv run playwright install chromium && uv run browser-pilo
 
 需要在一台没有项目缓存的 Ubuntu 机器上直接完成安装、表格提取和本地恢复验收时，可从仓库根目录复制[Ubuntu 冷环境复制即跑](#ubuntu-冷环境复制即跑)中的整段命令。
 
+需要在每次运行时更换搜索词、区域等输入，而不修改配方时，可参考[本地中文搜索变量示例](examples/task_variables/README.md)：用可重复的 `--var 名称=值` 传入变量，再导出可接收同样变量的独立脚本。示例只访问本机页面。
+
 ### 下载网页文件
 
 配方执行期间，点击可以启动浏览器下载；下载文件会保存到 `recipe replay` 的 `--out` 目录，运行报告和运行记录也会汇总下载结果。下面用仓库自带的本地站点演示登录、下载和查看结果。
@@ -1298,7 +1300,7 @@ uv run python scripts/smoke_page_table_csv_export.py
 
 ## 录制并重放网页操作
 
-`recipe record` 会启动真实 Chromium 会话，并在网页右上角显示步骤编辑器。照常浏览网页时，Browser Pilot 会将导航、点击、文本输入和下拉选择记录为可读步骤；快捷键 `Ctrl+Alt+Shift+S` 添加截图，`Ctrl+Alt+Shift+W` 添加等待，`Ctrl+Alt+Shift+A` 添加验证，`Ctrl+Alt+Shift+E` 提取悬停或聚焦元素的文本。可以在面板中修改每步 JSON、选择器和值或删除步骤，再保存为命名配方。配方也可在命令行查看和编辑。填表值保存在 `fill` 或 `select` 步骤的 `value` 字段中，可将固定值改成 `{{param:变量名}}`，之后用 `--param` 传入本次运行的值。关闭浏览器或在终端按 `Ctrl+C` 会自动保存当前步骤。
+`recipe record` 会启动真实 Chromium 会话，并在网页右上角显示步骤编辑器。照常浏览网页时，Browser Pilot 会将导航、点击、文本输入和下拉选择记录为可读步骤；快捷键 `Ctrl+Alt+Shift+S` 添加截图，`Ctrl+Alt+Shift+W` 添加等待，`Ctrl+Alt+Shift+A` 添加验证，`Ctrl+Alt+Shift+E` 提取悬停或聚焦元素的文本。可以在面板中修改每步 JSON、选择器和值或删除步骤，再保存为命名配方。配方也可在命令行查看和编辑。填表值保存在 `fill` 或 `select` 步骤的 `value` 字段中，可将固定值改成 `{{param:变量名}}`，之后用 `--var 变量名=值` 传入本次运行的值；`--param` 保留为兼容别名。关闭浏览器或在终端按 `Ctrl+C` 会自动保存当前步骤。
 
 先启动仓库附带的本地表单站点：
 
@@ -1319,16 +1321,16 @@ uv run browser-pilot recipe record 表单申请 http://127.0.0.1:8765/ \
 uv run browser-pilot recipe list --profile ./browser-profile
 uv run browser-pilot recipe show 表单申请 --profile ./browser-profile
 
-# 修改第 2 步的选择器和值，步骤编号从 1 开始。
+# 修改第 2 步的选择器，并将值改成运行时变量；步骤编号从 1 开始。
 uv run browser-pilot recipe edit 表单申请 \
   --set '2.selector=input[name="name"]' \
-  --set '2.value=林青' \
+  --set '2.value={{param:姓名}}' \
   --profile ./browser-profile
 ```
 
 ### 导出独立 Playwright 脚本
 
-`recipe script` 根据已保存配方生成 Python 脚本。省略 `--out` 时，脚本内容输出到终端供检查；指定路径时会保存为文件。导出的脚本使用配方中保存的步骤、选择器和值，可用 Python 直接运行：
+`recipe script` 根据已保存配方生成 Python 脚本。省略 `--out` 时，脚本内容输出到终端供检查；指定路径时会保存为文件。导出的脚本使用配方中保存的步骤、选择器和固定值，保留输入值中的 `{{param:名称}}` 占位符，并通过可重复的 `--var 名称=值` 接收运行时变量，不需要把实参写入脚本。按上面的编辑示例将姓名改成变量后，可直接运行：
 
 ```sh
 # 预览脚本
@@ -1337,33 +1339,39 @@ uv run browser-pilot recipe script 表单申请 --profile ./browser-profile
 # 导出并运行脚本
 uv run browser-pilot recipe script 表单申请 \
   --profile ./browser-profile --out 表单申请.py
-uv run python 表单申请.py
+uv run python 表单申请.py --var "姓名=林青"
 ```
 
-脚本会在当前目录的 `results/` 中保存截图和提取结果，并在终端逐步显示执行状态。需要修改运行步骤时，先用 `recipe edit` 更新配方，再重新导出。下面展示另一种方式：直接通过命名配方重放，并用 `--param` 覆盖输入值。
+脚本会在当前目录的 `results/` 中保存截图和提取结果，并在终端逐步显示执行状态；缺少必需变量时，会在启动浏览器前报错。需要修改运行步骤时，先用 `recipe edit` 更新配方，再重新导出。脚本中的导航地址来自配方；`--url` 是配方运行选项，不是导出脚本的选项。包含 `{{url}}` 的 YAML 如何先设置本地导航地址再导出，见[本地搜索示例](examples/task_variables/README.md)。
+
+下面展示另一种方式：直接通过命名配方重放。此例假设已在编辑器中把姓名、邮箱、类别和详情的 `value` 分别改成 `{{param:姓名}}`、`{{param:邮箱}}`、`{{param:类别}}` 和 `{{param:详情}}`；没有占位符的固定值不会被 `--var` 覆盖。
 
 ```sh
-# 用新值重放任务；--param 可重复指定，--url 可覆盖起始网址。
+# 用新值重放任务；--var 可重复指定，--url 可覆盖起始网址。
 DEMO_EMAIL="$(printf '%s@%s' demo example.test)"
 uv run browser-pilot recipe run 表单申请 \
   --url http://127.0.0.1:8765/ \
-  --param 姓名="林青" \
-  --param "邮箱=${DEMO_EMAIL}" \
-  --param 类别=research \
-  --param 详情="由录制任务重新提交的申请。" \
+  --var "姓名=林青" \
+  --var "邮箱=${DEMO_EMAIL}" \
+  --var "类别=research" \
+  --var "详情=由录制任务重新提交的申请。" \
   --profile ./browser-profile --out examples/recorder/results
 ```
 
-成功运行后，终端会打印 `运行记录 ID：...`。复制该 ID 可从**本次运行记录**导出脚本；这与上面的 `recipe script` 不同，后者按当前保存的配方导出。运行记录导出的脚本会保留本次实际使用的参数和 `--url` 起始网址覆盖：
+成功运行后，终端会打印 `运行记录 ID：...`。复制该 ID 可从**本次运行记录**保存的配方模板导出脚本；这与上面的 `recipe script` 不同，后者按当前保存的命名配方导出。模板中的输入变量不会被本次实参固化，运行脚本时仍须重新传入；同时请确认模板中的导航地址是所需的网址：
 
 ```sh
 RUN_ID="从 recipe run 输出复制的运行记录 ID"
 uv run browser-pilot recipe history script "$RUN_ID" \
   --profile ./browser-profile --out 表单申请-本次运行.py
-uv run python 表单申请-本次运行.py
+uv run python 表单申请-本次运行.py \
+  --var "姓名=林青" \
+  --var "邮箱=${DEMO_EMAIL}" \
+  --var "类别=research" \
+  --var "详情=由录制任务重新提交的申请。"
 ```
 
-导出脚本可能包含本次运行填写的姓名、邮箱或其他敏感值；请妥善保存在本地，避免提交到代码仓库或分享给他人。重放时终端会逐步显示执行结果，`results/report.md` 保存运行报告；示例站将实际收到的字段写入 `results/recorder-fixture/submission.json`。运行完成后可用 `uv run browser-pilot recipe delete 表单申请 --profile ./browser-profile` 删除配方。录制、编辑、导出脚本和重放的完整本地表单示例见 [`examples/recipe_recorder/README.md`](examples/recipe_recorder/README.md)。
+变量化的输入不会把本次实参写入新导出的脚本，但配方中的固定值仍会导出。没有模板的旧版运行记录可能回退到已执行的配方快照，包含当时填写的实际值；更早且没有快照的记录无法导出。运行报告、提取结果、截图和历史记录也可能包含敏感信息，分享或提交前请逐一检查。重放时终端会逐步显示执行结果，`results/report.md` 保存运行报告；示例站将实际收到的字段写入 `results/recorder-fixture/submission.json`。运行完成后可用 `uv run browser-pilot recipe delete 表单申请 --profile ./browser-profile` 删除配方。录制、编辑、导出脚本和重放的完整本地表单示例见 [`examples/recipe_recorder/README.md`](examples/recipe_recorder/README.md)。
 
 以下精简端到端烟测通过真实 CLI 和 Chromium 录制“打开首页、跳转表单、填写并提交”，再立即运行已保存任务并核对服务端收到的字段：
 
@@ -1383,7 +1391,7 @@ uv run python scripts/smoke_recipe_replay.py
 
 ### 直接编写和重放 YAML 配方
 
-YAML 配方包含 `steps` 列表，每个步骤只配置一个操作。`navigate` 可以使用 `{{url}}` 接收运行时网址，填写值可以使用 `{{param:名称}}` 接收运行时参数：
+YAML 配方包含 `steps` 列表，每个步骤只配置一个操作。`navigate` 可以使用 `{{url}}` 接收运行时网址，填写值可以使用 `{{param:名称}}` 接收由 `--var 名称=值` 传入的运行时变量。模板语法仍为 `{{param:名称}}`，不是 `{{var:名称}}`：
 
 ```yaml
 name: contact-form
@@ -1432,12 +1440,12 @@ uv run browser-pilot recipe validate product-search --profile ./browser-profile
 uv run browser-pilot recipe validate contact-form --profile ./browser-profile
 ```
 
-重放时，`--url` 覆盖配方的首次导航地址，`--param` 按 `键=值` 替换配方中的 `{{param:键}}`，可以重复指定：
+重放时，`--url` 覆盖配方的首次导航地址，`--var` 按 `名称=值` 替换配方中的 `{{param:名称}}`，可以重复指定；`--param` 是兼容别名，也可与 `--var` 混用。`recipe run` 和 `recipe replay` 都支持这些选项。命令会在启动浏览器前检查整份配方引用的变量，缺少变量时提示步骤和变量名并退出，不会先导航、填写或提交部分步骤。`recipe validate` 只校验配方结构，运行时变量是否齐全由执行命令预检：
 
 ```sh
 uv run browser-pilot recipe replay product-search \
   --url https://example.test/ \
-  --param "query=blue notebook" \
+  --var "query=blue notebook" \
   --out results/product-search \
   --profile ./browser-profile
 ```
@@ -1453,7 +1461,7 @@ uv run browser-pilot run recipes/account.yml \
 
 uv run browser-pilot recipe replay product-search \
   --url https://example.test/ \
-  --param "query=blue notebook" \
+  --var "query=blue notebook" \
   --out results/product-search \
   --page-change-report-dir results/product-search/page-changes \
   --profile ./browser-profile
@@ -1901,6 +1909,8 @@ uv run playwright install --with-deps chromium
 
 uv run python scripts/smoke_action_recorder.py
 uv run python scripts/smoke_recipe_replay.py
+uv run python scripts/smoke_browser_pilot_run_script_export.py
+uv run python scripts/smoke_browser_pilot_task_variables.py
 uv run python scripts/smoke_page_change_report.py
 uv run python scripts/smoke_recipe_form_fill.py
 uv run python scripts/smoke_form_fill_template.py

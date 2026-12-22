@@ -1,0 +1,21 @@
+name: local-chinese-search
+format: both
+steps:
+  - navigate:
+      url: "http://127.0.0.1:18765/"
+  - fill:
+      selector: "#query"
+      value: "{{param:query}}"
+  - fill:
+      selector: "#area"
+      value: "{{param:area}}"
+  - click:
+      selector: "#search-button"
+  - wait-for:
+      selector: "#results"
+      state: visible
+  - extract:
+      name: search-results
+      selector: "#results"
+      fields:
+        content: text

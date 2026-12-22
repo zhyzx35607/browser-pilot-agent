@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>本地中文搜索示例</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; }
+    body { max-width: 48rem; margin: 3rem auto; padding: 0 1rem; color: #203047; }
+    form { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr auto; align-items: end; }
+    label { display: grid; gap: .4rem; }
+    input, button { box-sizing: border-box; font: inherit; padding: .65rem .8rem; }
+    button { color: white; background: #2459a6; border: 0; border-radius: .35rem; cursor: pointer; }
+    #results { margin-top: 2rem; padding: 1rem 1.25rem; border: 1px solid #b9c9dd; border-radius: .5rem; }
+    #results[hidden] { display: none; }
+    article + article { border-top: 1px solid #dbe3ed; margin-top: 1rem; padding-top: 1rem; }
+    .meta { color: #52677f; font-size: .9rem; }
+    @media (max-width: 36rem) { form { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>本地中文搜索示例</h1>
+    <p>页面只在浏览器中搜索下方的合成数据，不会访问外部网站。</p>
+    <form id="search-form">
+      <label for="query">关键词
+        <input id="query" name="query" type="search" placeholder="例如：图书馆">
+      </label>
+      <label for="area">区域
+        <input id="area" name="area" type="search" placeholder="例如：北区">
+      </label>
+      <button id="search-button" type="submit">搜索</button>
+    </form>
+    <section id="results" aria-live="polite" hidden>
+      <h2 id="result-heading"></h2>
+      <div id="result-list"></div>
+    </section>
+  </main>
+  <script>
+    const records = [
+      {
+        title: "北区城市图书馆夜读空间",
+        area: "北区",
+        summary: "本周延长开放时间，提供安静阅览区与自助借还服务。"
+      },
+      {
+        title: "南区社区图书馆亲子活动",
+        area: "南区",
+        summary: "周六上午举办绘本共读，适合亲子家庭参加。"
+      },
+      {
+        title: "北区创意市集志愿者招募",
+        area: "北区",
+        summary: "招募本地活动志愿者，现场提供简单培训。"
+      }
+    ];
+
+    document.querySelector("#search-form").addEventListener("submit", event => {
+      event.preventDefault();
+      const query = document.querySelector("#query").value.trim();
+      const area = document.querySelector("#area").value.trim();
+      const matches = records.filter(record =>
+        (!query || `${record.title} ${record.summary}`.includes(query)) &&
+        (!area || record.area.includes(area))
+      );
+      const resultList = document.querySelector("#result-list");
+      resultList.replaceChildren();
+      document.querySelector("#result-heading").textContent = `找到 ${matches.length} 条模拟结果`;
+      for (const record of matches) {
+        const article = document.createElement("article");
+        const title = document.createElement("h3");
+        const meta = document.createElement("p");
+        const summary = document.createElement("p");
+        title.textContent = record.title;
+        meta.className = "meta";
+        meta.textContent = `区域：${record.area}`;
+        summary.textContent = record.summary;
+        article.append(title, meta, summary);
+        resultList.append(article);
+      }
+      if (!matches.length) {
+        const empty = document.createElement("p");
+        empty.textContent = "没有符合条件的模拟结果。";
+        resultList.append(empty);
+      }
+      document.querySelector("#results").hidden = false;
+    });
+  </script>
+</body>
+</html>
