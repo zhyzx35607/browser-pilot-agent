@@ -329,6 +329,20 @@ def sanitize_log_text(text: str, redacted_values: list[str] | set[str]) -> str:
     return text
 
 
+def print_artifact_summary(output_dir: Path, result_dir: Path) -> None:
+    artifact_files = sorted(
+        (path for path in result_dir.rglob("*") if path.is_file()),
+        key=lambda path: path.as_posix(),
+    )
+    print(f"产物清单（{result_dir.name}）：", flush=True)
+    if not artifact_files:
+        print("- <空>", flush=True)
+        return
+    for artifact in artifact_files:
+        relative_path = artifact.relative_to(output_dir)
+        print(f"- {relative_path}（{artifact.stat().st_size} 字节）", flush=True)
+
+
 def run_cli(
     command: list[str], environment: dict[str, str], redacted_values: list[str] | set[str]
 ) -> None:
@@ -447,6 +461,7 @@ def main() -> int:
                         f"{recipe_rows!r} != {extract_rows!r}"
                     )
                 print(f"已逐字段核对 {len(article_rows)} 行提取结果。")
+                print_artifact_summary(output_dir, result_dir)
 
     print("已通过真实 Chromium 核对配方回放与 extract 的标题、正文和来源网址。")
     return 0

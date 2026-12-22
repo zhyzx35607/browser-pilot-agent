@@ -1531,6 +1531,25 @@ uv run browser-pilot extract products.yaml --out results/products.csv
 
 `extract` 接收 YAML 配方文件，必需的 `--out` 指定 CSV 或 JSON **结果文件路径**，扩展名须为 `.csv` 或 `.json`。配方须包含且仅包含一个 `extract-table` 步骤，并配置 `selector` 和非空 `columns` 映射，可通过 `row_selector` 指定数据行。配方还可包含 `extract` 字段提取、导航、等待、点击、填写和截图步骤，`--out` 导出其中的表格提取结果，并在同一目录生成同名 `.png` 截图和 `.report.md` 报告。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
 
+#### 正式 `extract` CLI 的本地样例
+
+无需访问外部网站即可运行仓库自带的表格配方。下面的断言会同时检查结果文件、截图和 Markdown 报告确实已写入：
+
+```sh
+EXTRACT_OUT="${TMPDIR:-/tmp}/browser-pilot-products.csv"
+uv run browser-pilot extract examples/table_recipe.yaml --out "$EXTRACT_OUT"
+test -s "$EXTRACT_OUT"
+test -s "${EXTRACT_OUT%.csv}.png"
+test -s "${EXTRACT_OUT%.csv}.report.md"
+```
+
+本地恢复验收入口如下。两条命令都需要已同步的项目依赖和可启动的 Playwright Chromium，且只使用仓库生成的本地页面：
+
+```sh
+bash scripts/smoke_extract_recovery.sh
+uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+```
+
 例如，仓库中的 [`recipes/extract-article.yaml`](recipes/extract-article.yaml) 会从包含 `#article-record` 表格的页面读取标题、正文及来源链接。`--url` 可覆盖配方的首次导航网址：
 
 ```sh
