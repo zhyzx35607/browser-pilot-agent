@@ -2,9 +2,10 @@ import json
 import os
 import subprocess
 import sys
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import parse_qs
 
 from playwright.sync_api import sync_playwright
 
@@ -147,6 +148,170 @@ def test_record_export_edit_and_run_standalone_script(tmp_path: Path) -> None:
         assert "截图已保存" in replayed.stdout
         screenshot = tmp_path / "results" / "recipe-replay.png"
         assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    finally:
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=2)
+
+
+def test_exported_parameterized_script_accepts_new_inputs_and_requires_all(
+    tmp_path: Path,
+) -> None:
+    submissions: list[dict[str, str]] = []
+
+    class RecordingHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/favicon.ico":
+                body = b""
+            elif self.path == "/":
+                body = b"""<!doctype html><form action='/submit' method='post'>
+<label>Name <input name='name' required></label>
+<label>Email <input name='email' type='email' required></label>
+<label>Category <select name='category' required>
+<option value=''>Choose one</option><option value='research'>Research</option>
+<option value='support'>Support</option></select></label>
+<label>Details <textarea name='details' required></textarea></label>
+<button type='submit'>Submit</button></form>"""
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            if self.path != "/submit":
+                self.send_error(404)
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            encoded = self.rfile.read(length).decode("utf-8")
+            fields = parse_qs(encoded, keep_blank_values=True)
+            submissions.append(
+                {key: values[-1] if values else "" for key, values in fields.items()}
+            )
+            body = b"submitted"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RecordingHandler)
+    server_thread = Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    profile = tmp_path / "profile"
+    script_path = tmp_path / "parameterized-application.py"
+    steps = [
+        {
+            "navigate": {
+                "url": f"http://127.0.0.1:{server.server_port}/",
+                "wait_until": "domcontentloaded",
+            }
+        },
+        {
+            "fill": {
+                "selector": 'input[name="name"]',
+                "value": "{{param:name}}",
+            }
+        },
+        {
+            "fill": {
+                "selector": 'input[name="email"]',
+                "value": "{{param:email}}",
+            }
+        },
+        {
+            "select": {
+                "selector": 'select[name="category"]',
+                "value": "{{param:category}}",
+            }
+        },
+        {
+            "fill": {
+                "selector": 'textarea[name="details"]',
+                "value": "{{param:details}}",
+            }
+        },
+        {"click": {"selector": "button[type='submit']"}},
+    ]
+
+    try:
+        RecipeStore(profile).save("parameterized-application", {"steps": steps})
+        browser_pilot = Path(sys.executable).with_name("browser-pilot")
+        assert browser_pilot.is_file(), (
+            "browser-pilot CLI must be installed in the test environment"
+        )
+        environment = {**os.environ, "BROWSER_PILOT_PROFILE": str(profile)}
+        exported = subprocess.run(
+            [
+                str(browser_pilot),
+                "recipe",
+                "script",
+                "parameterized-application",
+                "--profile",
+                str(profile),
+                "--out",
+                str(script_path),
+            ],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        )
+        assert "已导出 Playwright 脚本" in exported.stdout
+        script_text = script_path.read_text(encoding="utf-8")
+        assert "{{param:name}}" in script_text
+        assert "{{param:email}}" in script_text
+
+        inputs_a = {
+            "name": "Input Replay Applicant A",
+            "email": "input-a@example.test",
+            "category": "research",
+            "details": "First parameterized submission.",
+        }
+        inputs_b = {
+            "name": "Input Replay Applicant B",
+            "email": "input-b@example.test",
+            "category": "support",
+            "details": "Second parameterized submission.",
+        }
+
+        def run_exported_script(
+            inputs: dict[str, str],
+        ) -> subprocess.CompletedProcess[str]:
+            arguments = [sys.executable, str(script_path)]
+            for name, value in inputs.items():
+                arguments.extend(("--param", f"{name}={value}"))
+            return subprocess.run(
+                arguments,
+                cwd=tmp_path,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+
+        replayed_a = run_exported_script(inputs_a)
+        assert replayed_a.returncode == 0, replayed_a.stderr
+        assert submissions == [inputs_a]
+
+        replayed_b = run_exported_script(inputs_b)
+        assert replayed_b.returncode == 0, replayed_b.stderr
+        assert submissions == [inputs_a, inputs_b]
+
+        missing_inputs = dict(inputs_b)
+        missing_inputs.pop("email")
+        missing = run_exported_script(missing_inputs)
+        assert missing.returncode == 2
+        assert "email" in missing.stderr
+        assert submissions == [inputs_a, inputs_b]
     finally:
         server.shutdown()
         server.server_close()

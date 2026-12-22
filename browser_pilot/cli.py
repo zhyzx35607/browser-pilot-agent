@@ -52,6 +52,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("recipe", type=Path, help="YAML 任务文件路径")
     run.add_argument("--url", help="覆盖任务中的首次导航地址")
     run.add_argument(
+        "--param", action="append", default=[], metavar="键=值",
+        help=(
+            "替换任务中的 {{param:键}}；按 键=值 传入，可重复指定；"
+            "每个占位符都必须提供，重复键以后一次为准"
+        ),
+    )
+    run.add_argument(
         "--out", type=Path, default=Path("results"), help="结果文件目录"
     )
     run.add_argument(
@@ -1467,6 +1474,7 @@ def main() -> int:
                 session=args.session,
                 storage_state_file=args.storage_state,
                 profile=args.profile,
+                params=_parse_recipe_params(args.param),
                 rerun_command=_current_rerun_command(),
                 page_change_report_dir=args.page_change_report_dir,
             )

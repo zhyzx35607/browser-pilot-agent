@@ -1442,6 +1442,8 @@ uv run browser-pilot recipe replay product-search \
   --profile ./browser-profile
 ```
 
+也可以用 `browser-pilot run 配方.yaml` 直接运行 YAML 文件，或用 `recipe replay` 运行 YAML 文件或已保存的命名配方。配方里每个 `{{param:名称}}` 都必须在命令行提供对应的 `--param 名称=值`；缺少参数时执行会失败。同一个参数键若重复指定，后一次的值生效。导出的参数化脚本也遵循相同规则。
+
 如需审阅整次配方执行前后的页面状态，可为 `run`、`recipe run` 或 `recipe replay` 指定 `--page-change-report-dir`。目录会保存 `report.md`、`report.json`、`before.png` 和 `after.png`，CLI 会显示产物的绝对路径。报告包含前后页面网址、标题与可见文本摘要，不逐步记录操作。
 
 执行前状态在第一步操作前采集；新建页面首次导航前为 `about:blank`，空白截图、空标题和空文本属于正常基线，并非采集失败。报告请使用 `--out` 的独立子目录或另一个目录，避免与运行报告重名：
@@ -1783,7 +1785,14 @@ uv run browser-pilot form-map "$form_url" --interactive \
 
 ## 用配方复用表单填写步骤
 
-需要反复填写同类网页表单时，可在 YAML 配方中使用 `fill`。优先用唯一且稳定的可访问标签定位字段；标签不明确时可指定稳定的 CSS `selector`。仓库提供了可直接运行的中文配方 [`examples/recipe_form_fill/form_fill.yaml`](examples/recipe_form_fill/form_fill.yaml)，示例如下：
+需要反复填写同类网页表单时，可在 YAML 配方中使用 `fill`。优先用唯一且稳定的可访问标签定位字段；标签不明确时可指定稳定的 CSS `selector`。先在仓库根目录安装项目依赖和 Playwright Chromium；Linux 若缺少 Chromium 系统库，可将第二条命令替换为 `uv run playwright install --with-deps chromium`：
+
+```sh
+uv sync --extra dev
+uv run playwright install chromium
+```
+
+仓库提供了可直接运行的中文配方 [`examples/recipe_form_fill/form_fill.yaml`](examples/recipe_form_fill/form_fill.yaml)，示例如下：
 
 ```yaml
 name: project-application-fill
@@ -1804,24 +1813,60 @@ steps:
       value: "{{param:request_details}}"
 ```
 
-先在一个终端启动本地示例页面：
+先在一个终端启动本地示例页面，并保持运行：
 
 ```sh
 python3 -m http.server 8765 --bind 127.0.0.1 \
   --directory examples/recipe_form_fill
 ```
 
-再在另一个终端运行配方。`--review` 会打开可见 Chromium，执行完成后等待你检查页面；可以先修改字段，再在页面中手动点击“提交演示申请”。页面会显示本地演示状态，配方本身不会自动点击提交；检查或提交后回到终端按 Enter 关闭浏览器：
+在另一个终端，将示例里的 `{{url}}` 改为参数占位符并导入为命名配方。这样同一份模板既可通过 `run` 运行，也可导出为接收 `--param` 的独立脚本：
 
 ```sh
-uv run browser-pilot recipe replay examples/recipe_form_fill/form_fill.yaml \
-  --url http://127.0.0.1:8765/form.html \
-  --param "contact_name=林晓雨" \
-  --param "request_details=请确认项目申请信息" \
-  --review --out results/recipe-form-fill
+PROFILE="${TMPDIR:-/tmp}/browser-pilot-form-fill-profile"
+TEMPLATE="${TMPDIR:-/tmp}/browser-pilot-form-fill.yaml"
+SCRIPT="${TMPDIR:-/tmp}/browser-pilot-form-fill.py"
+
+sed 's|{{url}}|{{param:form_url}}|' \
+  examples/recipe_form_fill/form_fill.yaml > "$TEMPLATE"
+uv run browser-pilot recipe create --file "$TEMPLATE" \
+  --name project-application-fill --profile "$PROFILE"
 ```
 
-`fill` 支持 `label` 或 `selector` 两种定位方式，运行时参数通过可重复使用的 `--param 名称=值` 传入。无需人工交互时可省略 `--review`，配方仍会执行填写和断言。以下端到端烟测会通过真实 CLI 启动 Chromium、打开本地页面并核对字段值，同时确认没有提交表单：
+模板中的 `form_url`、`contact_name` 和 `request_details` 都是必需参数。用两组值运行同一 YAML 模板；`--out` 分开保存两次运行的报告和产物：
+
+```sh
+uv run browser-pilot run "$TEMPLATE" \
+  --param "form_url=http://127.0.0.1:8765/form.html" \
+  --param "contact_name=林晓雨" \
+  --param "request_details=请确认项目申请信息" \
+  --out "${TMPDIR:-/tmp}/browser-pilot-form-fill-run-1"
+
+uv run browser-pilot run "$TEMPLATE" \
+  --param "form_url=http://127.0.0.1:8765/form.html" \
+  --param "contact_name=周明" \
+  --param "request_details=请核对第二组申请资料" \
+  --out "${TMPDIR:-/tmp}/browser-pilot-form-fill-run-2"
+```
+
+现在从刚才导入的同一命名配方导出脚本，并将另一组参数分别传给脚本运行。导出脚本默认无头启动 Chromium，完成填写后会执行配方中的字段断言；示例页面和配方都不会自动提交表单。若重复指定同一个 `--param` 键，最后一次指定的值生效：
+
+```sh
+uv run browser-pilot recipe script project-application-fill \
+  --profile "$PROFILE" --out "$SCRIPT"
+
+uv run python "$SCRIPT" \
+  --param "form_url=http://127.0.0.1:8765/form.html" \
+  --param "contact_name=林晓雨" \
+  --param "request_details=请确认项目申请信息"
+
+uv run python "$SCRIPT" \
+  --param "form_url=http://127.0.0.1:8765/form.html" \
+  --param "contact_name=周明" \
+  --param "request_details=请核对第二组申请资料"
+```
+
+例如，`--param "contact_name=旧值" --param "contact_name=新值"` 最终会使用“新值”。`fill` 支持 `label` 或 `selector` 两种定位方式。以下端到端烟测会通过真实 CLI 启动 Chromium、打开本地页面并核对字段值，同时确认没有提交表单：
 
 ```sh
 uv run python scripts/smoke_recipe_form_fill.py
