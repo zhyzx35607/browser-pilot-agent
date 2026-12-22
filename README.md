@@ -1833,16 +1833,16 @@ uv run browser-pilot recipe create --file "$TEMPLATE" \
   --name project-application-fill --profile "$PROFILE"
 ```
 
-模板中的 `form_url`、`contact_name` 和 `request_details` 都是必需参数。用两组值运行同一 YAML 模板；`--out` 分开保存两次运行的报告和产物：
+模板中的 `form_url`、`contact_name` 和 `request_details` 都是必需参数。用 `recipe run` 对同一个命名配方输入两组值；`--out` 分开保存两次运行的报告和产物：
 
 ```sh
-uv run browser-pilot run "$TEMPLATE" \
+uv run browser-pilot recipe run project-application-fill --profile "$PROFILE" \
   --param "form_url=http://127.0.0.1:8765/form.html" \
   --param "contact_name=林晓雨" \
   --param "request_details=请确认项目申请信息" \
   --out "${TMPDIR:-/tmp}/browser-pilot-form-fill-run-1"
 
-uv run browser-pilot run "$TEMPLATE" \
+uv run browser-pilot recipe run project-application-fill --profile "$PROFILE" \
   --param "form_url=http://127.0.0.1:8765/form.html" \
   --param "contact_name=周明" \
   --param "request_details=请核对第二组申请资料" \

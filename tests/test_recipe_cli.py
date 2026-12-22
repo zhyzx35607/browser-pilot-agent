@@ -115,8 +115,9 @@ def test_recipe_validate_rejects_invalid_upload_configuration(
             assert "upload 的 'files' 必须是非空路径字符串或非空字符串列表" in error
 
 
-def test_recipe_replay_runs_yaml_and_writes_extraction(
-    tmp_path: Path, monkeypatch, capsys
+@pytest.mark.parametrize("command", [("recipe", "replay"), ("run",)])
+def test_yaml_run_commands_accept_params_and_write_extraction(
+    tmp_path: Path, monkeypatch, capsys, command: tuple[str, ...]
 ) -> None:
     page = tmp_path / "search.html"
     page.write_text(
@@ -157,8 +158,7 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
 
     assert run_cli(
         monkeypatch,
-        "recipe",
-        "replay",
+        *command,
         str(recipe_path),
         "--url",
         page.as_uri(),
@@ -172,10 +172,13 @@ def test_recipe_replay_runs_yaml_and_writes_extraction(
     assert extracted == [{"text": "blue=green"}]
     assert (output_dir / "report.md").is_file()
     output = capsys.readouterr().out
-    assert "第 1 步（导航）" in output
-    assert "第 2 步（填写）" in output
-    assert "第 5 步（提取）" in output
-    assert "Navigated to " not in output
+    if command == ("recipe", "replay"):
+        assert "第 1 步（导航）" in output
+        assert "第 2 步（填写）" in output
+        assert "第 5 步（提取）" in output
+        assert "Navigated to " not in output
+    else:
+        assert "步骤：5/5" in output
 
 
 def test_recipe_run_summary_prints_completed_download_details(
@@ -670,6 +673,24 @@ def test_recipe_replay_help_explains_review_mode_in_chinese(
     assert "--review" in help_text
     assert "按 Enter 退出" in help_text
     assert "不会自动提交" in help_text
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [("run", "--help"), ("recipe", "run", "--help"), ("recipe", "replay", "--help")],
+)
+def test_parameterized_run_help_explains_required_inputs_and_override_order(
+    monkeypatch, capsys, arguments: tuple[str, ...]
+) -> None:
+    with pytest.raises(SystemExit) as raised:
+        run_cli(monkeypatch, *arguments)
+
+    assert raised.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "{{param:键}}" in help_text
+    assert "必须提供" in help_text
+    assert "--param 键=值" in help_text
+    assert "重复键以后者为准" in help_text
 
 
 def test_recipe_replay_run_can_be_listed_shown_and_opened_from_history(

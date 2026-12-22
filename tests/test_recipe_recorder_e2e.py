@@ -269,6 +269,19 @@ def test_exported_parameterized_script_accepts_new_inputs_and_requires_all(
         assert "{{param:name}}" in script_text
         assert "{{param:email}}" in script_text
 
+        script_help = subprocess.run(
+            [sys.executable, str(script_path), "--help"],
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+        assert "必填参数：category、details、email、name" in script_help
+        assert "--param 键=值" in script_help
+        assert "重复键以后者为准" in script_help
+
         inputs_a = {
             "name": "Input Replay Applicant A",
             "email": "input-a@example.test",
@@ -283,11 +296,12 @@ def test_exported_parameterized_script_accepts_new_inputs_and_requires_all(
         }
 
         def run_exported_script(
-            inputs: dict[str, str],
+            inputs: dict[str, str], *, padded_name: str | None = None
         ) -> subprocess.CompletedProcess[str]:
             arguments = [sys.executable, str(script_path)]
             for name, value in inputs.items():
-                arguments.extend(("--param", f"{name}={value}"))
+                argument_name = f" {name} " if name == padded_name else name
+                arguments.extend(("--param", f"{argument_name}={value}"))
             return subprocess.run(
                 arguments,
                 cwd=tmp_path,
@@ -298,7 +312,7 @@ def test_exported_parameterized_script_accepts_new_inputs_and_requires_all(
                 timeout=60,
             )
 
-        replayed_a = run_exported_script(inputs_a)
+        replayed_a = run_exported_script(inputs_a, padded_name="name")
         assert replayed_a.returncode == 0, replayed_a.stderr
         assert submissions == [inputs_a]
 

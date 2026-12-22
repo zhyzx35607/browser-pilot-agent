@@ -346,6 +346,31 @@ def main() -> int:
                         f"{server.submissions}"
                     )
 
+                missing_inputs = dict(INPUTS_B)
+                missing_inputs.pop("email")
+                missing_run = run_recipe(
+                    profile,
+                    workspace / "run-missing-results",
+                    missing_inputs,
+                    operation="named recipe run without required email",
+                    commands=commands,
+                )
+                if missing_run.returncode != 2:
+                    raise RuntimeError(
+                        "recipe run with a missing input should exit with code 2, got "
+                        f"{missing_run.returncode}\nstdout:\n{missing_run.stdout}\n"
+                        f"stderr:\n{missing_run.stderr}"
+                    )
+                if "email" not in missing_run.stderr or "--param" not in missing_run.stderr:
+                    raise RuntimeError(
+                        f"missing-parameter error was not actionable:\n{missing_run.stderr}"
+                    )
+                if server.submissions != [INPUTS_A, INPUTS_B]:
+                    raise RuntimeError(
+                        "recipe run with a missing input unexpectedly submitted the form: "
+                        f"{server.submissions}"
+                    )
+
                 exported = run_cli(
                     "recipe",
                     "script",
@@ -415,7 +440,10 @@ def main() -> int:
                 print("Real CLI recipe input-variable smoke test passed.")
                 print("Verified named recipe and exported-script parameter sets A and B.")
                 print("Verified each final page field and successful submission result.")
-                print("Verified missing exported-script input fails without another submission.")
+                print(
+                    "Verified missing required input fails for the CLI and exported script "
+                    "without another submission."
+                )
                 print(f"Verified submission order: {expected_submissions}")
                 print(run_a.stdout.strip())
                 print(run_b.stdout.strip())

@@ -54,8 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--param", action="append", default=[], metavar="键=值",
         help=(
-            "替换任务中的 {{param:键}}；按 键=值 传入，可重复指定；"
-            "每个占位符都必须提供，重复键以后一次为准"
+            "替换任务中的 {{param:键}}；所有占位符都必须提供；"
+            "--param 键=值 可重复指定，重复键以后者为准"
         ),
     )
     run.add_argument(
@@ -702,7 +702,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     recipe_run.add_argument(
         "--param", action="append", default=[], metavar="键=值",
-        help="替换配方中的 {{param:键}}，可重复指定",
+        help=(
+            "替换配方中的 {{param:键}}；所有占位符都必须提供；"
+            "--param 键=值 可重复指定，重复键以后者为准"
+        ),
     )
     recipe_run.add_argument(
         "--out", type=Path, default=Path("results"), metavar="目录",
@@ -744,7 +747,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     recipe_replay.add_argument(
         "--param", action="append", default=[], metavar="键=值",
-        help="替换配方中的 {{param:键}}，可重复指定",
+        help=(
+            "替换配方中的 {{param:键}}；所有占位符都必须提供；"
+            "--param 键=值 可重复指定，重复键以后者为准"
+        ),
     )
     recipe_replay.add_argument(
         "--out", type=Path, default=Path("results"), metavar="目录",
