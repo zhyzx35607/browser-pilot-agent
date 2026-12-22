@@ -7,68 +7,131 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  checks:
+    name: checks (${{ matrix.suite }})
     runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - recipes
+          - capture
+          - visual
+          - documents
+          - extract
+          - tables
+          - downloads
+          - audits
+          - pytest-0
+          - pytest-1
+          - pytest-2
+          - pytest-3
+    env:
+      TMPDIR: /tmp
+      UV_PROJECT_ENVIRONMENT: /tmp/browser-pilot-venv
+      UV_CACHE_DIR: /tmp/browser-pilot-uv-cache
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/browser-pilot-ms-playwright
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v5
-      - name: Install PDF text inspection utility
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - name: Install system tools and project dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y poppler-utils xdotool xvfb
-      - name: Test recipes and browser-pilot extract smoke
-        run: |
-          export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
-          export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
-          export PLAYWRIGHT_BROWSERS_PATH="${TMPDIR:-/tmp}/ms-playwright"
           uv sync --extra dev
           uv run playwright install --with-deps chromium
-          uv run python scripts/smoke_action_recorder.py
-          uv run python scripts/smoke_recipe_replay.py
-          uv run python scripts/smoke_browser_pilot_run_script_export.py
-          uv run python scripts/smoke_browser_pilot_task_variables.py
-          uv run python scripts/smoke_page_change_report.py
-          uv run python scripts/smoke_recipe_form_fill.py
-          uv run python scripts/smoke_form_fill_template.py
-          uv run python scripts/smoke_recipe_upload_delivery.py
-          uv run python scripts/smoke_recipe_failure_scene.py
-          xvfb-run -a uv run python scripts/smoke_saved_sessions.py
-          uv run python scripts/smoke_responsive_previews.py
-          uv run python scripts/smoke_responsive_screenshots.py
-          uv run python scripts/smoke_screenshot_gallery.py
-          uv run python scripts/smoke_page_capture_gallery.py
-          uv run python scripts/smoke_visual_compare.py
-          uv run python scripts/smoke_page_visual_compare.py
-          uv run python scripts/smoke_screenshot_compare.py
-          uv run python scripts/smoke_page_capture.py
-          uv run python scripts/smoke_page_screenshots.py
-          uv run python scripts/smoke_page_pdf.py
-          uv run python scripts/smoke_page_pdf_export.py
-          uv run python scripts/smoke_page_snapshot.py
-          uv run python scripts/smoke_accessibility_report.py
-          uv run python scripts/smoke_annotated_capture.py
-          uv run python scripts/smoke_form_json_export.py
-          uv run pytest -q
-          uv run python scripts/smoke_session_bookmarks.py
-          uv run python scripts/smoke_page_compare.py --launch
-          uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/products.csv"
-          test -s "${TMPDIR:-/tmp}/products.csv"
-          test -s "${TMPDIR:-/tmp}/products.png"
-          bash scripts/smoke_extract_recovery.sh
-          uv run python scripts/smoke_extract_ci_recovery.py
-          uv run python scripts/smoke_table_export.py
-          uv run python scripts/smoke_browser_table_csv.py
-          uv run python scripts/smoke_paginated_table_csv.py
-          uv run python scripts/smoke_page_table_csv_export.py
-          uv run python scripts/smoke_table_csv_export.py
-          uv run python scripts/smoke-form-fill.py
-          uv run python scripts/smoke-page-watch.py
-          uv run python scripts/smoke-linked-downloads.py
-          uv run python scripts/smoke_download_results.py
-          uv run python -m pytest tests/test_download_selection.py -q
-          uv run python scripts/smoke-download-collector.py
-          uv run python scripts/smoke_url_audit.py
-          uv run python scripts/smoke_link_audit.py
+      - name: Run suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          case "$SUITE" in
+            recipes)
+              uv run python scripts/smoke_action_recorder.py
+              uv run python scripts/smoke_recipe_replay.py
+              uv run python scripts/smoke_browser_pilot_run_script_export.py
+              uv run python scripts/smoke_browser_pilot_task_variables.py
+              uv run python scripts/smoke_page_change_report.py
+              uv run python scripts/smoke_recipe_form_fill.py
+              uv run python scripts/smoke_form_fill_template.py
+              uv run python scripts/smoke_recipe_upload_delivery.py
+              uv run python scripts/smoke_recipe_failure_scene.py
+              ;;
+            capture)
+              xvfb-run -a uv run python scripts/smoke_saved_sessions.py
+              uv run python scripts/smoke_responsive_previews.py
+              uv run python scripts/smoke_responsive_screenshots.py
+              uv run python scripts/smoke_session_bookmarks.py
+              uv run python scripts/smoke_page_compare.py --launch
+              ;;
+            visual)
+              uv run python scripts/smoke_screenshot_gallery.py
+              uv run python scripts/smoke_page_capture_gallery.py
+              uv run python scripts/smoke_visual_compare.py
+              uv run python scripts/smoke_page_visual_compare.py
+              uv run python scripts/smoke_screenshot_compare.py
+              uv run python scripts/smoke_page_capture.py
+              uv run python scripts/smoke_page_screenshots.py
+              ;;
+            documents)
+              uv run python scripts/smoke_page_pdf.py
+              uv run python scripts/smoke_page_pdf_export.py
+              uv run python scripts/smoke_page_snapshot.py
+              uv run python scripts/smoke_accessibility_report.py
+              uv run python scripts/smoke_annotated_capture.py
+              uv run python scripts/smoke_form_json_export.py
+              ;;
+            extract)
+              uv run browser-pilot extract examples/table_recipe.yaml --out "$TMPDIR/products.csv"
+              test -s "$TMPDIR/products.csv"
+              test -s "$TMPDIR/products.png"
+              bash scripts/smoke_extract_recovery.sh
+              uv run python scripts/smoke_extract_ci_recovery.py
+              ;;
+            tables)
+              uv run python scripts/smoke_table_export.py
+              uv run python scripts/smoke_browser_table_csv.py
+              uv run python scripts/smoke_paginated_table_csv.py
+              uv run python scripts/smoke_page_table_csv_export.py
+              uv run python scripts/smoke_table_csv_export.py
+              ;;
+            downloads)
+              uv run python scripts/smoke-form-fill.py
+              uv run python scripts/smoke-page-watch.py
+              uv run python scripts/smoke-linked-downloads.py
+              uv run python scripts/smoke_download_results.py
+              uv run python -m pytest tests/test_download_selection.py -q
+              uv run python scripts/smoke-download-collector.py
+              ;;
+            audits)
+              uv run python scripts/smoke_url_audit.py
+              uv run python scripts/smoke_link_audit.py
+              ;;
+            pytest-*)
+              shard="${SUITE#pytest-}"
+              mapfile -t test_files < <(find tests -type f -name 'test_*.py' | sort)
+              shard_files=()
+              for position in "${!test_files[@]}"; do
+                if (( position % 4 == shard )); then
+                  shard_files+=("${test_files[$position]}")
+                fi
+              done
+              uv run pytest -q "${shard_files[@]}"
+              ;;
+            *)
+              echo "Unknown suite: $SUITE" >&2
+              exit 2
+              ;;
+          esac

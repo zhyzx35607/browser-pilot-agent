@@ -176,9 +176,10 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 . "$HOME/.local/bin/env"
 uv python install 3.12
 
-export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
-export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
-export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+export TMPDIR=/tmp
+export UV_PROJECT_ENVIRONMENT=/tmp/browser-pilot-venv
+export UV_CACHE_DIR=/tmp/browser-pilot-uv-cache
+export PLAYWRIGHT_BROWSERS_PATH=/tmp/browser-pilot-ms-playwright
 uv sync --python 3.12 --extra dev
 uv run playwright install --with-deps chromium
 ```
@@ -1956,4 +1957,4 @@ uv run python scripts/smoke_url_audit.py
 uv run python scripts/smoke_link_audit.py
 ```
 
-该清单按 `.github/workflows/ci.yml` 的执行顺序整理；冷环境已经安装过 Chromium 时，重复运行 `uv run playwright install --with-deps chromium` 只会确认浏览器可用。GitHub Actions 还会在同一顺序中运行这些测试、配方检查和真实 Chromium 烟测。
+该清单保留了 `.github/workflows/ci.yml` 中的全部检查，便于本地按完整顺序复跑；冷环境已经安装过 Chromium 时，重复运行 `uv run playwright install --with-deps chromium` 只会确认浏览器可用。GitHub Actions 将烟测分组、pytest 按测试文件分为四片并行运行，每个检查 job 的超时为 6 分钟；触发条件为推送到 `main` 或针对 `main` 的 PR。
