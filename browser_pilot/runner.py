@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from copy import deepcopy
 import html
 import json
 import re
@@ -270,6 +271,8 @@ def run_recipe(
         setattr(exc, "failure_run_id", run_id)
         setattr(exc, "failure_record_path", record_path)
         raise
+    executed_recipe = deepcopy(recipe)
+    executed_recipe["steps"] = []
     extracted: dict[str, list[dict[str, Any]]] = {}
     extraction_stats: dict[str, dict[str, int]] = {}
     extraction_counts: dict[str, dict[str, int]] = {}
@@ -399,7 +402,11 @@ def run_recipe(
                             target = _substitute_url(target, url)
                             if url and first_navigation and "{{url}}" not in original_target:
                                 target = url
+                            config["url"] = target
                             failure_target = target
+                        executed_recipe["steps"].append({action: deepcopy(config)})
+                        step_records[-1]["target"] = failure_target
+                        if action == "navigate":
                             page.goto(target, wait_until=str(config.get("wait_until", "load")))
                             first_navigation = False
                             current_url = page.url
@@ -752,6 +759,7 @@ def run_recipe(
                         error=exc,
                         rerun_command=getattr(exc, "failure_rerun_command", None),
                         profile=profile,
+                        executed_recipe=executed_recipe,
                     )
                     exc.failure_run_id = run_id
                     exc.failure_record_path = record_path
@@ -799,6 +807,7 @@ def run_recipe(
         error=None,
         rerun_command=rerun_command,
         profile=profile,
+        executed_recipe=executed_recipe,
     )
     return {
         "run_id": run_id,
@@ -854,6 +863,7 @@ def _write_run_record(
     error: Exception | None,
     rerun_command: str | None,
     profile: str | Path | None,
+    executed_recipe: dict[str, Any] | None = None,
 ) -> tuple[Path, Path | None, Path | None]:
     """Persist a run record and archive its files alongside the record."""
     run_directory = output_dir / "runs" / run_id
@@ -960,6 +970,8 @@ def _write_run_record(
         "error": str(error) if error is not None else None,
         "rerun_command": rerun_command,
     }
+    if executed_recipe is not None:
+        record["executed_recipe"] = executed_recipe
     if error is not None:
         record.update(
             {

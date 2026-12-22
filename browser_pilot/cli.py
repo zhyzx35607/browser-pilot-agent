@@ -567,6 +567,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--profile", type=Path, metavar="配置目录",
         help="运行记录所在的浏览器配置目录",
     )
+    history_script = history_commands.add_parser(
+        "script", help="预览或导出运行记录对应配方的 Playwright Python 脚本"
+    )
+    history_script.add_argument(
+        "run_id", metavar="运行记录ID", help="运行记录 ID"
+    )
+    history_script.add_argument(
+        "--out", type=Path, metavar="脚本路径",
+        help="保存脚本文件（省略时将脚本输出到标准输出）",
+    )
+    history_script.add_argument(
+        "--profile", type=Path, metavar="配置目录",
+        help="运行记录所在的浏览器配置目录",
+    )
 
     recipe_create = recipe_commands.add_parser(
         "create", help="从网页操作参数创建命名配方"
@@ -2343,6 +2357,26 @@ def _run_named_recipe_command(args: argparse.Namespace) -> int:
                 print(f"已打开运行记录：{path}")
             else:
                 print(f"无法自动打开运行记录，请用浏览器打开：{path}")
+            return 0
+
+        if args.history_command == "script":
+            from .recipe_recorder.script import (
+                render_playwright_script,
+                save_playwright_script,
+            )
+
+            record = history.get(args.run_id)
+            recipe = record.get("executed_recipe")
+            if not isinstance(recipe, dict):
+                raise RecipeError(
+                    f"运行记录 {args.run_id} 未保存已执行的配方快照，无法导出脚本；"
+                    "旧版运行记录不支持此操作"
+                )
+            if args.out is None:
+                sys.stdout.write(render_playwright_script(recipe))
+            else:
+                path = save_playwright_script(recipe, args.out)
+                print(f"已导出 Playwright 脚本：{path}")
             return 0
 
         raise ValueError(f"未知运行记录命令：{args.history_command}")

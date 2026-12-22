@@ -24,11 +24,12 @@ def test_successful_recipe_persists_run_record_and_profile_history(
     tmp_path: Path,
 ) -> None:
     page = tmp_path / "success.html"
-    page.write_text("<main>Ready</main>", encoding="utf-8")
+    page.write_text("<main>Ready</main><input id='name'>", encoding="utf-8")
     recipe = _recipe(
         tmp_path / "success.yaml",
         steps=[
-            {"navigate": {"url": page.as_uri()}},
+            {"navigate": {"url": "https://unused.example/form"}},
+            {"fill": {"selector": "#name", "value": "{{param:name}}"}},
             {
                 "extract": {
                     "name": "content",
@@ -41,7 +42,13 @@ def test_successful_recipe_persists_run_record_and_profile_history(
     output = tmp_path / "output"
     profile = tmp_path / "profile"
 
-    result = run_recipe(recipe, out=output, profile=profile)
+    result = run_recipe(
+        recipe,
+        url=page.as_uri(),
+        out=output,
+        profile=profile,
+        params={"name": "Lin"},
+    )
 
     run_id = result["run_id"]
     record_path = Path(result["run_record"])
@@ -53,8 +60,27 @@ def test_successful_recipe_persists_run_record_and_profile_history(
     assert record["recipe"] == "history"
     assert record["status"] == "success"
     assert record["started_at"] <= record["finished_at"]
-    assert [step["action"] for step in record["steps"]] == ["navigate", "extract"]
+    assert [step["action"] for step in record["steps"]] == [
+        "navigate",
+        "fill",
+        "extract",
+    ]
     assert all(step["status"] == "success" for step in record["steps"])
+    assert record["executed_recipe"]["name"] == "history"
+    assert record["executed_recipe"]["steps"] == [
+        {"navigate": {"url": page.as_uri()}},
+        {"fill": {"selector": "#name", "value": "Lin"}},
+        {
+            "extract": {
+                "name": "content",
+                "selector": "main",
+                "fields": {"text": "text"},
+            }
+        },
+    ]
+    source = yaml.safe_load(recipe.read_text(encoding="utf-8"))
+    assert source["steps"][0]["navigate"]["url"] == "https://unused.example/form"
+    assert source["steps"][1]["fill"]["value"] == "{{param:name}}"
     assert record["artifacts"]
     assert Path(result["report"]).is_file()
 
@@ -64,7 +90,7 @@ def test_successful_recipe_persists_run_record_and_profile_history(
     assert summaries[0].run_id == run_id
     assert summaries[0].recipe == "history"
     assert summaries[0].status == "success"
-    assert summaries[0].step_count == 2
+    assert summaries[0].step_count == 3
     assert history.resolve(run_id) == profile / "run_history" / run_id / "run.json"
     assert history.get(run_id)["run_id"] == run_id
 
@@ -73,19 +99,21 @@ def test_failed_recipe_persists_failed_step_and_exception_record_path(
     tmp_path: Path,
 ) -> None:
     page = tmp_path / "failure.html"
-    page.write_text("<main>Ready</main>", encoding="utf-8")
+    page.write_text("<main>Ready</main><input id='name'>", encoding="utf-8")
     recipe = _recipe(
         tmp_path / "failure.yaml",
         steps=[
             {"navigate": {"url": page.as_uri()}},
+            {"fill": {"selector": "#name", "value": "{{param:name}}"}},
             {"assert": {"selector": "main", "text": "Expected"}},
+            {"fill": {"selector": "#name", "value": "{{param:unused}}"}},
         ],
         name="failure",
     )
     output = tmp_path / "output"
 
     with pytest.raises(Exception) as raised:
-        run_recipe(recipe, out=output)
+        run_recipe(recipe, out=output, params={"name": "Lin"})
 
     error = raised.value
     run_id = getattr(error, "failure_run_id")
@@ -97,10 +125,20 @@ def test_failed_recipe_persists_failed_step_and_exception_record_path(
     assert record["run_id"] == run_id
     assert record["recipe"] == "failure"
     assert record["status"] == "failed"
-    assert [step["status"] for step in record["steps"]] == ["success", "failed"]
-    assert record["steps"][1]["action"] == "assert"
-    assert "Expected" in record["steps"][1]["error"]
+    assert [step["status"] for step in record["steps"]] == [
+        "success",
+        "success",
+        "failed",
+        "pending",
+    ]
+    assert record["steps"][2]["action"] == "assert"
+    assert "Expected" in record["steps"][2]["error"]
     assert "Expected" in record["error"]
+    assert record["executed_recipe"]["steps"] == [
+        {"navigate": {"url": page.as_uri()}},
+        {"fill": {"selector": "#name", "value": "Lin"}},
+        {"assert": {"selector": "main", "text": "Expected"}},
+    ]
     assert (output / "failure.report.md").is_file()
     assert (output / "failure.png").is_file()
 
