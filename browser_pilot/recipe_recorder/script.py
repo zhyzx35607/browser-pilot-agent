@@ -27,9 +27,12 @@ _LABELS = {
 }
 
 
-def render_playwright_script(recipe: dict[str, Any]) -> str:
-    """Render a recipe mapping as a standalone synchronous Playwright script."""
+def render_playwright_script(
+    recipe: dict[str, Any] | list[dict[str, Any]],
+) -> str:
+    """Render a recipe mapping or its steps as a standalone Playwright script."""
     steps = _recipe_steps(recipe)
+    recipe_format = recipe.get("format", "json") if isinstance(recipe, dict) else "json"
     lines = [
         '"""由 Browser Pilot 配方导出的 Playwright 脚本。"""',
         "",
@@ -59,8 +62,15 @@ def render_playwright_script(recipe: dict[str, Any]) -> str:
 
     for index, step in enumerate(steps, start=1):
         action, config = next(iter(step.items()))
-        lines.append(f"            # 第 {index} 步：{_LABELS[action]}")
-        lines.extend(_render_step(action, config, index, recipe.get("format", "json")))
+        description = config.get("description")
+        if description is None:
+            lines.append(f"            # 第 {index} 步：{_LABELS[action]}")
+        elif not isinstance(description, str):
+            raise ValueError(f"第 {index} 步的 description 必须是字符串")
+        else:
+            for description_line in description.splitlines() or [""]:
+                lines.append(f"            # {description_line}")
+        lines.extend(_render_step(action, config, index, recipe_format))
         lines.append(f'            print("步骤 {index} 完成：{_LABELS[action]}")')
         lines.append("")
 
@@ -81,7 +91,9 @@ def render_playwright_script(recipe: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def save_playwright_script(recipe: dict[str, Any], path: str | Path) -> Path:
+def save_playwright_script(
+    recipe: dict[str, Any] | list[dict[str, Any]], path: str | Path
+) -> Path:
     """Write a rendered recipe script and return the destination path."""
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -89,10 +101,13 @@ def save_playwright_script(recipe: dict[str, Any], path: str | Path) -> Path:
     return destination
 
 
-def _recipe_steps(recipe: dict[str, Any]) -> list[dict[str, Any]]:
-    if not isinstance(recipe, dict):
-        raise ValueError("任务配方必须是映射")
-    steps = recipe.get("steps")
+def _recipe_steps(recipe: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if isinstance(recipe, list):
+        steps = recipe
+    elif isinstance(recipe, dict):
+        steps = recipe.get("steps")
+    else:
+        raise ValueError("任务配方必须是映射或步骤列表")
     if not isinstance(steps, list) or not steps:
         raise ValueError("任务配方必须包含非空步骤列表")
     for index, step in enumerate(steps, start=1):

@@ -244,6 +244,113 @@ def test_history_detail_prints_resolved_downloads_and_failure_count(
     assert "secret URL and token" not in output
 
 
+def test_recipe_history_exports_script_for_recorded_recipe(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    profile = tmp_path / "profile"
+    recipe_path = tmp_path / "saved-recipe.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "saved-recipe",
+                "steps": [
+                    {"navigate": {"url": "https://changed.test/form"}},
+                    {"fill": {"selector": "#name", "value": "Changed"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    record_directory = profile / "run_history" / "run-1"
+    record_directory.mkdir(parents=True)
+    (record_directory / "run.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-1",
+                "recipe": "saved-recipe",
+                "recipe_path": str(recipe_path),
+                "executed_recipe": {
+                    "name": "saved-recipe",
+                    "steps": [
+                        {"navigate": {"url": "https://example.test/form"}},
+                        {"fill": {"selector": "#name", "value": "Lin"}},
+                    ],
+                },
+                "status": "success",
+                "steps": [
+                    {"step": 1, "action": "navigate", "status": "success"},
+                    {"step": 2, "action": "fill", "status": "success"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    script_path = tmp_path / "saved-run.py"
+
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "history",
+        "script",
+        "run-1",
+        "--profile",
+        str(profile),
+        "--out",
+        str(script_path),
+    ) == 0
+
+    assert "已导出 Playwright 脚本" in capsys.readouterr().out
+    script = script_path.read_text(encoding="utf-8")
+    assert "https://example.test/form" in script
+    assert "page.locator('#name').fill('Lin')" in script
+    assert "https://changed.test/form" not in script
+    assert "page.locator('#name').fill('Changed')" not in script
+
+
+def test_recipe_history_script_rejects_legacy_record_without_snapshot(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    profile = tmp_path / "profile"
+    recipe_path = tmp_path / "saved-recipe.yaml"
+    recipe_path.write_text(
+        yaml.safe_dump(
+            {
+                "name": "saved-recipe",
+                "steps": [{"navigate": {"url": "https://changed.test/form"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    record_directory = profile / "run_history" / "run-legacy"
+    record_directory.mkdir(parents=True)
+    (record_directory / "run.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-legacy",
+                "recipe": "saved-recipe",
+                "recipe_path": str(recipe_path),
+                "status": "success",
+                "steps": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert run_cli(
+        monkeypatch,
+        "recipe",
+        "history",
+        "script",
+        "run-legacy",
+        "--profile",
+        str(profile),
+    ) == 2
+
+    error = capsys.readouterr().err
+    assert "未保存已执行的配方快照" in error
+    assert "旧版运行记录不支持此操作" in error
+
+
 def test_bare_run_prints_run_record_and_archives_profile_history(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:

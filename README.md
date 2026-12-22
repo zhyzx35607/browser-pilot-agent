@@ -20,7 +20,7 @@ Browser Pilot 是基于 Playwright 的浏览器任务工具，可重复执行网
 - 检查指定网页的浏览器控制台错误，并生成 Markdown 报告；报告中的查询参数和敏感请求头会脱敏。
 - 复用持久化 Chromium 会话，支持需要登录的本人授权页面。
 - 在浏览器会话中收藏当前页面并添加中文备注；之后可通过 `bookmark list` 查看收藏，用 `bookmark open` 在真实 Chromium 中重新打开，也可按编号删除。
-- 在真实浏览器中录制页面跳转、点击、文本输入、下拉选择、等待和截图，编辑选择器或输入值后保存为命名配方；可预览、导出独立 Playwright 脚本并逐步查看重放结果。
+- 在真实浏览器中录制页面跳转、点击、文本输入、下拉选择、等待和截图，编辑选择器或输入值后保存为命名配方；用 `recipe script` 预览或导出可独立运行的 Playwright Python 脚本。
 - 将明确指定的文章地址保存为包含正文、配图和 Markdown 的离线阅读包。
 - 使用 YAML 配方重复执行页面导航、等待、点击、填写、字段或表格提取和截图；提取结果可保存为 CSV 或 JSON。
 - 在真实 Chromium 中手工登录后，将 Playwright Cookie 与本地存储保存为 `storage_state` 文件，查看保存路径和网站域名，并在后续任务中恢复登录状态。
@@ -42,6 +42,12 @@ uv run playwright install chromium
 ```
 
 Linux 若缺少 Chromium 系统库，可改用 `uv run playwright install --with-deps chromium`。Ubuntu、macOS 和 Windows 的全新环境准备方式见[安装与快速运行](#安装与快速运行)。
+
+首次在仓库根目录运行时，也可以粘贴下面这一行：它会安装项目依赖和 Chromium，再从仓库自带的本地表格页面导出 CSV；同目录还会生成 PNG 截图和 Markdown 报告。
+
+```sh
+uv sync --extra dev && uv run playwright install chromium && uv run browser-pilot extract examples/table_recipe.yaml --out "${TMPDIR:-/tmp}/browser-pilot-products.csv"
+```
 
 需要在一台没有项目缓存的 Ubuntu 机器上直接完成安装、表格提取和本地恢复验收时，可从仓库根目录复制[Ubuntu 冷环境复制即跑](#ubuntu-冷环境复制即跑)中的整段命令。
 
@@ -1307,7 +1313,7 @@ uv run browser-pilot recipe record 表单申请 http://127.0.0.1:8765/ \
   --profile ./browser-profile
 ```
 
-在表单中填写姓名、邮箱、类别和详情并提交。步骤面板会显示录制结果；点“停止录制”后确认并编辑步骤，再点“保存配方”。随后可在终端查看和运行：
+在表单中填写姓名、邮箱、类别和详情并提交。步骤面板会显示录制结果；点“停止录制”后确认并编辑步骤，再点“保存配方”。随后可在终端查看和编辑：
 
 ```sh
 uv run browser-pilot recipe list --profile ./browser-profile
@@ -1318,12 +1324,25 @@ uv run browser-pilot recipe edit 表单申请 \
   --set '2.selector=input[name="name"]' \
   --set '2.value=林青' \
   --profile ./browser-profile
+```
 
-# 预览脚本；添加 --out 可导出为独立 Playwright Python 文件。
+### 导出独立 Playwright 脚本
+
+`recipe script` 根据已保存配方生成 Python 脚本。省略 `--out` 时，脚本内容输出到终端供检查；指定路径时会保存为文件。导出的脚本使用配方中保存的步骤、选择器和值，可用 Python 直接运行：
+
+```sh
+# 预览脚本
 uv run browser-pilot recipe script 表单申请 --profile ./browser-profile
+
+# 导出并运行脚本
 uv run browser-pilot recipe script 表单申请 \
   --profile ./browser-profile --out 表单申请.py
+uv run python 表单申请.py
+```
 
+脚本会在当前目录的 `results/` 中保存截图和提取结果，并在终端逐步显示执行状态。需要修改运行步骤时，先用 `recipe edit` 更新配方，再重新导出。下面展示另一种方式：直接通过命名配方重放，并用 `--param` 覆盖输入值。
+
+```sh
 # 用新值重放任务；--param 可重复指定，--url 可覆盖起始网址。
 DEMO_EMAIL="$(printf '%s@%s' demo example.test)"
 uv run browser-pilot recipe run 表单申请 \
@@ -1335,7 +1354,16 @@ uv run browser-pilot recipe run 表单申请 \
   --profile ./browser-profile --out examples/recorder/results
 ```
 
-重放时终端会逐步显示执行结果，`results/report.md` 保存运行报告；示例站将实际收到的字段写入 `results/recorder-fixture/submission.json`。导出的脚本通过 `uv run python 表单申请.py` 运行，也会逐步显示结果并将截图保存在 `results/`。运行完成后可用 `uv run browser-pilot recipe delete 表单申请 --profile ./browser-profile` 删除配方。录制、编辑、导出脚本和重放的完整本地表单示例见 [`examples/recipe_recorder/README.md`](examples/recipe_recorder/README.md)。
+成功运行后，终端会打印 `运行记录 ID：...`。复制该 ID 可从**本次运行记录**导出脚本；这与上面的 `recipe script` 不同，后者按当前保存的配方导出。运行记录导出的脚本会保留本次实际使用的参数和 `--url` 起始网址覆盖：
+
+```sh
+RUN_ID="从 recipe run 输出复制的运行记录 ID"
+uv run browser-pilot recipe history script "$RUN_ID" \
+  --profile ./browser-profile --out 表单申请-本次运行.py
+uv run python 表单申请-本次运行.py
+```
+
+导出脚本可能包含本次运行填写的姓名、邮箱或其他敏感值；请妥善保存在本地，避免提交到代码仓库或分享给他人。重放时终端会逐步显示执行结果，`results/report.md` 保存运行报告；示例站将实际收到的字段写入 `results/recorder-fixture/submission.json`。运行完成后可用 `uv run browser-pilot recipe delete 表单申请 --profile ./browser-profile` 删除配方。录制、编辑、导出脚本和重放的完整本地表单示例见 [`examples/recipe_recorder/README.md`](examples/recipe_recorder/README.md)。
 
 以下精简端到端烟测通过真实 CLI 和 Chromium 录制“打开首页、跳转表单、填写并提交”，再立即运行已保存任务并核对服务端收到的字段：
 
