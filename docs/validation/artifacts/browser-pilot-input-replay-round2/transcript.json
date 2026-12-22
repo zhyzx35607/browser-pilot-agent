@@ -1,0 +1,125 @@
+{
+  "generated_at": "2026-12-22T15:37:57.819966+00:00",
+  "status": "passed",
+  "failure": null,
+  "input_sets": {
+    "A": {
+      "name": "Input Replay Applicant A",
+      "email": "input-a@example.test",
+      "category": "research",
+      "details": "First parameterized submission."
+    },
+    "B": {
+      "name": "Input Replay Applicant B",
+      "email": "input-b@example.test",
+      "category": "support",
+      "details": "Second parameterized submission."
+    }
+  },
+  "commands": [
+    {
+      "operation": "create local parameterized recipe",
+      "command": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion/.venv/bin/browser-pilot recipe create smoke-input-variables --file /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/form-submission.yaml --profile /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/profile",
+      "cwd": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion",
+      "exit_code": 0,
+      "stdout": "已创建任务配方：smoke-input-variables（14 步）\n配方文件：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/profile/recipes/smoke-input-variables.yaml\n导入来源：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/form-submission.yaml\n",
+      "stderr": ""
+    },
+    {
+      "operation": "named recipe run with input set A",
+      "command": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion/.venv/bin/browser-pilot recipe run smoke-input-variables --profile /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/profile --param 'name=Input Replay Applicant A' --param email=input-a@example.test --param category=research --param 'details=First parameterized submission.' --out /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-a-results",
+      "cwd": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion",
+      "exit_code": 0,
+      "stdout": "运行摘要：\n状态：成功\n任务配方：smoke-input-variables\n步骤：14/14\n提取数量：0 行\n下载状态：无下载\n下载文件：无\n执行报告：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-a-results/report.md\n运行记录 ID：f4214f1470c04d7b91356f32247e9145\n运行记录：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-a-results/runs/f4214f1470c04d7b91356f32247e9145/run.json\n截图：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-a-results/form-submission.png\n产物：\n- /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-a-results/form-submission.png\n任务配方已完成：smoke-input-variables\n第 1 步（导航）：已导航至 http://127.0.0.1:34757/\n第 2 步（填写）：已填写元素 input[name=\"name\"]\n第 3 步（填写）：已填写元素 input[name=\"email\"]\n第 4 步（选择）：已在元素 select[name=\"category\"] 中选择选项\n第 5 步（填写）：已填写元素 textarea[name=\"details\"]\n第 6 步（点击）：已点击元素 button[type=\"submit\"]\n第 7 步（等待）：已等待元素 #confirmation，直至其状态为“可见”\n第 8 步（断言）：已通过断言\n第 9 步（截图）：已保存截图：form-submission.png\n第 10 步（断言）：已通过断言\n第 11 步（断言）：已通过断言\n第 12 步（断言）：已通过断言\n第 13 步（断言）：已通过断言\n第 14 步（断言）：已通过断言\n",
+      "stderr": ""
+    },
+    {
+      "operation": "named recipe run with input set B",
+      "command": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion/.venv/bin/browser-pilot recipe run smoke-input-variables --profile /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/profile --param 'name=Input Replay Applicant B' --param email=input-b@example.test --param category=support --param 'details=Second parameterized submission.' --out /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-b-results",
+      "cwd": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion",
+      "exit_code": 0,
+      "stdout": "运行摘要：\n状态：成功\n任务配方：smoke-input-variables\n步骤：14/14\n提取数量：0 行\n下载状态：无下载\n下载文件：无\n执行报告：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-b-results/report.md\n运行记录 ID：52dd0334cea8440eb98fce66da950bcb\n运行记录：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-b-results/runs/52dd0334cea8440eb98fce66da950bcb/run.json\n截图：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-b-results/form-submission.png\n产物：\n- /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/run-b-results/form-submission.png\n任务配方已完成：smoke-input-variables\n第 1 步（导航）：已导航至 http://127.0.0.1:34757/\n第 2 步（填写）：已填写元素 input[name=\"name\"]\n第 3 步（填写）：已填写元素 input[name=\"email\"]\n第 4 步（选择）：已在元素 select[name=\"category\"] 中选择选项\n第 5 步（填写）：已填写元素 textarea[name=\"details\"]\n第 6 步（点击）：已点击元素 button[type=\"submit\"]\n第 7 步（等待）：已等待元素 #confirmation，直至其状态为“可见”\n第 8 步（断言）：已通过断言\n第 9 步（截图）：已保存截图：form-submission.png\n第 10 步（断言）：已通过断言\n第 11 步（断言）：已通过断言\n第 12 步（断言）：已通过断言\n第 13 步（断言）：已通过断言\n第 14 步（断言）：已通过断言\n",
+      "stderr": ""
+    },
+    {
+      "operation": "export parameterized Playwright script",
+      "command": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion/.venv/bin/browser-pilot recipe script smoke-input-variables --profile /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/profile --out /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/form-submission.py",
+      "cwd": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion",
+      "exit_code": 0,
+      "stdout": "已导出 Playwright 脚本：/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/form-submission.py\n",
+      "stderr": ""
+    },
+    {
+      "operation": "exported script replay with input set A",
+      "command": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion/.venv/bin/python /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/form-submission.py --param 'name=Input Replay Applicant A' --param email=input-a@example.test --param category=research --param 'details=First parameterized submission.'",
+      "cwd": "/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh",
+      "exit_code": 0,
+      "stdout": "步骤 1 完成：打开页面\n步骤 2 完成：填写内容\n步骤 3 完成：填写内容\n步骤 4 完成：选择选项\n步骤 5 完成：填写内容\n步骤 6 完成：点击元素\n步骤 7 完成：等待元素\n步骤 8 完成：验证页面\n截图已保存：results/form-submission.png\n步骤 9 完成：截取页面\n步骤 10 完成：验证页面\n步骤 11 完成：验证页面\n步骤 12 完成：验证页面\n步骤 13 完成：验证页面\n步骤 14 完成：验证页面\n",
+      "stderr": ""
+    },
+    {
+      "operation": "exported script replay with input set B",
+      "command": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion/.venv/bin/python /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/form-submission.py --param 'name=Input Replay Applicant B' --param email=input-b@example.test --param category=support --param 'details=Second parameterized submission.'",
+      "cwd": "/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh",
+      "exit_code": 0,
+      "stdout": "步骤 1 完成：打开页面\n步骤 2 完成：填写内容\n步骤 3 完成：填写内容\n步骤 4 完成：选择选项\n步骤 5 完成：填写内容\n步骤 6 完成：点击元素\n步骤 7 完成：等待元素\n步骤 8 完成：验证页面\n截图已保存：results/form-submission.png\n步骤 9 完成：截取页面\n步骤 10 完成：验证页面\n步骤 11 完成：验证页面\n步骤 12 完成：验证页面\n步骤 13 完成：验证页面\n步骤 14 完成：验证页面\n",
+      "stderr": ""
+    },
+    {
+      "operation": "exported script replay without required email",
+      "command": "/data/factory-workspaces/auto-20261222-browser-pilot-input-replay-completion/.venv/bin/python /data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh/form-submission.py --param 'name=Input Replay Applicant B' --param category=support --param 'details=Second parameterized submission.'",
+      "cwd": "/data/factory-tmp/auto-20261222-browser-pilot-input-replay-completion/browser-pilot-input-variables-de1ghwwh",
+      "exit_code": 2,
+      "stdout": "",
+      "stderr": "缺少配方参数：email。请使用 --param 名称=值 传入。\n"
+    }
+  ],
+  "parameterized_recipe_yaml": "name: 本地表单提交\nsteps:\n- navigate:\n    url: http://127.0.0.1:34757/\n    wait_until: domcontentloaded\n- fill:\n    selector: input[name=\"name\"]\n    value: '{{param:name}}'\n- fill:\n    selector: input[name=\"email\"]\n    value: '{{param:email}}'\n- select:\n    selector: select[name=\"category\"]\n    value: '{{param:category}}'\n- fill:\n    selector: textarea[name=\"details\"]\n    value: '{{param:details}}'\n- click:\n    selector: button[type=\"submit\"]\n- wait-for:\n    selector: '#confirmation'\n    state: visible\n- assert:\n    selector: '#confirmation'\n    text: 申请已收到\n- screenshot:\n    name: form-submission.png\n    full_page: true\n- assert:\n    selector: '#submitted-name'\n    text: '{{param:name}}'\n- assert:\n    selector: '#submitted-email'\n    text: '{{param:email}}'\n- assert:\n    selector: '#submitted-category'\n    text: '{{param:category}}'\n- assert:\n    selector: '#submitted-details'\n    text: '{{param:details}}'\n- assert:\n    selector: '#submission-result'\n    text: 提交成功\n",
+  "exported_script_source": "\"\"\"由 Browser Pilot 配方导出的 Playwright 脚本。\"\"\"\n\nimport csv\nimport json\nimport re\nfrom pathlib import Path\nimport argparse\n\nfrom playwright.sync_api import sync_playwright\n\nOUTPUT_DIR = Path(\"results\")\nOUTPUT_DIR.mkdir(parents=True, exist_ok=True)\nREQUIRED_PARAMS = ['category', 'details', 'email', 'name']\nPARAMETER_PATTERN = re.compile(r\"\\{\\{param:([^\\W\\d][\\w.-]*)\\}\\}\")\n\n\ndef resolve_params(value, params):\n    if isinstance(value, str):\n        return PARAMETER_PATTERN.sub(lambda match: params[match.group(1)], value)\n    if isinstance(value, list):\n        return [resolve_params(item, params) for item in value]\n    if isinstance(value, dict):\n        return {key: resolve_params(item, params) for key, item in value.items()}\n    return value\n\n\ndef parse_params() -> dict[str, str]:\n    parser = argparse.ArgumentParser(description=\"复跑导出的浏览器任务。\")\n    parser.add_argument(\"--param\", action=\"append\", default=[], metavar=\"键=值\", help=\"设置参数，可重复；重复名称以后者为准\")\n    arguments = parser.parse_args()\n    params = {}\n    for item in arguments.param:\n        if \"=\" not in item:\n            parser.error(f\"--param 格式错误：{item!r}，应为 名称=值\")\n        name, value = item.split(\"=\", 1)\n        if not name:\n            parser.error(\"--param 参数名称不能为空\")\n        params[name] = value\n    missing = [name for name in REQUIRED_PARAMS if name not in params]\n    if missing:\n        parser.exit(2, f\"缺少配方参数：{'、'.join(missing)}。请使用 --param 名称=值 传入。\\n\")\n    return params\n\n\ndef safe_name(value: str) -> str:\n    name = Path(value).name\n    return re.sub(r\"[^A-Za-z0-9._-]+\", \"-\", name).strip(\".-\") or \"artifact\"\n\n\ndef main() -> int:\n    params = parse_params()\n    with sync_playwright() as playwright:\n        browser = playwright.chromium.launch(headless=True)\n        context = browser.new_context()\n        page = context.new_page()\n        try:\n            # 第 1 步：打开页面\n            page.goto('http://127.0.0.1:34757/', wait_until='domcontentloaded')\n            print(\"步骤 1 完成：打开页面\")\n\n            # 第 2 步：填写内容\n            page.locator('input[name=\"name\"]').fill(resolve_params('{{param:name}}', params))\n            print(\"步骤 2 完成：填写内容\")\n\n            # 第 3 步：填写内容\n            page.locator('input[name=\"email\"]').fill(resolve_params('{{param:email}}', params))\n            print(\"步骤 3 完成：填写内容\")\n\n            # 第 4 步：选择选项\n            page.locator('select[name=\"category\"]').select_option(resolve_params('{{param:category}}', params))\n            print(\"步骤 4 完成：选择选项\")\n\n            # 第 5 步：填写内容\n            page.locator('textarea[name=\"details\"]').fill(resolve_params('{{param:details}}', params))\n            print(\"步骤 5 完成：填写内容\")\n\n            # 第 6 步：点击元素\n            page.locator('button[type=\"submit\"]').click()\n            print(\"步骤 6 完成：点击元素\")\n\n            # 第 7 步：等待元素\n            page.locator('#confirmation').wait_for(state='visible', timeout=30000)\n            print(\"步骤 7 完成：等待元素\")\n\n            # 第 8 步：验证页面\n            assert page.locator('#confirmation').inner_text() == '申请已收到'\n            print(\"步骤 8 完成：验证页面\")\n\n            # 第 9 步：截取页面\n            screenshot_path = OUTPUT_DIR / safe_name('form-submission.png')\n            page.screenshot(\n                path=str(screenshot_path),\n                full_page=True,\n            )\n            print(f\"截图已保存：{screenshot_path}\")\n            print(\"步骤 9 完成：截取页面\")\n\n            # 第 10 步：验证页面\n            assert page.locator('#submitted-name').inner_text() == resolve_params('{{param:name}}', params)\n            print(\"步骤 10 完成：验证页面\")\n\n            # 第 11 步：验证页面\n            assert page.locator('#submitted-email').inner_text() == resolve_params('{{param:email}}', params)\n            print(\"步骤 11 完成：验证页面\")\n\n            # 第 12 步：验证页面\n            assert page.locator('#submitted-category').inner_text() == resolve_params('{{param:category}}', params)\n            print(\"步骤 12 完成：验证页面\")\n\n            # 第 13 步：验证页面\n            assert page.locator('#submitted-details').inner_text() == resolve_params('{{param:details}}', params)\n            print(\"步骤 13 完成：验证页面\")\n\n            # 第 14 步：验证页面\n            assert page.locator('#submission-result').inner_text() == '提交成功'\n            print(\"步骤 14 完成：验证页面\")\n        finally:\n            context.close()\n            browser.close()\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\n",
+  "page_results": [
+    {
+      "operation": "named recipe run with input set A",
+      "fields": {
+        "name": "Input Replay Applicant A",
+        "email": "input-a@example.test",
+        "category": "research",
+        "details": "First parameterized submission."
+      },
+      "confirmation": "申请已收到",
+      "result": "提交成功"
+    },
+    {
+      "operation": "named recipe run with input set B",
+      "fields": {
+        "name": "Input Replay Applicant B",
+        "email": "input-b@example.test",
+        "category": "support",
+        "details": "Second parameterized submission."
+      },
+      "confirmation": "申请已收到",
+      "result": "提交成功"
+    },
+    {
+      "operation": "exported script replay with input set A",
+      "fields": {
+        "name": "Input Replay Applicant A",
+        "email": "input-a@example.test",
+        "category": "research",
+        "details": "First parameterized submission."
+      },
+      "confirmation": "申请已收到",
+      "result": "提交成功"
+    },
+    {
+      "operation": "exported script replay with input set B",
+      "fields": {
+        "name": "Input Replay Applicant B",
+        "email": "input-b@example.test",
+        "category": "support",
+        "details": "Second parameterized submission."
+      },
+      "confirmation": "申请已收到",
+      "result": "提交成功"
+    }
+  ]
+}
