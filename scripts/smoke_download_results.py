@@ -276,8 +276,8 @@ def main() -> int:
                 "download-results-smoke",
                 [
                     {"navigate": {"url": base_url + "/"}},
-                    {"click": {"selector": "#north"}},
-                    {"click": {"selector": "#south"}},
+                    {"click": {"selector": "#north", "expect_download": True}},
+                    {"click": {"selector": "#south", "expect_download": True}},
                 ],
             )
             multiple = run_recipe(multi_recipe, multi_output)
@@ -352,7 +352,7 @@ def main() -> int:
                 "download-failure-smoke",
                 [
                     {"navigate": {"url": base_url + "/failure"}},
-                    {"click": {"selector": "#broken"}},
+                    {"click": {"selector": "#broken", "expect_download": True}},
                 ],
             )
             failed_download = run_recipe(failure_recipe, failure_output)

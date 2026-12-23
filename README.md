@@ -1589,10 +1589,12 @@ bash scripts/smoke_extract_recovery.sh
 ]
 ```
 
-CI 提取恢复烟测可单独运行。脚本会启动本地网页，表格先呈现一行，再由滚动事件延迟加载两行；Playwright 还会检查页面标题、链接、控制台错误、脚本异常及 HTTP 5xx。真实 CLI 分别执行配方回放与 `extract`，并核对三行数据中的标题、正文和来源网址，同时确认两种运行方式导出的结果一致。运行前请先安装项目依赖并准备可用的 Chromium。
+#### 本地页面提取真实验证
+
+表格提取的正式入口是 `browser-pilot extract`；其他 YAML 流程可先用 `recipe validate` 校验，再用 `recipe replay` 执行。以下烟测自动启动本地 HTTP 页面，通过真实 Chromium 执行正式 `extract` 入口，并逐字段核对两行结果，不访问外网。运行前需同步项目依赖并准备可用的 Chromium：
 
 ```sh
-uv run --no-sync python scripts/smoke_extract_ci_recovery.py
+python scripts/smoke_browser_pilot_ci_recovery.py
 ```
 
 ### CI 故障审计与恢复记录
