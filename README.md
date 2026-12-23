@@ -1599,6 +1599,17 @@ python scripts/smoke_browser_pilot_ci_recovery.py
 
 ### CI 故障审计与恢复记录
 
+#### 2026-12-23 配方与真实浏览器烟测修复核对
+
+远端 CI 运行记录如下；`head_sha` 为 GitHub Actions 运行绑定的完整提交 SHA：
+
+| 结果 | Run | `head_sha` | 分支 | 核对说明 |
+| --- | --- | --- | --- | --- |
+| 失败 | #262 / `51132991073` | `e84112eb48d4d60cffd12aca47461d9c62b21124` | `ai/auto-20261222-browser-pilot-input-replay-complet` | 属于另一分支（PR #121），不是本次修复分支的失败基线。 |
+| 成功 | #263 / `51216616489` | `23066c0cbdd072a505b87358cf314dc5e1433224` | `ai/auto-20280206-browser-pilot-ci-root-recovery` | 绑定本次修复提交；Actions 页面短 SHA `23066c0` 与完整 SHA 相符。 |
+
+按本次修复分支核对，成功运行 #263 对应提交 `23066c0cbdd072a505b87358cf314dc5e1433224`，与当时分支 HEAD 完全一致；未查到该分支的失败运行。因此 #262 仅作为可见的失败运行记录，不应表述为本次修复前的失败或本次修复的因果依据。本文只补充审计信息，不改动既有测试或 workflow。
+
 本地审计基线为提交 `651898120cd5adf8066d1df92f0d97cc5038a278`（2026-12-16）。此前基线 `dfe4f23902b5b28ff7d29765d10d14c4fb5eb17e`（2026-12-15）对应的 CI Run `49540380873`（#145）整体成功；这不能反推其他提交上失败的具体原因。
 
 历史失败记录包括 Run `49380757253`（SHA `eecde1d3f4b809d6400d0e94f263927151229dd4`，job `151978462704`）、Run `49367899883`（SHA `2016384f682b7179d25afe24941eccdc149d2e17`，job `151932497432`）和 Run `49354971087`（SHA `efac1fa3ef334a3545f600b8df350d101661dc0c`，job `151886171553`）。公开页面只显示 `Test recipes and browser-pilot extract smoke` 步骤退出码为 1，以及之后的 checkout 清理阶段出现 git exit 128；页面要求登录查看详细日志，日志 API 返回 HTTP 403（`Must have admin rights to Repository.`）。因此无法确认失败的内层命令，也无法将根因归类为 Chromium 依赖、配方解析、提取内容或 CLI 输出问题；清理告警本身也不能证明是主步骤失败原因。
