@@ -25,6 +25,7 @@ from playwright.sync_api import (
 from .browser_session import browser_profile_path
 from .download_collector.command import unique_filename
 from .page_change_report import PageChangeReport
+from .recipes import resolve_recipe_path
 
 
 class RecipeError(ValueError):
@@ -33,7 +34,7 @@ class RecipeError(ValueError):
 
 def load_recipe(path: str | Path) -> dict[str, Any]:
     """Read a YAML recipe and validate every step before browser startup."""
-    recipe_path = Path(path)
+    recipe_path = resolve_recipe_path(path)
     try:
         data = yaml.safe_load(recipe_path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
@@ -244,6 +245,7 @@ def run_recipe(
     page_title = ""
     recipe: dict[str, Any]
     try:
+        recipe_file = resolve_recipe_path(recipe_file)
         recipe = load_recipe(recipe_file)
         recipe_name = str(recipe.get("name") or recipe_file.stem)
     except Exception as exc:
