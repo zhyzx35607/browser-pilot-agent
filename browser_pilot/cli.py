@@ -15,6 +15,7 @@ import yaml
 from playwright.sync_api import Error as PlaywrightError
 
 from .form_templates import cli as form_templates_cli
+from .recipes import resolve_recipe_path
 from .runner import (
     RecipeError,
     _failure_action_label,
@@ -48,8 +49,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    run = commands.add_parser("run", help="运行 YAML 浏览器任务")
-    run.add_argument("recipe", type=Path, help="YAML 任务文件路径")
+    run = commands.add_parser("run", help="运行 YAML 浏览器任务或内置配方")
+    run.add_argument(
+        "recipe", type=Path,
+        help="YAML 任务文件路径或内置配方名称（如 collect-links）",
+    )
     run.add_argument("--url", help="覆盖任务中的首次导航地址")
     run.add_argument(
         "--out", type=Path, default=Path("results"), help="结果文件目录"
@@ -221,7 +225,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     extract.add_argument(
-        "recipe", type=Path, metavar="配方文件", help="YAML 提取配方文件路径"
+        "recipe", type=Path, metavar="配方文件或内置名称",
+        help="YAML 提取配方文件路径或内置配方名称（如 extract-article）",
     )
     extract.add_argument(
         "--out", type=Path, required=True, metavar="结果文件",
@@ -634,10 +639,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_validate = recipe_commands.add_parser(
-        "validate", help="校验命名配方或 YAML 配方文件"
+        "validate", help="校验命名配方、内置配方或 YAML 配方文件"
     )
     recipe_validate.add_argument(
-        "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
+        "target", metavar="名称或YAML路径",
+        help="命名配方名称、内置配方名称或 YAML 文件路径",
     )
     recipe_validate.add_argument(
         "--profile", type=Path, metavar="配置目录",
@@ -721,10 +727,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     recipe_replay = recipe_commands.add_parser(
-        "replay", help="重放命名配方或 YAML 配方文件"
+        "replay", help="重放命名配方、内置配方或 YAML 配方文件"
     )
     recipe_replay.add_argument(
-        "target", metavar="名称或YAML路径", help="命名配方名称或 YAML 文件路径"
+        "target", metavar="名称或YAML路径",
+        help="命名配方名称、内置配方名称或 YAML 文件路径",
     )
     recipe_replay.add_argument("--url", metavar="网页地址", help="覆盖首次导航地址")
     recipe_replay_session = recipe_replay.add_mutually_exclusive_group()
@@ -1471,10 +1478,11 @@ def main() -> int:
                 page_change_report_dir=args.page_change_report_dir,
             )
         elif args.command == "extract":
+            recipe_path = args.recipe if args.url else resolve_recipe_path(args.recipe)
             output_file = args.out.expanduser().resolve()
             result = run_recipe(
-                args.recipe,
-                url=args.url or _local_recipe_url(args.recipe),
+                recipe_path,
+                url=args.url or _local_recipe_url(recipe_path),
                 out=output_file.parent,
                 headed=args.headed,
                 output_file=output_file,
@@ -2606,8 +2614,11 @@ def _resolve_recipe_target(target: str, store: object) -> Path:
     if candidate.is_file():
         return candidate.resolve()
     if candidate.suffix.lower() in {".yaml", ".yml"} or candidate.parent != Path("."):
-        raise FileNotFoundError(f"找不到配方文件：{candidate}")
-    return store.resolve(target)  # type: ignore[attr-defined]
+        return resolve_recipe_path(target)
+    try:
+        return store.resolve(target)  # type: ignore[attr-defined]
+    except KeyError:
+        return resolve_recipe_path(target)
 
 
 def _print_recipe_run_summary(result: dict[str, object]) -> None:

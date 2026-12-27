@@ -30,7 +30,7 @@ Browser Pilot 是基于 Playwright 的浏览器任务工具，可重复执行网
 
 ## 快速开始
 
-下面的路径使用仓库内的本地表单页面，不访问外部网站；它会演示安装、一次配方运行、终端摘要和详细结果查看。
+以下步骤演示安装、本地配方运行、终端摘要和详细结果查看；业务操作只访问本地页面，无需网站账号，首次安装依赖和 Chromium 时可能需要联网。
 
 ### 安装
 
@@ -157,6 +157,14 @@ uv run python scripts/smoke_recipe_run_artifacts.py
 
 其中 `smoke_recipe_run_artifacts.py` 会用真实 Chromium 回放本地配方，并检查 `history list`、`history show --json` 和 `history open` 是否能找到同一份运行报告。更完整的开发与 Ubuntu 验证清单见[开发与验证](#开发与验证)。
 
+需要验收 wheel 安装而不是仓库源码导入时，可运行安装包烟测。它会在 `$TMPDIR` 下创建隔离环境、构建并非可编辑安装 wheel，再从中文名称的外部工作目录调用已安装 CLI，以本地 HTTP 页面和真实 Chromium 验证内置配方、兼容路径、`extract` 和首次 `demo`。需要能安装 Python 构建/运行依赖，并且现有 Playwright 浏览器缓存中已有 Chromium；烟测会复用 `PLAYWRIGHT_BROWSERS_PATH`（未设置时使用默认缓存），不会下载浏览器，也不会改动当前 Python 环境：
+
+```sh
+python scripts/smoke_browser_installed_recipes.py
+```
+
+每次运行都会在 `${TMPDIR:-/tmp}/browser-pilot-installed-*` 下保留唯一产物目录，包括 wheel、隔离环境、每条命令的完整参数和环境记录、stdout/stderr、运行报告及失败现场，便于复查。
+
 ## 安装与快速运行
 
 ### 前置条件
@@ -263,9 +271,54 @@ test -s "${TMPDIR:-/tmp}/products.csv"
 test -s "${TMPDIR:-/tmp}/products.png"
 ```
 
-也可用本地文章站点检查正式 CLI。Python 烟测脚本只使用当前已安装的项目环境，启动临时 HTTP 示例站，并通过真实 Chromium 提取文章标题、正文及来源网址；它不会访问外部站点，也不会同步依赖或安装浏览器。需要同步项目依赖时，请使用上面的 `bash scripts/smoke_extract_recovery.sh`。
+### 在独立目录首次运行已安装包
 
-以下命令可单独运行该 CI 烟测，并同时核验配方回放与 `extract`：
+以下 Bash 示例先从仓库根目录将项目安装为非可编辑发行包：
+
+```sh
+install_root="$(mktemp -d "${TMPDIR:-/tmp}/browser-pilot-first-install.XXXXXX")"
+python3 -m venv "$install_root/venv"
+"$install_root/venv/bin/python" -m pip install .
+```
+
+运行前须有与**该虚拟环境中的 Playwright 版本匹配**的 Chromium 缓存；若设置 `PLAYWRIGHT_BROWSERS_PATH`，请使用绝对路径，并在安装和运行时保持一致。缺少浏览器或升级后缓存失配时，用同一环境执行 `"$install_root/venv/bin/python" -m playwright install chromium`；Linux 缺少系统库时改用 `"$install_root/venv/bin/python" -m playwright install --with-deps chromium`。已有匹配缓存时不必重新安装，不要用另一个 `uv` 环境修复此虚拟环境。
+
+继续在同一 Bash 会话执行以下命令，切换到源码外目录，通过已安装的入口运行帮助、本地表单 `demo`、链接采集和文章提取。业务页面均在本地，无需公网业务站点或账号：
+
+```sh
+(
+  cd "$install_root"
+  "$install_root/venv/bin/browser-pilot" --help
+  "$install_root/venv/bin/browser-pilot" demo --out "$install_root/demo-output"
+  article_url="$("$install_root/venv/bin/python" -c 'from pathlib import Path; print(Path("article.html").resolve().as_uri())')"
+  cat > article.html <<HTML
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>本地文章示例</title>
+<table id="article-record">
+  <thead><tr><th>标题</th><th>正文</th><th>来源</th></tr></thead>
+  <tbody><tr>
+    <td class="title">无需账号的本地文章</td>
+    <td class="body">这段中文正文只在本地读取。</td>
+    <td class="source"><a href="$article_url">来源链接</a></td>
+  </tr></tbody>
+</table>
+</html>
+HTML
+  "$install_root/venv/bin/browser-pilot" run collect-links \
+    --url "$article_url" --out "$install_root/links-output"
+  "$install_root/venv/bin/browser-pilot" extract extract-article \
+    --url "$article_url" --out "$install_root/article.json"
+  cat "$install_root/links-output/links.json" "$install_root/article.json"
+)
+```
+
+`demo` 通过临时本地 HTTP 表单演示提交，结果在 `demo-output/demo/`；`links-output/links.json` 包含来源链接，`article.json` 包含 `title`、`body`、`source_url`，同目录还生成 `article.png` 和 `article.report.md`。wheel 内置的 `collect-links` 和 `extract-article` 也支持 `recipes/collect-links.yaml` 与 `recipes/extract-article.yaml` 兼容路径，无需复制仓库配方。`extract-article` 要求页面具有示例中的 `#article-record` 表格结构，并非对任意文章页面通用。
+
+### 仓库开发烟测
+
+以下是仓库开发烟测，而非安装包的源码外验证；请回到仓库根目录执行。它使用当前项目环境，启动临时 HTTP 文章站，通过真实 Chromium 核验配方回放与正式 `extract` 的标题、正文及来源网址，不访问公网业务站点，也不会同步依赖或安装浏览器。需要同步项目依赖时，请使用下方的 `bash scripts/smoke_extract_recovery.sh`。
 
 ```sh
 uv run --no-sync python scripts/smoke_extract_ci_recovery.py
@@ -1557,15 +1610,9 @@ uv run browser-pilot edit https://example.com/products --out products.yaml
 uv run browser-pilot extract products.yaml --out results/products.csv
 ```
 
-`extract` 接收 YAML 配方文件，必需的 `--out` 指定 CSV 或 JSON **结果文件路径**，扩展名须为 `.csv` 或 `.json`。配方须包含且仅包含一个 `extract-table` 步骤，并配置 `selector` 和非空 `columns` 映射，可通过 `row_selector` 指定数据行。配方还可包含 `extract` 字段提取、导航、等待、点击、填写和截图步骤，`--out` 导出其中的表格提取结果，并在同一目录生成同名 `.png` 截图和 `.report.md` 报告。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
+`extract` 接收 YAML 配方路径或内置配方名称，必需的 `--out` 指定 CSV 或 JSON **结果文件路径**，扩展名须为 `.csv` 或 `.json`。配方须包含且仅包含一个 `extract-table` 步骤，并配置 `selector` 和非空 `columns` 映射，可通过 `row_selector` 指定数据行。配方还可包含 `extract` 字段提取、导航、等待、点击、填写和截图步骤，`--out` 导出其中的表格提取结果，并在同一目录生成同名 `.png` 截图和 `.report.md` 报告。仓库中的 `examples/table_recipe.yaml` 展示了分页、懒加载和 CSV/JSON 输出。
 
-例如，仓库中的 [`recipes/extract-article.yaml`](recipes/extract-article.yaml) 会从包含 `#article-record` 表格的页面读取标题、正文及来源链接。`--url` 可覆盖配方的首次导航网址：
-
-```sh
-uv run browser-pilot extract recipes/extract-article.yaml \
-  --url https://example.com/article \
-  --out results/article.json
-```
+例如，内置的 [`extract-article`](recipes/extract-article.yaml) 会从包含 `#article-record` 表格的页面读取标题、正文及来源链接，`--url` 可覆盖配方的首次导航网址。可直接复制[在独立目录首次运行已安装包](#在独立目录首次运行已安装包)中的完整本地示例，无需寻找符合结构的公网文章。
 
 需要查看浏览器执行过程时添加 `--headed`。需要登录的页面可使用 `--session 名称`，或用 `--storage-state state.json` 加载 Playwright 状态文件；两者不能同时指定。`--profile` 指定已保存会话所在的配置目录，也可通过 `BROWSER_PILOT_PROFILE` 环境变量设置。
 
